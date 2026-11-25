@@ -30,6 +30,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -68,6 +69,11 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.AspectRatio
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutDefaults
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolution
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolver
+import com.google.jetpackcamera.ui.components.capture.layout.CameraWindow
+import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutSolution
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.FocusMeteringUiState
@@ -700,11 +706,137 @@ class PreviewDisplayTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun previewDisplay_portraitWindow_usesPortraitAspectRatio() {
+        var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
+        setPreviewContent { aspectRatio }
+
+        var bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(480f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.NINE_SIXTEEN }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(640f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.ONE_ONE }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun previewDisplay_landscapeWindow_usesLandscapeAspectRatio() {
+        var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
+        setPreviewContent { aspectRatio }
+
+        var bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(480f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.NINE_SIXTEEN }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(640f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.ONE_ONE }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun previewDisplay_landscapeWindow_portraitPreview_usesPortraitAspectRatio() {
+        var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
+        setPreviewContent(isPreviewLandscape = false) { aspectRatio }
+
+        var bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(270f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.NINE_SIXTEEN }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(202.5f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.ONE_ONE }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun previewDisplay_portraitWindow_landscapePreview_usesLandscapeAspectRatio() {
+        var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
+        val solution = CameraLayoutSolver.solve(
+            CameraLayoutDefaults.spec(),
+            CameraWindow(width = 360.dp, height = 800.dp, topInset = 48.dp, navInset = 24.dp)
+        )
+        setPreviewContent(isPreviewLandscape = true, layoutSolution = solution) { aspectRatio }
+
+        var bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(270f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.NINE_SIXTEEN }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(202.5f)
+
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.ONE_ONE }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+    }
+
+    private fun setPreviewContent(
+        isPreviewLandscape: Boolean? = null,
+        layoutSolution: CameraLayoutSolution? = null,
+        selectedAspectRatioProvider: () -> AspectRatio
+    ) {
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalDisableAnimations provides true,
+                LocalOverlapTargetBounds provides remember { mutableStateOf(Rect.Zero) },
+                LocalCameraLayoutSolution provides layoutSolution
+            ) {
+                PreviewDisplay(
+                    previewDisplayUiState = createUiState(
+                        aspectRatio = selectedAspectRatioProvider(),
+                        isPreviewLandscape = isPreviewLandscape
+                    ),
+                    onTapToFocus = { _, _ -> },
+                    onFlipCamera = {},
+                    onScaleZoom = {},
+                    onRequestWindowColorMode = {},
+                    surfaceRequest = null,
+                    focusMeteringUiState = FocusMeteringUiState.Unspecified
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+    }
+
     private fun createUiState(
         aspectRatio: AspectRatio,
-        lastBlinkTimeStamp: Long = 0L
+        lastBlinkTimeStamp: Long = 0L,
+        isPreviewLandscape: Boolean? = null
     ): PreviewDisplayUiState = PreviewDisplayUiState(
         lastBlinkTimeStamp = lastBlinkTimeStamp,
+        isPreviewLandscape = isPreviewLandscape,
         aspectRatioUiState = AspectRatioUiState.Available(
             selectedAspectRatio = aspectRatio,
             availableAspectRatios = listOf(
