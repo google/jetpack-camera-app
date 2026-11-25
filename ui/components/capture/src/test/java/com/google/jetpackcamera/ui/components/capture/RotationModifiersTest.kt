@@ -15,6 +15,9 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.content.res.Configuration
+import android.view.Display
+import android.view.Surface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
@@ -35,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowDisplayManager
 
 @RunWith(RobolectricTestRunner::class)
 class RotationModifiersTest {
@@ -163,5 +168,44 @@ class RotationModifiersTest {
         rotationDegrees = 270
         composeTestRule.waitForIdle()
         assertThat(outerSize).isEqualTo(IntSize(60, 200))
+    }
+
+    @Test
+    fun rememberWindowRotation_updatesSynchronouslyOnConfigChangeAndRetainsDisplayListenerAfter() {
+        var config by mutableStateOf(
+            Configuration().apply { orientation = Configuration.ORIENTATION_PORTRAIT }
+        )
+        val observedRotations = mutableListOf<DeviceRotation>()
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalConfiguration provides config) {
+                observedRotations += rememberWindowRotation()
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(observedRotations.last()).isEqualTo(DeviceRotation.Natural)
+
+        // Simulate a 90° rotation accompanied by a configuration change; rememberWindowRotation()
+        // must read the new rotation synchronously during the very first composition for newConfig.
+        composeTestRule.runOnIdle {
+            ShadowDisplayManager.changeDisplay(Display.DEFAULT_DISPLAY, "+land")
+            val nextConfig = Configuration(config).apply {
+                orientation = Configuration.ORIENTATION_LANDSCAPE
+            }
+            observedRotations.clear()
+            config = nextConfig
+        }
+        composeTestRule.waitForIdle()
+        assertThat(observedRotations).isNotEmpty()
+        assertThat(observedRotations.first())
+            .isEqualTo(DeviceRotation.fromUiSurfaceRotation(Surface.ROTATION_90))
+
+        // After the configuration change replaced windowRotationState, a subsequent config-silent
+        // DisplayListener update (e.g. 180° flip) must still write through to the current state.
+        composeTestRule.runOnIdle {
+            ShadowDisplayManager.changeDisplay(Display.DEFAULT_DISPLAY, "+port")
+        }
+        composeTestRule.waitForIdle()
+        assertThat(observedRotations.last()).isEqualTo(DeviceRotation.Natural)
     }
 }
