@@ -948,7 +948,7 @@ fun PreviewDisplay(
     focusMeteringUiState: FocusMeteringUiState,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopCenter,
-    useLandscapeAspectRatio: Boolean = false
+    useLandscapeAspectRatio: Boolean = true
 ) {
     val aspectRatio =
         (previewDisplayUiState.aspectRatioUiState as? AspectRatioUiState.Available)
