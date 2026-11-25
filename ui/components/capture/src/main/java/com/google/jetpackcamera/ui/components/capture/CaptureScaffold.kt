@@ -27,6 +27,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -190,12 +191,26 @@ fun rememberCaptureScaffoldState(isInitiallyExpanded: Boolean = false): CaptureS
 /**
  * Receiver scope for [CaptureScaffold] slots.
  *
- * Extends [PreviewOverlaySlotScope] with capture session state, Quick Settings controls, and zoom
- * actions coordinated with the scaffold's [ZoomStateManager]. Properties are backed by
- * `derivedStateOf` so that slots only recompose when a property they actually read changes.
+ * Extends [PreviewOverlaySlotScope] with container axis orientation, control size hints, capture
+ * session state, Quick Settings controls, and zoom actions coordinated with the scaffold's
+ * [ZoomStateManager]. Properties are backed by `derivedStateOf` so that slots only recompose when a
+ * property they actually read changes.
  */
 @Stable
 sealed interface CaptureSlotScope : PreviewOverlaySlotScope {
+    /**
+     * Primary axis along which the hosting container arranges its controls (for example,
+     * [Orientation.Vertical] in a side rail or [Orientation.Horizontal] in a top or bottom bar).
+     */
+    override val orientation: Orientation
+
+    /**
+     * Control size variant requested by the hosting container: [ControlSize.Standard] by default,
+     * or a smaller size such as [ControlSize.Mini] when the container is height- or
+     * space-constrained.
+     */
+    override val controlSize: ControlSize
+
     /**
      * Whether a video recording is currently active (recording or paused).
      */
@@ -239,6 +254,8 @@ sealed interface CaptureSlotScope : PreviewOverlaySlotScope {
  * Creates a [CaptureSlotScope] with static values for Compose `@Preview`s and unit tests.
  */
 fun CaptureSlotScope(
+    orientation: Orientation = Orientation.Horizontal,
+    controlSize: ControlSize = ControlSize.Standard,
     isOverViewfinder: Boolean = true,
     isRecording: Boolean = false,
     isQuickSettingsOpen: Boolean = false,
@@ -248,6 +265,8 @@ fun CaptureSlotScope(
     onAnimateZoomTo: (Float, LensToZoom) -> Unit = { _, _ -> },
     onSetAbsoluteZoom: (Float, LensToZoom) -> Unit = { _, _ -> }
 ): CaptureSlotScope = StaticCaptureSlotScope(
+    orientation = orientation,
+    controlSize = controlSize,
     isOverViewfinder = isOverViewfinder,
     isRecording = isRecording,
     isQuickSettingsOpen = isQuickSettingsOpen,
@@ -259,6 +278,8 @@ fun CaptureSlotScope(
 )
 
 private class StaticCaptureSlotScope(
+    override val orientation: Orientation,
+    override val controlSize: ControlSize,
     override val isOverViewfinder: Boolean,
     override val isRecording: Boolean,
     override val isQuickSettingsOpen: Boolean,
@@ -302,6 +323,12 @@ private class CaptureSlotScopeImpl(
     private val onAnimateZoomTo: (Float, LensToZoom) -> Unit,
     private val onSetAbsoluteZoom: (Float, LensToZoom) -> Unit
 ) : CaptureSlotScope {
+    override val orientation: Orientation
+        get() = overlayScope.orientation
+
+    override val controlSize: ControlSize
+        get() = overlayScope.controlSize
+
     override val isOverViewfinder: Boolean
         get() = overlayScope.isOverViewfinder
 
@@ -419,7 +446,8 @@ fun defaultCameraErrorStrings(error: CameraError): CameraErrorStrings? {
  */
 object CaptureScaffoldDefaults {
     /**
-     * Default shutter / capture button wired to [CaptureController].
+     * Default shutter / capture button wired to [CaptureController], sized for [controlSize] via
+     * [CaptureButtonDefaults.diameterFor].
      */
     @Composable
     fun CaptureButton(
@@ -427,10 +455,12 @@ object CaptureScaffoldDefaults {
         captureController: CaptureController?,
         modifier: Modifier = Modifier,
         onDismissQuickSettings: () -> Unit = {},
-        onIncrementZoom: (Float) -> Unit = {}
+        onIncrementZoom: (Float) -> Unit = {},
+        controlSize: ControlSize = LocalControlSize.current
     ) {
         com.google.jetpackcamera.ui.components.capture.CaptureButton(
             modifier = modifier,
+            diameter = CaptureButtonDefaults.diameterFor(controlSize),
             captureButtonUiState = uiState,
             onCaptureImage = { contentResolver ->
                 onDismissQuickSettings()
@@ -492,12 +522,14 @@ object CaptureScaffoldDefaults {
     fun ZoomControls(
         uiState: ZoomControlUiState,
         onChangeZoom: (Float) -> Unit,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        orientation: Orientation = Orientation.Horizontal
     ) {
         Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
             ZoomBar(
                 zoomControlUiState = uiState,
-                onChangeZoom = onChangeZoom
+                onChangeZoom = onChangeZoom,
+                orientation = orientation
             )
         }
     }
@@ -512,7 +544,9 @@ object CaptureScaffoldDefaults {
         isRecording: Boolean,
         quickSettingsController: QuickSettingsController?,
         snackBarController: SnackBarController?,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        orientation: Orientation = Orientation.Horizontal,
+        controlSize: ControlSize = ControlSize.Standard
     ) {
         if (!isRecording && uiState is CaptureModeToggleUiState.Available) {
             CaptureModeToggleButton(
@@ -523,7 +557,9 @@ object CaptureScaffoldDefaults {
                 onToggleWhenDisabled = { disableRationale ->
                     snackBarController?.enqueueDisabledHdrToggleSnackBar(disableRationale)
                 },
-                modifier = modifier.testTag(CAPTURE_MODE_TOGGLE_BUTTON)
+                modifier = modifier.testTag(CAPTURE_MODE_TOGGLE_BUTTON),
+                orientation = orientation,
+                controlSize = controlSize
             )
         }
     }
@@ -636,10 +672,17 @@ object CaptureScaffoldDefaults {
     }
 
     /**
-     * Default top status indicator pill reading slices from a deferred [uiState] provider.
+     * Default status indicator pill reading slices from a deferred [uiState] provider.
+     *
+     * Stacks indicators along [orientation]: a full-width horizontal pill in the compact top bar,
+     * or a vertical pill that wraps its icons in side rails.
      */
     @Composable
-    fun TopBar(uiState: () -> CaptureUiState.Ready, modifier: Modifier = Modifier) {
+    fun TopBar(
+        uiState: () -> CaptureUiState.Ready,
+        modifier: Modifier = Modifier,
+        orientation: Orientation = Orientation.Horizontal
+    ) {
         val currentUiState by rememberUpdatedState(uiState)
         val flashModeState = remember { derivedStateOf { currentUiState().flashModeUiState } }
         val hdrState = remember { derivedStateOf { currentUiState().hdrUiState } }
@@ -647,7 +690,14 @@ object CaptureScaffoldDefaults {
         val stabilizationState =
             remember { derivedStateOf { currentUiState().stabilizationUiState } }
 
-        IndicatorPill(modifier = modifier.fillMaxWidth()) {
+        IndicatorPill(
+            modifier = if (orientation == Orientation.Vertical) {
+                modifier
+            } else {
+                modifier.fillMaxWidth()
+            },
+            orientation = orientation
+        ) {
             FlashModeIndicator(flashModeUiState = flashModeState.value)
             HdrIndicator(hdrUiState = hdrState.value)
             VideoQualityIcon(
@@ -761,8 +811,7 @@ private fun rememberZoomStateManager(
  * Opinionated camera capture scaffold exposing individual control and chrome slots ([topBar],
  * [captureButton], [flipCameraButton], [zoomControls], [captureModeToggle], [captureModeCarousel],
  * [quickSettingsButton], [elapsedTimeDisplay], opt-in [imageWell], [quickSettings], [errorDialog],
- * [topStartContent], [viewfinderTopEndContent], [topBarLeadingContent], [topBarTrailingContent],
- * and [overlay]).
+ * [topStartContent], [viewfinderTopEndContent], [topBarLeadingContent], and [overlay]).
  *
  * Host screens remain in control of their own screen policy (permissions, camera session start/stop
  * via [CameraSessionEffect], capture event navigation, and benchmarking), and pass a deferred
@@ -778,8 +827,10 @@ private fun rememberZoomStateManager(
  *   the default [quickSettings] surface.
  * @param onRequestWindowColorMode callback invoked when the viewfinder requests a window color mode
  *   change (such as wide color gamut or HDR).
- * @param onRequiresImmersiveChange invoked with `true` when the window is too short for the
- *   tallest viewfinder to clear a persistent navigation bar, and `false` otherwise or on dispose.
+ * @param onRequiresImmersiveChange invoked with `true` while the active layout needs the host to
+ *   hide the navigation bar (always for side-rail layouts; for the compact portrait layout, when
+ *   the window is too short for the tallest viewfinder to clear it), and `false` otherwise or on
+ *   dispose.
  * @param controlsVisible whether the camera control slots should be composed and visible when no
  *   blocking camera error is active.
  * @param snackBarUiState state of the snackbar queue to display via [snackBarController].
@@ -825,7 +876,6 @@ private fun rememberZoomStateManager(
  *   viewfinder.
  * @param topBarLeadingContent optional composable slot placed at the start of the top bar directly
  *   adjacent to [topBar].
- * @param topBarTrailingContent optional composable slot aligned to the end of the top bar.
  * @param overlay optional overlay composable slot drawn above the viewfinder and controls.
  */
 @Composable
@@ -846,7 +896,11 @@ fun CaptureScaffold(
     snackBarController: SnackBarController? = null,
     screenFlashController: ScreenFlashController? = null,
     topBar: @Composable CaptureSlotScope.(Modifier) -> Unit = { slotModifier ->
-        CaptureScaffoldDefaults.TopBar(uiState = captureUiState, modifier = slotModifier)
+        CaptureScaffoldDefaults.TopBar(
+            uiState = captureUiState,
+            modifier = slotModifier,
+            orientation = orientation
+        )
     },
     captureButton: @Composable CaptureSlotScope.(Modifier) -> Unit = { slotModifier ->
         val currentUiState by rememberUpdatedState(captureUiState)
@@ -858,7 +912,8 @@ fun CaptureScaffold(
             captureController = captureController,
             modifier = slotModifier,
             onDismissQuickSettings = ::dismissQuickSettings,
-            onIncrementZoom = ::incrementZoom
+            onIncrementZoom = ::incrementZoom,
+            controlSize = controlSize
         )
     },
     flipCameraButton: @Composable CaptureSlotScope.(Modifier) -> Unit = { slotModifier ->
@@ -878,7 +933,8 @@ fun CaptureScaffold(
         CaptureScaffoldDefaults.ZoomControls(
             uiState = zoomControlState.value,
             onChangeZoom = ::animateZoomTo,
-            modifier = slotModifier
+            modifier = slotModifier,
+            orientation = orientation
         )
     },
     captureModeToggle: @Composable CaptureSlotScope.(Modifier) -> Unit = { slotModifier ->
@@ -891,7 +947,9 @@ fun CaptureScaffold(
             isRecording = isRecording,
             quickSettingsController = quickSettingsController,
             snackBarController = snackBarController,
-            modifier = slotModifier
+            modifier = slotModifier,
+            orientation = orientation,
+            controlSize = controlSize
         )
     },
     captureModeCarousel: @Composable CaptureSlotScope.(Modifier) -> Unit = { slotModifier ->
@@ -949,7 +1007,6 @@ fun CaptureScaffold(
     topStartContent: (@Composable CaptureSlotScope.(Modifier) -> Unit)? = null,
     viewfinderTopEndContent: (@Composable CaptureSlotScope.(Modifier) -> Unit)? = null,
     topBarLeadingContent: (@Composable CaptureSlotScope.(Modifier) -> Unit)? = null,
-    topBarTrailingContent: (@Composable CaptureSlotScope.(Modifier) -> Unit)? = null,
     overlay: (@Composable CaptureSlotScope.(Modifier) -> Unit)? = null
 ) {
     val currentCaptureUiStateProvider by rememberUpdatedState(captureUiState)
@@ -1202,27 +1259,28 @@ fun CaptureScaffold(
         onAnimateZoomTo,
         onSetAbsoluteZoom
     ) {
-        object : PreviewOverlaySlotScope {
-            override val isOverViewfinder: Boolean = false
-            override val cameraControlContainerColor: Color =
-                backgroundStyleFor(false).containerColor
-        }.let { overlayScope ->
-            CaptureSlotScopeImpl(
-                overlayScope = overlayScope,
-                isRecordingState = isVideoRecordingActive,
-                scaffoldState = state,
-                onToggleQuickSettings = onToggleQuickSettings,
-                onDismissQuickSettings = onDismissQuickSettings,
-                onIncrementZoom = onIncrementZoom,
-                onAnimateZoomTo = onAnimateZoomTo,
-                onSetAbsoluteZoom = onSetAbsoluteZoom
-            )
+        CaptureSlotScopeImpl(
+            overlayScope = PreviewOverlaySlotScope(isOverViewfinder = false),
+            isRecordingState = isVideoRecordingActive,
+            scaffoldState = state,
+            onToggleQuickSettings = onToggleQuickSettings,
+            onDismissQuickSettings = onDismissQuickSettings,
+            onIncrementZoom = onIncrementZoom,
+            onAnimateZoomTo = onAnimateZoomTo,
+            onSetAbsoluteZoom = onSetAbsoluteZoom
+        )
+    }
+
+    val isErrorDialogShowing by remember {
+        derivedStateOf {
+            cameraErrorState.value is CameraErrorUiState.Showing && errorDialog != null
         }
     }
 
     CaptureScaffoldLayout(
         modifier = modifier,
         state = state,
+        isErrorDialogShowing = isErrorDialogShowing,
         onDismissQuickSettings = onDismissQuickSettings,
         viewfinder = viewfinderLambda,
         captureButton = { slotModifier ->
@@ -1414,21 +1472,6 @@ fun CaptureScaffold(
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
                 slotScope.leadingContent(slotModifier)
-            }
-        },
-        topBarTrailingContent = { slotModifier ->
-            if (topBarTrailingContent != null) {
-                val slotScope = rememberCaptureSlotScope(
-                    overlayScope = this,
-                    isRecordingState = isVideoRecordingActive,
-                    scaffoldState = state,
-                    onToggleQuickSettings = onToggleQuickSettings,
-                    onDismissQuickSettings = onDismissQuickSettings,
-                    onIncrementZoom = onIncrementZoom,
-                    onAnimateZoomTo = onAnimateZoomTo,
-                    onSetAbsoluteZoom = onSetAbsoluteZoom
-                )
-                slotScope.topBarTrailingContent(slotModifier)
             }
         },
         onRequiresImmersiveChange = onRequiresImmersiveChange,

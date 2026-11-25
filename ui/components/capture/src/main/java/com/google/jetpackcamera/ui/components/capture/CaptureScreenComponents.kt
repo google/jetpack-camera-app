@@ -1262,6 +1262,8 @@ private fun PreviewDisplayRtlPreview() {
  * @param onStartVideoRecording callback to start video recording.
  * @param onStopVideoRecording callback to stop video recording.
  * @param onLockVideoRecording callback to lock the video recording for hands-free operation.
+ * @param diameter the diameter of the capture button ring; see [CaptureButtonDefaults] for the
+ *   standard, medium, and mini sizes.
  */
 @Composable
 fun CaptureButton(
@@ -1271,7 +1273,8 @@ fun CaptureButton(
     onCaptureImage: (ContentResolver) -> Unit = {},
     onStartVideoRecording: () -> Unit = {},
     onStopVideoRecording: () -> Unit = {},
-    onLockVideoRecording: (Boolean) -> Unit = {}
+    onLockVideoRecording: (Boolean) -> Unit = {},
+    diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current)
 ) {
     val context = LocalContext.current
 
@@ -1296,8 +1299,39 @@ fun CaptureButton(
             onStopVideoRecording()
         },
         captureButtonUiState = captureButtonUiState,
+        captureButtonSize = diameter.value,
         onLockVideoRecording = onLockVideoRecording
     )
+}
+
+/**
+ * Default dimensions for [CaptureButton].
+ */
+object CaptureButtonDefaults {
+    /** Diameter of the standard capture button ring. */
+    val StandardDiameter: Dp = 86.dp
+
+    /**
+     * Diameter of the medium capture button ring, used for intermediate containers such as
+     * foldable side rails.
+     */
+    val MediumDiameter: Dp = 74.dp
+
+    // Uses the 56dp mini shutter diameter token for tight containers.
+
+    /** Diameter of the mini capture button ring, used for tight containers. */
+    val MiniDiameter: Dp = 56.dp
+
+    /**
+     * Returns the capture button ring diameter for [controlSize]: [MiniDiameter] for
+     * [ControlSize.Mini], [MediumDiameter] for [ControlSize.Medium], and [StandardDiameter]
+     * otherwise.
+     */
+    fun diameterFor(controlSize: ControlSize): Dp = when (controlSize) {
+        ControlSize.Mini -> MiniDiameter
+        ControlSize.Medium -> MediumDiameter
+        else -> StandardDiameter
+    }
 }
 
 /**
@@ -1813,18 +1847,8 @@ internal fun FocusMeteringIndicator(
         }
     }
 
-    // Map coordinates from surface coordinates back to screen coordinates
-    val tapCoords =
-        remember(
-            coordinateTransformer.transformMatrix,
-            activeState.surfaceCoordinates
-        ) {
-            Matrix().run {
-                setFrom(coordinateTransformer.transformMatrix)
-                invert()
-                map(activeState.surfaceCoordinates)
-            }
-        }
+    // Reused to map the focus point during placement without allocating on every layout pass.
+    val surfaceToScreenMatrix = remember { Matrix() }
 
     AnimatedVisibility(
         visible = isVisible,
@@ -1848,7 +1872,17 @@ internal fun FocusMeteringIndicator(
                 )
         },
         modifier = Modifier
-            .offset { tapCoords.round() }
+            .offset {
+                // The viewfinder updates the transform when it is placed, which happens after
+                // composition in the same frame. Map the surface coordinates back to screen
+                // coordinates during placement, so the indicator uses the transform of the frame
+                // it is placed in, e.g. right after a rotation.
+                surfaceToScreenMatrix.run {
+                    setFrom(coordinateTransformer.transformMatrix)
+                    invert()
+                    map(activeState.surfaceCoordinates)
+                }.round()
+            }
             .offset(-TAP_TO_FOCUS_INDICATOR_SIZE / 2, -TAP_TO_FOCUS_INDICATOR_SIZE / 2)
     ) {
         Box(
