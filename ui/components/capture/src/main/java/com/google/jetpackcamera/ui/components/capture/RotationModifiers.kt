@@ -85,13 +85,10 @@ fun rememberWindowRotation(): DeviceRotation {
     val view = LocalView.current
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    var windowRotation by remember {
+    val windowRotationState = remember(configuration, view, context) {
         mutableStateOf(readCurrentDisplayRotation(view, context))
     }
-
-    LaunchedEffect(configuration, view, context) {
-        windowRotation = readCurrentDisplayRotation(view, context)
-    }
+    val currentWindowRotationState by rememberUpdatedState(windowRotationState)
 
     LifecycleStartEffect(view, context) {
         val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -102,20 +99,23 @@ fun rememberWindowRotation(): DeviceRotation {
                 val targetDisplayId = view.display?.displayId ?: Display.DEFAULT_DISPLAY
                 if (displayId == targetDisplayId) {
                     val updated = readCurrentDisplayRotation(view, context)
-                    if (updated != windowRotation) {
-                        windowRotation = updated
+                    if (updated != currentWindowRotationState.value) {
+                        currentWindowRotationState.value = updated
                     }
                 }
             }
         }
-        windowRotation = readCurrentDisplayRotation(view, context)
+        val current = readCurrentDisplayRotation(view, context)
+        if (current != currentWindowRotationState.value) {
+            currentWindowRotationState.value = current
+        }
         displayManager?.registerDisplayListener(listener, null)
         onStopOrDispose {
             displayManager?.unregisterDisplayListener(listener)
         }
     }
 
-    return windowRotation
+    return windowRotationState.value
 }
 
 private fun readCurrentDisplayRotation(view: View, context: Context): DeviceRotation {
