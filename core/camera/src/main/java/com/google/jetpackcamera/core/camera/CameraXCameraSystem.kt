@@ -21,11 +21,13 @@ import android.app.Application
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.location.Location
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
+import android.view.Display
 import androidx.annotation.OptIn
 import androidx.camera.camera2.Camera2Config
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
@@ -161,7 +163,7 @@ class CameraXCameraSystem(
     private val videoCaptureControlEvents = Channel<VideoCaptureControlEvent>()
 
     private val currentSettings = MutableStateFlow<CameraAppSettings?>(null)
-    private val currentWindowRotation = MutableStateFlow(DeviceRotation.Natural)
+    private val currentWindowRotation = MutableStateFlow(resolveInitialWindowRotation(application))
     private var externalCaptureMode: ExternalCaptureMode = ExternalCaptureMode.Standard
 
     // Per-lens default sub-modes that failed to bind during the current initialization cycle.
@@ -1510,3 +1512,10 @@ private data class RegisteredSubMode(
     val key: CaptureSubModeFeatureKey,
     val provider: CaptureSubModeProvider
 )
+
+internal fun resolveInitialWindowRotation(context: Context): DeviceRotation =
+    context.getSystemService(DisplayManager::class.java)
+        ?.getDisplay(Display.DEFAULT_DISPLAY)
+        ?.rotation
+        ?.let(DeviceRotation::fromUiSurfaceRotation)
+        ?: DeviceRotation.Natural

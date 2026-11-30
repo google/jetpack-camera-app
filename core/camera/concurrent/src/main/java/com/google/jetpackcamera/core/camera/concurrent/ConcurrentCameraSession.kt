@@ -189,6 +189,8 @@ internal suspend fun CameraSessionContext.runConcurrentCameraSession(
                     val primaryCamera = cameras.first {
                         it.cameraInfo.appLensFacing == primaryCameraInfo.appLensFacing
                     }
+                    applyDeviceRotation(initialTransientSettings.deviceRotation, useCaseGroup)
+                    applyWindowRotation(initialTransientSettings.windowRotation, useCaseGroup)
                     updatePreviewOrientation(primaryCamera.cameraInfo, useCaseGroup)
 
                     launch {
@@ -308,8 +310,6 @@ internal suspend fun CameraSessionContext.runConcurrentCameraSession(
                             }
                     }
 
-                    applyDeviceRotation(initialTransientSettings.deviceRotation, useCaseGroup)
-                    applyWindowRotation(initialTransientSettings.windowRotation, useCaseGroup)
                     processTransientSettingEvents(
                         primaryCamera,
                         perLensConstraints[primaryLensFacing],

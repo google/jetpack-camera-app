@@ -42,19 +42,21 @@ import com.google.jetpackcamera.ui.controller.CameraController
  *
  * While [enabled] is `true` and the current [LocalLifecycleOwner] is at least
  * [Lifecycle.State.STARTED], this effect:
- * 1. Starts the camera via [CameraController.startCamera] and invokes [onSessionStarted], stopping
- *    the camera via [CameraController.stopCamera] and invoking [onSessionStopped] when the
- *    lifecycle stops, [enabled] becomes `false`, or the effect leaves the composition.
+ * 1. Seeds [windowRotation] via [CameraController.setWindowRotation] synchronously before starting
+ *    the camera via [CameraController.startCamera] and invoking [onSessionStarted], stopping the
+ *    camera via [CameraController.stopCamera] and invoking [onSessionStopped] when the lifecycle
+ *    stops, [enabled] becomes `false`, or the effect leaves the composition.
  * 2. Collects [debouncedOrientationFlow] and forwards device rotation changes to
  *    [CameraController.setDisplayRotation] and [onDeviceRotationChanged] while [isRecording] is
- *    `false`, and forwards [windowRotation] changes to [CameraController.setWindowRotation] while
- *    [isRecording] is `false`.
- * 3. While [isRecording] is `true`, freezes both device and window rotation updates and locks the
- *    host [Activity]'s `requestedOrientation` to [ActivityInfo.SCREEN_ORIENTATION_LOCKED]. Once
- *    recording ends, it flushes any pending device or window rotation and re-evaluates the posture
- *    rather than restoring a stale value: [ActivityInfo.SCREEN_ORIENTATION_NOSENSOR] on a
- *    full-screen compact phone (smallest width below `600dp` and not in multi-window mode),
- *    otherwise [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED].
+ *    `false`, and continues forwarding [windowRotation] changes to
+ *    [CameraController.setWindowRotation] even while [isRecording] is `true` so the preview target
+ *    rotation stays aligned if the OS rotates a multi-window or large-screen window mid-recording.
+ * 3. While [isRecording] is `true`, freezes device rotation updates and locks the host
+ *    [Activity]'s `requestedOrientation` to [ActivityInfo.SCREEN_ORIENTATION_LOCKED]. Once
+ *    recording ends, it flushes any pending device rotation and re-evaluates the posture rather
+ *    than restoring a stale value: [ActivityInfo.SCREEN_ORIENTATION_NOSENSOR] on a full-screen
+ *    compact phone (smallest width below `600dp` and not in multi-window mode), otherwise
+ *    [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED].
  *
  * [enabled] has no default value so that host screens make an explicit readiness or runtime
  * permission decision before starting the camera session.
@@ -82,9 +84,17 @@ fun CameraSessionEffect(
 ) {
     val currentOnSessionStarted by rememberUpdatedState(onSessionStarted)
     val currentOnSessionStopped by rememberUpdatedState(onSessionStopped)
+    val currentWindowRotation by rememberUpdatedState(windowRotation)
+    var lastDeliveredWindowRotation by remember(cameraController) {
+        mutableStateOf<DeviceRotation?>(null)
+    }
 
     LifecycleStartEffect(enabled, cameraController) {
         if (enabled) {
+            if (currentWindowRotation != lastDeliveredWindowRotation) {
+                lastDeliveredWindowRotation = currentWindowRotation
+                cameraController.setWindowRotation(currentWindowRotation)
+            }
             cameraController.startCamera()
             currentOnSessionStarted()
         }
@@ -105,12 +115,6 @@ fun CameraSessionEffect(
         var lastDeliveredRotation by remember(cameraController) {
             mutableStateOf<DeviceRotation?>(null)
         }
-        var pendingWindowRotation by remember(cameraController) {
-            mutableStateOf<DeviceRotation?>(null)
-        }
-        var lastDeliveredWindowRotation by remember(cameraController) {
-            mutableStateOf<DeviceRotation?>(null)
-        }
 
         LaunchedEffect(cameraController, context, lifecycleOwner) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -126,9 +130,8 @@ fun CameraSessionEffect(
         }
 
         LaunchedEffect(cameraController, lifecycleOwner, windowRotation) {
-            pendingWindowRotation = windowRotation
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                if (!currentIsRecording && windowRotation != lastDeliveredWindowRotation) {
+                if (windowRotation != lastDeliveredWindowRotation) {
                     lastDeliveredWindowRotation = windowRotation
                     cameraController.setWindowRotation(windowRotation)
                 }
@@ -142,11 +145,6 @@ fun CameraSessionEffect(
                     lastDeliveredRotation = rotation
                     cameraController.setDisplayRotation(rotation)
                     currentOnDeviceRotationChanged(rotation)
-                }
-                val winRot = pendingWindowRotation
-                if (winRot != null && winRot != lastDeliveredWindowRotation) {
-                    lastDeliveredWindowRotation = winRot
-                    cameraController.setWindowRotation(winRot)
                 }
             }
         }

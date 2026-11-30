@@ -17,6 +17,7 @@
 
 package com.google.jetpackcamera.core.camera
 
+import android.content.Context
 import android.graphics.Rect
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
@@ -30,6 +31,7 @@ import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.testing.FakeCameraSystem
 import com.google.jetpackcamera.model.AspectRatio
@@ -42,7 +44,9 @@ import com.google.jetpackcamera.model.VideoQuality
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDisplay
 
 @OptIn(ExperimentalCamera2Interop::class)
 @RunWith(RobolectricTestRunner::class)
@@ -312,6 +316,76 @@ class CameraSessionTest {
         assertThat(fakeSystem.windowRotation).isEqualTo(DeviceRotation.Natural)
         fakeSystem.setWindowRotation(DeviceRotation.Rotated180)
         assertThat(fakeSystem.windowRotation).isEqualTo(DeviceRotation.Rotated180)
+    }
+
+    @Test
+    fun computeIsPreviewLandscape_updatesWhenApplyWindowRotationChangesPreviewTargetRotation() {
+        val landscapeSensorRect = Rect(0, 0, 4000, 3000)
+        // Standard back camera mounted at 90 degrees clockwise relative to natural portrait.
+        val backCameraSensorRotation: (Int) -> Int = { surfaceRotation ->
+            val targetDegrees = when (surfaceRotation) {
+                Surface.ROTATION_0 -> 0
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+            (90 - targetDegrees + 360) % 360
+        }
+
+        val preview = Preview.Builder().applyWindowRotation(DeviceRotation.Natural).build()
+        val group = UseCaseGroup.Builder().addUseCase(preview).build()
+
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, backCameraSensorRotation)
+        ).isFalse()
+
+        applyWindowRotation(DeviceRotation.Rotated270, group)
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, backCameraSensorRotation)
+        ).isTrue()
+
+        applyWindowRotation(DeviceRotation.Rotated180, group)
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, backCameraSensorRotation)
+        ).isFalse()
+
+        applyWindowRotation(DeviceRotation.Rotated90, group)
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, backCameraSensorRotation)
+        ).isTrue()
+
+        val groupWithoutPreview = UseCaseGroup.Builder()
+            .addUseCase(ImageCapture.Builder().build())
+            .build()
+        assertThat(
+            computeIsPreviewLandscape(
+                groupWithoutPreview,
+                landscapeSensorRect,
+                backCameraSensorRotation
+            )
+        ).isNull()
+    }
+
+    @Test
+    fun resolveInitialWindowRotation_readsDefaultDisplayRotation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val shadowDisplay = shadowOf(ShadowDisplay.getDefaultDisplay())
+        try {
+            shadowDisplay.setRotation(Surface.ROTATION_0)
+            assertThat(resolveInitialWindowRotation(context)).isEqualTo(DeviceRotation.Natural)
+
+            shadowDisplay.setRotation(Surface.ROTATION_90)
+            assertThat(resolveInitialWindowRotation(context)).isEqualTo(DeviceRotation.Rotated270)
+
+            shadowDisplay.setRotation(Surface.ROTATION_180)
+            assertThat(resolveInitialWindowRotation(context)).isEqualTo(DeviceRotation.Rotated180)
+
+            shadowDisplay.setRotation(Surface.ROTATION_270)
+            assertThat(resolveInitialWindowRotation(context)).isEqualTo(DeviceRotation.Rotated90)
+        } finally {
+            shadowDisplay.setRotation(Surface.ROTATION_0)
+        }
     }
 
     @Test

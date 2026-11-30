@@ -706,12 +706,17 @@ class CaptureScaffoldTest {
     }
 
     @Test
-    fun cameraSessionEffect_forwardsWindowRotationAndFreezesWhileRecording() {
+    fun cameraSessionEffect_deliversWindowRotationBeforeStartCameraAndContinuesWhileRecording() {
         var isRecording by mutableStateOf(false)
-        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        var windowRotation by mutableStateOf(DeviceRotation.Rotated90)
+        val events = mutableListOf<String>()
         val deliveredWindowRotations = mutableListOf<DeviceRotation>()
         val cameraController = FakeCameraController(
-            setWindowRotationAction = { deliveredWindowRotations += it }
+            startCameraAction = { events += "startCamera" },
+            setWindowRotationAction = {
+                events += "setWindowRotation:$it"
+                deliveredWindowRotations += it
+            }
         )
 
         composeTestRule.setContent {
@@ -723,29 +728,38 @@ class CaptureScaffoldTest {
             )
         }
         composeTestRule.waitForIdle()
-        assertThat(deliveredWindowRotations).containsExactly(DeviceRotation.Natural)
+        assertThat(events)
+            .containsExactly("setWindowRotation:Rotated90", "startCamera")
+            .inOrder()
+        assertThat(deliveredWindowRotations).containsExactly(DeviceRotation.Rotated90)
 
-        composeTestRule.runOnIdle { windowRotation = DeviceRotation.Rotated90 }
+        composeTestRule.runOnIdle { windowRotation = DeviceRotation.Natural }
         composeTestRule.waitForIdle()
         assertThat(deliveredWindowRotations)
-            .containsExactly(DeviceRotation.Natural, DeviceRotation.Rotated90)
+            .containsExactly(DeviceRotation.Rotated90, DeviceRotation.Natural)
             .inOrder()
 
-        // While recording, window rotation updates are frozen and queued until recording stops.
+        // While recording, window rotation still updates immediately so the preview stays aligned
+        // if the OS rotates a multi-window or large-screen window mid-recording.
         composeTestRule.runOnIdle { isRecording = true }
         composeTestRule.waitForIdle()
         composeTestRule.runOnIdle { windowRotation = DeviceRotation.Rotated270 }
         composeTestRule.waitForIdle()
         assertThat(deliveredWindowRotations)
-            .containsExactly(DeviceRotation.Natural, DeviceRotation.Rotated90)
+            .containsExactly(
+                DeviceRotation.Rotated90,
+                DeviceRotation.Natural,
+                DeviceRotation.Rotated270
+            )
             .inOrder()
 
+        // Ending recording does not re-emit the already-delivered window rotation.
         composeTestRule.runOnIdle { isRecording = false }
         composeTestRule.waitForIdle()
         assertThat(deliveredWindowRotations)
             .containsExactly(
-                DeviceRotation.Natural,
                 DeviceRotation.Rotated90,
+                DeviceRotation.Natural,
                 DeviceRotation.Rotated270
             )
             .inOrder()
