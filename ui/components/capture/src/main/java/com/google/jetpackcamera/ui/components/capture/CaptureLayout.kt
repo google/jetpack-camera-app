@@ -257,6 +257,8 @@ internal fun CaptureScaffoldLayout(
                         slots = resolvedSlots,
                         viewfinder = movableViewfinder,
                         state = state,
+                        deviceRotation = deviceRotation,
+                        windowRotation = windowRotation,
                         controlsVisible = controlsVisible,
                         isErrorDialogShowing = isErrorDialogShowing,
                         includeStatusBarsInTopBar = !isFullScreenCompactPhone,

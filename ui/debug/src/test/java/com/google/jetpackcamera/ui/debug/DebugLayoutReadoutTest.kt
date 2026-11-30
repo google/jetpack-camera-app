@@ -360,6 +360,22 @@ class DebugLayoutReadoutTest {
         assertThat(DebugFormFactor.fromWindowDp(412, -1)).isEqualTo(DebugFormFactor.UNKNOWN)
     }
 
+    @Test
+    fun debugLayoutReadout_whenCameraLayoutModeProvided_displaysLayoutModeRow() {
+        composeTestRule.setContent {
+            DebugLayoutReadout(
+                state = DebugLayoutReadoutState(
+                    widthDp = 800,
+                    heightDp = 400,
+                    cameraLayoutMode = "COMPACT"
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(readNodeText(DEBUG_LAYOUT_MODE_TAG)).isEqualTo("COMPACT")
+    }
+
     private fun readNodeText(tag: String): String = composeTestRule
         .onNodeWithTag(tag)
         .fetchSemanticsNode()
