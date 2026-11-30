@@ -276,7 +276,7 @@ private fun ZoomControlUiState.Enabled.displayZoomRatio(): Float =
  * @param colors Styling configuration for track and indicator colors.
  * @param labelRotationDegrees Provider for rotation in degrees applied to each stop's label in the
  *   draw phase to keep labels upright across device orientations without recomposing `ZoomBar` or
- *   reordering stops.
+ *   reordering stops. Defaults to reading [LocalGravityRotationState].
  */
 // TODO: Confirm final vertical stop ordering with UX (e.g. telephoto at top so dragging up
 //  zooms in).
@@ -288,7 +288,7 @@ fun ZoomBar(
     modifier: Modifier = Modifier,
     orientation: Orientation = Orientation.Horizontal,
     colors: ZoomBarColors = ZoomBarDefaults.colors(),
-    labelRotationDegrees: () -> Float = { 0f }
+    labelRotationDegrees: () -> Float = defaultZoomBarLabelRotationProvider()
 ) {
     if (zoomControlUiState is ZoomControlUiState.Enabled) {
         val currentZoomState by rememberUpdatedState(zoomControlUiState)
@@ -741,6 +741,12 @@ internal fun calculateZoomLabelScale(
     } else {
         1f
     }
+}
+
+@Composable
+private fun defaultZoomBarLabelRotationProvider(): () -> Float {
+    val gravityRotationState = LocalGravityRotationState.current
+    return remember(gravityRotationState) { { gravityRotationState.value } }
 }
 
 private fun Modifier.uprightScaledZoomLabel(labelRotationProvider: () -> Float): Modifier =
