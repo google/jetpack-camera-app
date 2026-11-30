@@ -341,6 +341,8 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                         useCaseGroup
                     ) { camera ->
                         Log.d(TAG, "Camera session started")
+                        applyDeviceRotation(currentTransientSettings.deviceRotation, useCaseGroup)
+                        applyWindowRotation(currentTransientSettings.windowRotation, useCaseGroup)
                         updatePreviewOrientation(camera.cameraInfo, useCaseGroup)
 
                         // The use cases are bound now, so captures can be sent to this session.
@@ -389,9 +391,6 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                                     }
                             }
                         }
-
-                        applyDeviceRotation(currentTransientSettings.deviceRotation, useCaseGroup)
-                        applyWindowRotation(currentTransientSettings.windowRotation, useCaseGroup)
 
                         if (videoCaptureUseCase != null) {
                             val resolutionInfo = videoCaptureUseCase.resolutionInfo
@@ -693,6 +692,7 @@ suspend fun CameraSessionContext.processTransientSettingEvents(
                     "${newTransientSettings.windowRotation}"
             )
             applyWindowRotation(newTransientSettings.windowRotation, useCaseGroup)
+            updatePreviewOrientation(camera.cameraInfo, useCaseGroup)
         }
 
         // setzoomratio when the primary zoom value changes.
@@ -854,6 +854,7 @@ fun CameraSessionContext.applyDeviceRotation(
  * updated on a bound use case.
  */
 @InternalCameraApi
+@MainThread
 fun applyWindowRotation(windowRotation: DeviceRotation, useCaseGroup: UseCaseGroup) {
     val targetRotation = windowRotation.toUiSurfaceRotation()
     useCaseGroup.useCases.filterIsInstance<Preview>().forEach { preview ->
@@ -943,15 +944,25 @@ fun CameraSessionContext.updatePreviewOrientation(
     cameraInfo: CameraInfo,
     useCaseGroup: UseCaseGroup
 ) {
-    val isPreviewLandscape = useCaseGroup.getPreview()?.let { preview ->
-        isSensorOutputLandscape(
-            sensorRotationDegrees = cameraInfo.getSensorRotationDegrees(preview.targetRotation),
-            sensorRect = cameraInfo.sensorRect
-        )
-    }
+    val isPreviewLandscape = computeIsPreviewLandscape(
+        useCaseGroup = useCaseGroup,
+        sensorRect = cameraInfo.sensorRect,
+        sensorRotationDegreesForTarget = cameraInfo::getSensorRotationDegrees
+    )
     currentCameraState.update { old ->
         old.copy(isPreviewLandscape = isPreviewLandscape)
     }
+}
+
+internal fun computeIsPreviewLandscape(
+    useCaseGroup: UseCaseGroup,
+    sensorRect: Rect,
+    sensorRotationDegreesForTarget: (Int) -> Int
+): Boolean? = useCaseGroup.getPreview()?.let { preview ->
+    isSensorOutputLandscape(
+        sensorRotationDegrees = sensorRotationDegreesForTarget(preview.targetRotation),
+        sensorRect = sensorRect
+    )
 }
 
 /**
