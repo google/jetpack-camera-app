@@ -58,9 +58,10 @@ val LocalRestoreRequestedOrientation: ProvidableCompositionLocal<((Activity) -> 
  *    lifecycle stops, [enabled] becomes `false`, or the effect leaves the composition.
  * 2. Collects [debouncedOrientationFlow] and forwards device rotation changes to
  *    [CameraController.setDisplayRotation] and [onDeviceRotationChanged] while [isRecording] is
- *    `false`.
- * 3. While [isRecording] is `true`, freezes display rotation updates and, when not in multi-window
- *    mode, locks the host [Activity]'s `requestedOrientation` to
+ *    `false`, and forwards [windowRotation] changes to [CameraController.setWindowRotation] while
+ *    [isRecording] is `false`.
+ * 3. While [isRecording] is `true`, freezes both device and window rotation updates and, when not
+ *    in multi-window mode, locks the host [Activity]'s `requestedOrientation` to
  *    [ActivityInfo.SCREEN_ORIENTATION_LOCKED]. In multi-window mode, locking orientation is
  *    skipped (and any active lock is released if the Activity enters multi-window mode
  *    mid-recording) because multi-window Activities cannot prevent display rotation and requesting
@@ -68,15 +69,17 @@ val LocalRestoreRequestedOrientation: ProvidableCompositionLocal<((Activity) -> 
  *    begins), it unlocks the Activity via [onUnlockOrientation] when provided, or otherwise
  *    restores the `requestedOrientation` captured before locking (falling back to
  *    [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED] if the Activity was already locked), and
- *    flushes any pending sensor rotation once recording ends.
+ *    flushes any pending device or window rotation once recording ends.
  *
  * [enabled] has no default value so that host screens make an explicit readiness or runtime
  * permission decision before starting the camera session.
  *
- * @param cameraController the [CameraController] to start, stop, and update with display rotation.
+ * @param cameraController the [CameraController] to start, stop, and update with rotation changes.
  * @param enabled whether the camera session is allowed to run (for example, `true` once required
  *   camera permissions have been granted).
  * @param isRecording whether an active or starting video recording session is in progress.
+ * @param windowRotation active OS display/window [DeviceRotation] used for preview target rotation
+ *   and viewport framing.
  * @param onDeviceRotationChanged optional callback notified with the active (unfrozen) physical
  *   [DeviceRotation].
  * @param onSessionStarted optional callback invoked right after [CameraController.startCamera].
@@ -89,6 +92,7 @@ fun CameraSessionEffect(
     cameraController: CameraController,
     enabled: Boolean,
     isRecording: Boolean = false,
+    windowRotation: DeviceRotation = rememberWindowRotation(),
     onDeviceRotationChanged: (DeviceRotation) -> Unit = {},
     onSessionStarted: () -> Unit = {},
     onSessionStopped: () -> Unit = {},
@@ -100,6 +104,7 @@ fun CameraSessionEffect(
         enabled = enabled,
         orientationFlow = remember(context) { debouncedOrientationFlow(context) },
         isRecording = isRecording,
+        windowRotation = windowRotation,
         onDeviceRotationChanged = onDeviceRotationChanged,
         onSessionStarted = onSessionStarted,
         onSessionStopped = onSessionStopped,
@@ -117,6 +122,7 @@ internal fun CameraSessionEffect(
     enabled: Boolean,
     orientationFlow: Flow<DeviceRotation>,
     isRecording: Boolean = false,
+    windowRotation: DeviceRotation = rememberWindowRotation(),
     onDeviceRotationChanged: (DeviceRotation) -> Unit = {},
     onSessionStarted: () -> Unit = {},
     onSessionStopped: () -> Unit = {},
@@ -147,6 +153,12 @@ internal fun CameraSessionEffect(
         var lastDeliveredRotation by remember(cameraController) {
             mutableStateOf<DeviceRotation?>(null)
         }
+        var pendingWindowRotation by remember(cameraController) {
+            mutableStateOf<DeviceRotation?>(null)
+        }
+        var lastDeliveredWindowRotation by remember(cameraController) {
+            mutableStateOf<DeviceRotation?>(null)
+        }
 
         LaunchedEffect(cameraController, orientationFlow, lifecycleOwner) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -161,6 +173,16 @@ internal fun CameraSessionEffect(
             }
         }
 
+        LaunchedEffect(cameraController, lifecycleOwner, windowRotation) {
+            pendingWindowRotation = windowRotation
+            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (!currentIsRecording && windowRotation != lastDeliveredWindowRotation) {
+                    lastDeliveredWindowRotation = windowRotation
+                    cameraController.setWindowRotation(windowRotation)
+                }
+            }
+        }
+
         LaunchedEffect(isRecording, cameraController) {
             if (!isRecording) {
                 val rotation = pendingRotation
@@ -168,6 +190,11 @@ internal fun CameraSessionEffect(
                     lastDeliveredRotation = rotation
                     cameraController.setDisplayRotation(rotation)
                     currentOnDeviceRotationChanged(rotation)
+                }
+                val winRot = pendingWindowRotation
+                if (winRot != null && winRot != lastDeliveredWindowRotation) {
+                    lastDeliveredWindowRotation = winRot
+                    cameraController.setWindowRotation(winRot)
                 }
             }
         }
