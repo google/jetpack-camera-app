@@ -223,12 +223,19 @@ internal fun CaptureScaffoldLayout(
             heightDp = maxHeight,
             isFullScreenCompactPhone = isFullScreenCompactPhone
         )
+        val isCompactPortraitBacked = layoutMode == CameraLayoutMode.COMPACT ||
+            layoutMode == CameraLayoutMode.COMPACT_SLIM
+        val outerGravityRotationState = if (isCompactPortraitBacked) {
+            gravityRotationState
+        } else {
+            DefaultGravityRotationState
+        }
 
         CompositionLocalProvider(
             LocalCameraLayoutMode provides layoutMode,
             LocalDeviceRotation provides deviceRotation,
             LocalWindowRotation provides windowRotation,
-            LocalGravityRotationState provides gravityRotationState
+            LocalGravityRotationState provides outerGravityRotationState
         ) {
             val resolvedSlots = slots ?: CaptureSlots(
                 topBar = indicatorRow,
@@ -249,7 +256,6 @@ internal fun CaptureScaffoldLayout(
                 snackBar = snackBar,
                 errorDialog = errorDialog
             )
-
             when (layoutMode) {
                 CameraLayoutMode.COMPACT,
                 CameraLayoutMode.COMPACT_SLIM -> {
