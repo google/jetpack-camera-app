@@ -1037,7 +1037,9 @@ fun PreviewDisplay(
                             ) {
                                 placeable.place(0, topOffsetPx)
                             }
-                        } else if (solvedBand != null && !isPortraitBounds) {
+                        } else if (
+                            solvedBand != null && !isPortraitBounds && isPreviewLandscape != false
+                        ) {
                             val portraitTopOffsetPx = solvedBand.top.roundToPx()
                                 .coerceIn(0, constraints.maxWidth)
                             val widthPx = solvedBand.height.roundToPx()

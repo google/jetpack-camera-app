@@ -350,4 +350,48 @@ class RotationModifiersTest {
         composeTestRule.waitForIdle()
         assertThat(observedRotations.last()).isEqualTo(DeviceRotation.Natural)
     }
+
+    @Test
+    fun resolveNaturalLandscape_distinguishesPortraitAndLandscapeNaturalDisplays() {
+        // Portrait-natural phone (1080x2400 at ROTATION_0)
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_0, 1080, 2400)).isFalse()
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_90, 2400, 1080)).isFalse()
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_180, 1080, 2400)).isFalse()
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_270, 2400, 1080)).isFalse()
+
+        // Landscape-natural tablet (2560x1600 at ROTATION_0)
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_0, 2560, 1600)).isTrue()
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_90, 1600, 2560)).isTrue()
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_180, 2560, 1600)).isTrue()
+        assertThat(resolveNaturalLandscape(Surface.ROTATION_270, 1600, 2560)).isTrue()
+    }
+
+    @Test
+    fun resolveHorizontalCounterRotationFallback_flipsAcross180OnLandscapeNaturalDisplay() {
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Natural,
+                isNaturalLandscape = false
+            )
+        ).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Rotated180,
+                isNaturalLandscape = false
+            )
+        ).isEqualTo(DeviceRotation.Rotated270)
+
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Natural,
+                isNaturalLandscape = true
+            )
+        ).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Rotated180,
+                isNaturalLandscape = true
+            )
+        ).isEqualTo(DeviceRotation.Rotated90)
+    }
 }

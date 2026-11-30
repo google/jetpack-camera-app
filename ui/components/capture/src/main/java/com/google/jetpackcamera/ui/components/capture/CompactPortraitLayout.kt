@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -261,6 +260,8 @@ internal fun CompactPortraitLayout(
 
     SeamlessRotationAnimationEffect()
 
+    val currentWindowInsets = rememberCurrentWindowInsets(windowRotation)
+    val isNaturalLandscape = rememberIsNaturalLandscapeDisplay()
     val externalVfMetrics = remember { ExternalViewfinderMetrics() }
 
     BoxWithConstraints(
@@ -287,7 +288,10 @@ internal fun CompactPortraitLayout(
             windowGravityDeg == 90 -> DeviceRotation.Rotated90
             windowGravityDeg == 270 -> DeviceRotation.Rotated270
             windowRotation.isLandscape -> windowRotation
-            else -> DeviceRotation.Rotated270
+            else -> resolveHorizontalCounterRotationFallback(
+                windowRotation = windowRotation,
+                isNaturalLandscape = isNaturalLandscape
+            )
         }
         val containerCounterDeg = effectiveWindowRotation.toWindowCounterRotationDegrees().toInt()
         val containerFrameRotation = DeviceRotation.snapFrom(
@@ -312,13 +316,14 @@ internal fun CompactPortraitLayout(
         val (topBarHeight, topBarTopPadding) = computeTopBarMetrics(
             includeStatusBarsInTopBar = includeStatusBarsInTopBar,
             minTouchTarget = minTouchTarget,
-            windowRotation = effectiveWindowRotation
+            windowRotation = effectiveWindowRotation,
+            currentWindowInsets = currentWindowInsets
         )
-        val navInset = WindowInsets.navigationBarsIgnoringVisibility
+        val navInset = currentWindowInsets.navigationBarsIgnoringVisibility
             .toPortraitWindowInsets(effectiveWindowRotation)
             .asPaddingValues()
             .calculateBottomPadding()
-        val rawGestureInset = WindowInsets.systemGestures
+        val rawGestureInset = currentWindowInsets.systemGestures
             .toPortraitWindowInsets(effectiveWindowRotation)
             .asPaddingValues()
             .calculateBottomPadding()
@@ -385,7 +390,8 @@ internal fun CompactPortraitLayout(
             LocalDeviceRotation provides effectiveDeviceRotation,
             LocalWindowRotation provides effectiveWindowRotation,
             LocalCompactCounterRotation provides effectiveWindowRotation,
-            LocalGravityRotationState provides gravityRotationState
+            LocalGravityRotationState provides gravityRotationState,
+            LocalCurrentWindowInsets provides currentWindowInsets
         ) {
             Box(
                 modifier = Modifier
@@ -454,8 +460,8 @@ internal fun CompactPortraitLayout(
                                     .fillMaxSize()
                                     .suppressBackgroundForModal(isModalOpen)
                                     .windowInsetsPadding(
-                                        WindowInsets.systemBarsIgnoringVisibility
-                                            .union(WindowInsets.displayCutout)
+                                        currentWindowInsets.systemBarsIgnoringVisibility
+                                            .union(currentWindowInsets.displayCutout)
                                             .toPortraitWindowInsets(effectiveWindowRotation)
                                     )
                             ) {
@@ -490,8 +496,8 @@ internal fun CompactPortraitLayout(
                                     .fillMaxSize()
                                     .suppressBackgroundForModal(isModalOpen)
                                     .windowInsetsPadding(
-                                        WindowInsets.systemBarsIgnoringVisibility
-                                            .union(WindowInsets.displayCutout)
+                                        currentWindowInsets.systemBarsIgnoringVisibility
+                                            .union(currentWindowInsets.displayCutout)
                                             .toPortraitWindowInsets(effectiveWindowRotation)
                                     )
                             ) {
@@ -696,12 +702,15 @@ private fun ExternalViewfinderProxy(
 private fun computeTopBarMetrics(
     includeStatusBarsInTopBar: Boolean,
     minTouchTarget: Dp,
-    windowRotation: DeviceRotation = LocalWindowRotation.current
+    windowRotation: DeviceRotation = LocalWindowRotation.current,
+    currentWindowInsets: CurrentWindowInsets? = LocalCurrentWindowInsets.current
 ): Pair<Dp, Dp> {
-    val portraitCutoutInsets = WindowInsets.displayCutout.toPortraitWindowInsets(windowRotation)
+    val displayCutout = currentWindowInsets?.displayCutout ?: WindowInsets.displayCutout
+    val portraitCutoutInsets = displayCutout.toPortraitWindowInsets(windowRotation)
     val cutoutTopInset = portraitCutoutInsets.asPaddingValues().calculateTopPadding()
     return if (includeStatusBarsInTopBar) {
-        val portraitStatusBars = WindowInsets.statusBars.toPortraitWindowInsets(windowRotation)
+        val statusBars = currentWindowInsets?.statusBars ?: WindowInsets.statusBars
+        val portraitStatusBars = statusBars.toPortraitWindowInsets(windowRotation)
         val statusBarTopInset = portraitStatusBars.asPaddingValues().calculateTopPadding()
         val combinedTopInset = portraitStatusBars
             .union(portraitCutoutInsets)
@@ -723,6 +732,8 @@ private fun CompactTopBarBox(
     windowRotation: DeviceRotation = LocalWindowRotation.current
 ) {
     val localeDirection = LocalLayoutDirection.current
+    val displayCutout =
+        LocalCurrentWindowInsets.current?.displayCutout ?: WindowInsets.displayCutout
     CompositionLocalProvider(LocalLayoutDirection provides localeDirection) {
         Box(
             modifier = modifier
@@ -730,7 +741,7 @@ private fun CompactTopBarBox(
                 .height(topBarHeight)
                 .padding(top = topBarTopPadding)
                 .windowInsetsPadding(
-                    WindowInsets.displayCutout
+                    displayCutout
                         .toPortraitWindowInsets(windowRotation)
                         .only(WindowInsetsSides.Horizontal)
                 )
@@ -966,11 +977,15 @@ internal fun AdaptivePortraitCaptureLayout(
         LayoutDirection.Ltr
     }
 
-    val navInset = WindowInsets.navigationBarsIgnoringVisibility
+    val currentWindowInsets = LocalCurrentWindowInsets.current
+    val navInsets = currentWindowInsets?.navigationBarsIgnoringVisibility
+        ?: WindowInsets.navigationBarsIgnoringVisibility
+    val gestureInsets = currentWindowInsets?.systemGestures ?: WindowInsets.systemGestures
+    val navInset = navInsets
         .toPortraitWindowInsets(windowRotation)
         .asPaddingValues()
         .calculateBottomPadding()
-    val rawGestureInset = WindowInsets.systemGestures
+    val rawGestureInset = gestureInsets
         .toPortraitWindowInsets(windowRotation)
         .asPaddingValues()
         .calculateBottomPadding()
@@ -1253,7 +1268,9 @@ internal fun VerticalMaterialControls(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.BottomCenter
     ) {
-        val navBarBottom = WindowInsets.navigationBarsIgnoringVisibility
+        val navInsets = LocalCurrentWindowInsets.current?.navigationBarsIgnoringVisibility
+            ?: WindowInsets.navigationBarsIgnoringVisibility
+        val navBarBottom = navInsets
             .toPortraitWindowInsets(windowRotation)
             .asPaddingValues()
             .calculateBottomPadding()

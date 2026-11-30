@@ -144,6 +144,72 @@ private fun readCurrentDisplayRotation(view: View, context: Context): DeviceRota
 }
 
 /**
+ * Returns whether the physical display hosting the current composition has a natural landscape
+ * orientation (`displayWidth > displayHeight` at [Surface.ROTATION_0]).
+ */
+@Composable
+internal fun rememberIsNaturalLandscapeDisplay(): Boolean {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(view, context, configuration) {
+        val surfaceRotation = runCatching {
+            (view.display ?: ContextCompat.getDisplayOrDefault(context)).rotation
+        }.getOrDefault(Surface.ROTATION_0)
+        val (displayWidth, displayHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = runCatching {
+                context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
+            }.getOrNull()
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                bounds.width() to bounds.height()
+            } else {
+                val dm = context.resources.displayMetrics
+                dm.widthPixels to dm.heightPixels
+            }
+        } else {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+        resolveNaturalLandscape(
+            surfaceRotation = surfaceRotation,
+            displayWidth = displayWidth,
+            displayHeight = displayHeight
+        )
+    }
+}
+
+/**
+ * Determines whether a physical display is naturally landscape at [Surface.ROTATION_0] from its
+ * current [surfaceRotation] and active pixel dimensions ([displayWidth], [displayHeight]).
+ */
+internal fun resolveNaturalLandscape(
+    surfaceRotation: Int,
+    displayWidth: Int,
+    displayHeight: Int
+): Boolean = if (surfaceRotation == Surface.ROTATION_0 || surfaceRotation == Surface.ROTATION_180) {
+    displayWidth > displayHeight
+} else {
+    displayHeight > displayWidth
+}
+
+/**
+ * Resolves the fallback counter-rotation direction for a horizontal compact window when
+ * [windowRotation] is not itself a landscape rotation (`Natural` or `Rotated180`).
+ *
+ * On landscape-natural displays, `Natural` (`ROTATION_0`) and `Rotated180` (`ROTATION_180`) are
+ * opposite landscape orientations, so flipping `180°` switches between `Rotated270` and
+ * `Rotated90` to keep the top bar aligned with the physical camera edge.
+ */
+internal fun resolveHorizontalCounterRotationFallback(
+    windowRotation: DeviceRotation,
+    isNaturalLandscape: Boolean
+): DeviceRotation = if (isNaturalLandscape && windowRotation == DeviceRotation.Rotated180) {
+    DeviceRotation.Rotated90
+} else {
+    DeviceRotation.Rotated270
+}
+
+/**
  * Collects [debouncedOrientationFlow] while the current [LocalLifecycleOwner] is at least
  * [Lifecycle.State.STARTED], returning the latest physical [DeviceRotation] relative to gravity.
  */

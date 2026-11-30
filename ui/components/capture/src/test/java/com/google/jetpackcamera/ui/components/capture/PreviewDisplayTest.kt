@@ -858,6 +858,73 @@ class PreviewDisplayTest {
         assertThat(bounds.height.value).isWithin(0.5f).of(360f)
     }
 
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun previewDisplay_horizontalCompactWindow_respectsSolvedBandAndPortraitPreviewGuard() {
+        var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
+        var isPreviewLandscape by mutableStateOf<Boolean?>(true)
+        var compactCounterRotation by mutableStateOf(DeviceRotation.Rotated270)
+        val solution = CameraLayoutSolver.solve(
+            CameraLayoutDefaults.spec(),
+            CameraWindow(width = 360.dp, height = 800.dp, topInset = 48.dp, navInset = 24.dp)
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalDisableAnimations provides true,
+                LocalOverlapTargetBounds provides remember { mutableStateOf(Rect.Zero) },
+                LocalCameraLayoutSolution provides solution,
+                LocalCompactCounterRotation provides compactCounterRotation
+            ) {
+                PreviewDisplay(
+                    previewDisplayUiState = createUiState(
+                        aspectRatio = aspectRatio,
+                        isPreviewLandscape = isPreviewLandscape
+                    ),
+                    onTapToFocus = { _, _ -> },
+                    onFlipCamera = {},
+                    onScaleZoom = {},
+                    onRequestWindowColorMode = {},
+                    surfaceRequest = null,
+                    focusMeteringUiState = FocusMeteringUiState.Unspecified
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val expectedBandTop = solution.viewfinderBandFor(AspectRatio.THREE_FOUR.toFloat())!!.top
+        var bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(480f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.left.value).isWithin(0.5f).of(expectedBandTop.value)
+
+        // Flipping counter-rotation to Rotated90 mirrors the solved band to the opposite edge.
+        composeTestRule.runOnIdle { compactCounterRotation = DeviceRotation.Rotated90 }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(480f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.left.value).isWithin(0.5f).of(800f - expectedBandTop.value - 480f)
+
+        // Switching to 9:16 updates the solved horizontal band cleanly.
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.NINE_SIXTEEN }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(640f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+
+        // When the camera reports a portrait stream (isPreviewLandscape = false), fall back to
+        // portrait framing rather than stretching into the horizontal solved band.
+        composeTestRule.runOnIdle {
+            aspectRatio = AspectRatio.THREE_FOUR
+            isPreviewLandscape = false
+        }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(270f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+    }
+
     private fun setPreviewContent(
         isPreviewLandscape: Boolean? = null,
         layoutSolution: CameraLayoutSolution? = null,

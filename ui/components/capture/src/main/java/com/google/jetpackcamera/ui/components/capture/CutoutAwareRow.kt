@@ -25,6 +25,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,8 +98,12 @@ fun CutoutAwareLinearLayout(
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
+    val isHorizontal = orientation == Orientation.Horizontal
     val windowRotation = LocalWindowRotation.current
-    val cutoutInsets = WindowInsets.displayCutout
+    val effectiveWindowRotation = if (isHorizontal) windowRotation else DeviceRotation.Natural
+    val currentEffectiveRotation by rememberUpdatedState(effectiveWindowRotation)
+    val currentWindowInsets = LocalCurrentWindowInsets.current
+    val cutoutInsets = currentWindowInsets?.displayCutout ?: WindowInsets.displayCutout
     var windowAnchor by remember { mutableStateOf<WindowAnchor?>(null) }
     val lockedMinMain = remember { mutableMapOf<Int, Int>() }
     var pillSegments by remember { mutableStateOf<List<IntRect>>(emptyList()) }
@@ -109,8 +114,12 @@ fun CutoutAwareLinearLayout(
             modifier = modifier
                 .semantics { isTraversalGroup = true }
                 .onGloballyPositioned { coordinates ->
+                    val recordedRotation = currentEffectiveRotation
                     val anchor = coordinates.toWindowAnchor(
-                        includeHeight = windowRotation != DeviceRotation.Natural
+                        includeHeight = isHorizontal && recordedRotation != DeviceRotation.Natural,
+                        windowRotation = recordedRotation,
+                        windowWidth = if (isHorizontal) view.width else 0,
+                        windowHeight = if (isHorizontal) view.height else 0
                     )
                     if (windowAnchor != anchor) {
                         windowAnchor = anchor
@@ -125,7 +134,6 @@ fun CutoutAwareLinearLayout(
             cutoutInsets.getLeft(this, layoutDirection).ignoreResult()
             cutoutInsets.getRight(this, layoutDirection).ignoreResult()
 
-            val isHorizontal = orientation == Orientation.Horizontal
             val spacingPx = spacing.roundToPx()
             val clearancePx = cutoutClearance.roundToPx()
             val pillPadPx = pillPadding.roundToPx()
@@ -173,16 +181,27 @@ fun CutoutAwareLinearLayout(
             } else {
                 placeables.sumOf { it.width }
             }
+            val resolvedAnchor = if (isHorizontal) {
+                // Bounds are reported after the previous layout pass, so they may be for a
+                // previous window rotation (e.g. after a 180-degree flip that does not re-measure
+                // the row). Project them into the current window rotation.
+                windowAnchor?.projectTo(
+                    windowRotation = effectiveWindowRotation,
+                    windowWidth = view.width,
+                    windowHeight = view.height
+                )
+            } else {
+                windowAnchor
+            }
             val localCutoutRects = resolveLocalCutoutRects(
                 cutoutRectsOverride = cutoutRectsOverride,
-                windowCutoutRects = ViewCompat.getRootWindowInsets(view)
-                    ?.displayCutout?.boundingRects.orEmpty(),
-                windowAnchor = windowAnchor,
+                windowCutoutRects = currentWindowInsets?.displayCutoutBoundingRects
+                    ?: ViewCompat.getRootWindowInsets(view)
+                        ?.displayCutout?.boundingRects.orEmpty(),
+                windowAnchor = resolvedAnchor,
                 isRtl = isRtl,
                 rtlReferenceWidth = rtlReferenceWidth,
-                // Side rails are never counter-rotated, so only horizontal rows map rotated
-                // cutouts.
-                windowRotation = if (isHorizontal) windowRotation else DeviceRotation.Natural
+                windowRotation = effectiveWindowRotation
             )
 
             val keepOutRanges = if (isHorizontal) {
@@ -368,18 +387,120 @@ fun CutoutAwareColumn(
  * Window-space anchor of a cutout-aware container, capturing horizontal bounds and top offset so
  * vertical height animations do not invalidate cutout coordinate resolution.
  *
- * [height] is only populated while the container is counter-rotated, where the window-space
- * bottom edge is needed to map cutouts into the rotated local frame; it stays `0` otherwise.
+ * [height] is only populated while a horizontal container is counter-rotated, where the
+ * window-space bottom edge is needed to map cutouts into the rotated local frame; it stays `0`
+ * otherwise. [windowRotation], [windowWidth], and [windowHeight] record the host window frame in
+ * which the bounds were measured so stale anchors from a previous rotation (such as a 180-degree
+ * landscape flip) can be projected into the current window frame via [projectTo].
  */
 @Immutable
 internal data class WindowAnchor(
     val left: Int,
     val top: Int,
     val width: Int,
-    val height: Int = 0
+    val height: Int = 0,
+    val windowRotation: DeviceRotation = DeviceRotation.Natural,
+    val windowWidth: Int = 0,
+    val windowHeight: Int = 0
 ) {
     val right: Int get() = left + width
     val bottom: Int get() = top + height
+}
+
+/**
+ * Projects this [WindowAnchor] into the window coordinates of [windowRotation] and
+ * ([windowWidth], [windowHeight]).
+ *
+ * Counter-rotated horizontal rows occupy the same position in the portrait coordinate frame across
+ * window rotations, so mapping the anchor from its recorded window rotation to portrait and back to
+ * the current window rotation keeps cutout resolution accurate even before `onGloballyPositioned`
+ * reports new bounds (for example across 180-degree flips).
+ *
+ * Note: when projecting from [DeviceRotation.Natural] where [WindowAnchor.height] is `0`, the
+ * projected anchor has zero thickness along the counter-rotated top-edge axis, which preserves
+ * exact cutout alignment because [resolveLocalCutoutRects] references `anchor.right` (`Rotated90`),
+ * `anchor.left` (`Rotated270`), `anchor.bottom` (`Rotated180`), and `anchor.height` for RTL.
+ */
+internal fun WindowAnchor.projectTo(
+    windowRotation: DeviceRotation,
+    windowWidth: Int,
+    windowHeight: Int
+): WindowAnchor {
+    if (windowRotation == this.windowRotation &&
+        windowWidth == this.windowWidth &&
+        windowHeight == this.windowHeight
+    ) {
+        return this
+    }
+    if (this.windowWidth <= 0 || this.windowHeight <= 0 || windowWidth <= 0 || windowHeight <= 0) {
+        return this
+    }
+    val projected = IntRect(left = left, top = top, right = right, bottom = bottom)
+        .windowToPortrait(this.windowRotation, this.windowWidth, this.windowHeight)
+        .portraitToWindow(windowRotation, windowWidth, windowHeight)
+    return WindowAnchor(
+        left = projected.left,
+        top = projected.top,
+        width = projected.width,
+        height = if (windowRotation != DeviceRotation.Natural) projected.height else 0,
+        windowRotation = windowRotation,
+        windowWidth = windowWidth,
+        windowHeight = windowHeight
+    )
+}
+
+/** Maps a rect from window coordinates into the portrait frame of the counter-rotated layout. */
+private fun IntRect.windowToPortrait(
+    windowRotation: DeviceRotation,
+    windowWidth: Int,
+    windowHeight: Int
+): IntRect = when (windowRotation) {
+    DeviceRotation.Natural -> this
+    DeviceRotation.Rotated90 -> IntRect(
+        left = top,
+        top = windowWidth - right,
+        right = bottom,
+        bottom = windowWidth - left
+    )
+    DeviceRotation.Rotated270 -> IntRect(
+        left = windowHeight - bottom,
+        top = left,
+        right = windowHeight - top,
+        bottom = right
+    )
+    DeviceRotation.Rotated180 -> IntRect(
+        left = windowWidth - right,
+        top = windowHeight - bottom,
+        right = windowWidth - left,
+        bottom = windowHeight - top
+    )
+}
+
+/** Maps a rect from the portrait frame of the counter-rotated layout into window coordinates. */
+private fun IntRect.portraitToWindow(
+    windowRotation: DeviceRotation,
+    windowWidth: Int,
+    windowHeight: Int
+): IntRect = when (windowRotation) {
+    DeviceRotation.Natural -> this
+    DeviceRotation.Rotated90 -> IntRect(
+        left = windowWidth - bottom,
+        top = left,
+        right = windowWidth - top,
+        bottom = right
+    )
+    DeviceRotation.Rotated270 -> IntRect(
+        left = top,
+        top = windowHeight - right,
+        right = bottom,
+        bottom = windowHeight - left
+    )
+    DeviceRotation.Rotated180 -> IntRect(
+        left = windowWidth - right,
+        top = windowHeight - bottom,
+        right = windowWidth - left,
+        bottom = windowHeight - top
+    )
 }
 
 /**
@@ -387,8 +508,16 @@ internal data class WindowAnchor(
  *
  * @param includeHeight whether to record the window-space height, which counter-rotated
  *   containers need to resolve cutouts.
+ * @param windowRotation the effective window rotation active when these bounds were measured.
+ * @param windowWidth the host view width in pixels, or `0` if projection is disabled.
+ * @param windowHeight the host view height in pixels, or `0` if projection is disabled.
  */
-internal fun LayoutCoordinates.toWindowAnchor(includeHeight: Boolean = false): WindowAnchor {
+internal fun LayoutCoordinates.toWindowAnchor(
+    includeHeight: Boolean = false,
+    windowRotation: DeviceRotation = DeviceRotation.Natural,
+    windowWidth: Int = 0,
+    windowHeight: Int = 0
+): WindowAnchor {
     val bounds = boundsInWindow()
     val left = bounds.left.roundToInt()
     val top = bounds.top.roundToInt()
@@ -397,7 +526,10 @@ internal fun LayoutCoordinates.toWindowAnchor(includeHeight: Boolean = false): W
         left = left,
         top = top,
         width = right - left,
-        height = if (includeHeight) bounds.bottom.roundToInt() - top else 0
+        height = if (includeHeight) bounds.bottom.roundToInt() - top else 0,
+        windowRotation = windowRotation,
+        windowWidth = windowWidth,
+        windowHeight = windowHeight
     )
 }
 
