@@ -17,8 +17,10 @@ package com.google.jetpackcamera.ui.components.capture
 
 import android.content.ContentResolver
 import android.content.pm.ActivityInfo
+import android.icu.text.MessageFormat
 import android.os.Build
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.DynamicRange as CXDynamicRange
 import androidx.camera.core.SurfaceRequest
@@ -26,8 +28,11 @@ import androidx.camera.viewfinder.compose.CoordinateTransformer
 import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import androidx.camera.viewfinder.core.ImplementationMode
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOutExpo
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -35,51 +40,62 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.FlipCameraAndroid
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.VideoStable
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,33 +103,50 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.sp
 import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CaptureMode
-import com.google.jetpackcamera.model.GridType
+import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.VideoQuality
+import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutSolution
 import com.google.jetpackcamera.ui.controller.SnackBarController
-import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
+import com.google.jetpackcamera.ui.uistate.CustomSnackbarVisuals
 import com.google.jetpackcamera.ui.uistate.DisableRationale
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.SnackbarData
@@ -129,7 +162,7 @@ import com.google.jetpackcamera.ui.uistate.capture.FocusMeteringUiState
 import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import kotlin.time.Duration.Companion.nanoseconds
-import kotlinx.coroutines.NonCancellable
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -138,26 +171,336 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.withContext
 
-private const val TAG = "PreviewScreen"
-private const val BLINK_TIME = 100L
-private val TAP_TO_FOCUS_INDICATOR_SIZE = 56.dp
-private const val FOCUS_INDICATOR_RESULT_DELAY = 100L
+private const val TAG = "CaptureScreenComponents"
+private val LOADING_SPINNER_SIZE = 40.dp
+private val ViewfinderCornerRadius = 16.dp
+
+private val SnackbarMinHeight = 48.dp
+private val SnackbarHorizontalMargin = 16.dp
+private val SnackbarVerticalMargin = 8.dp
+private val SnackbarStartPadding = 12.dp
+private val SnackbarEndPaddingTextOnly = 16.dp
+private val SnackbarEndPaddingAction = 8.dp
+private val SnackbarVerticalPadding = 12.dp
+private val SnackbarIconSize = 24.dp
+private val SnackbarIconToTextSpacing = 10.dp
+private val SnackbarTextToActionSpacing = 8.dp
+private val SnackbarElevation = 6.dp
+private val CameraControlIconButtonSize = 40.dp
 
 /**
- * A composable that displays the elapsed time of a video recording in a "MM:SS" format.
- * This text is only visible during an active recording.
+ * A circular icon button styled for camera overlay controls.
  *
- * @param elapsedTimeUiState the [ElapsedTimeUiState] for this component.
+ * The container color automatically adapts to viewfinder overlap via
+ * [LocalCameraControlBackgroundStyle].
+ *
+ * @param onClick callback invoked when this button is clicked.
+ * @param modifier the [Modifier] to be applied to this button.
+ * @param enabled controls the enabled state of this button.
+ * @param content the icon content to display inside the button.
  */
 @Composable
-fun ElapsedTimeText(modifier: Modifier = Modifier, elapsedTimeUiState: ElapsedTimeUiState) {
-    if (elapsedTimeUiState is ElapsedTimeUiState.Enabled) {
-        Text(
-            modifier = modifier,
-            text = elapsedTimeUiState.elapsedTimeNanos.nanoseconds
-                .toComponents { minutes, seconds, _ -> "%02d:%02d".format(minutes, seconds) },
-            textAlign = TextAlign.Center
+fun CameraControlIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val backgroundStyle = LocalCameraControlBackgroundStyle.current
+    FilledIconButton(
+        onClick = onClick,
+        modifier = modifier.size(CameraControlIconButtonSize),
+        enabled = enabled,
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = backgroundStyle.containerColor,
+            contentColor = Color.White,
+            disabledContainerColor = backgroundStyle.disabledContainerColor,
+            disabledContentColor = Color.White.copy(alpha = 0.38f)
+        ),
+        content = content
+    )
+}
+
+/**
+ * A custom [SnackbarHost] that displays snackbars with a rounded shape and a leading status icon.
+ *
+ * @param snackbarHostState the [SnackbarHostState] for the host.
+ * @param modifier the modifier for this component.
+ */
+@Composable
+fun PillSnackbarHost(snackbarHostState: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = modifier.testTag(SNACKBAR_NODE_TAG)
+    ) { data ->
+        PillSnackbar(
+            visuals = data.visuals,
+            onAction = data::performAction,
+            onDismiss = data::dismiss,
+            modifier = Modifier.padding(
+                horizontal = SnackbarHorizontalMargin,
+                vertical = SnackbarVerticalMargin
+            )
         )
+    }
+}
+
+@Composable
+internal fun PillSnackbar(
+    visuals: SnackbarVisuals,
+    onAction: () -> Unit = {},
+    onDismiss: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val isError = (visuals as? CustomSnackbarVisuals)?.isError ?: false
+    val containerColor = if (isError) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.inverseSurface
+    }
+    val contentColor = if (isError) {
+        MaterialTheme.colorScheme.onError
+    } else {
+        MaterialTheme.colorScheme.inverseOnSurface
+    }
+    val endPadding = when {
+        visuals.withDismissAction -> 0.dp
+        visuals.actionLabel != null -> SnackbarEndPaddingAction
+        else -> SnackbarEndPaddingTextOnly
+    }
+
+    Surface(
+        modifier = modifier.heightIn(min = SnackbarMinHeight),
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        shadowElevation = SnackbarElevation
+    ) {
+        Row(
+            modifier = Modifier.padding(start = SnackbarStartPadding, end = endPadding),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(
+                        top = SnackbarVerticalPadding,
+                        bottom = SnackbarVerticalPadding,
+                        end = if (visuals.actionLabel != null) SnackbarTextToActionSpacing else 0.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SnackbarIconToTextSpacing)
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (isError) R.drawable.ic_error_filled else R.drawable.ic_info_filled
+                    ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SnackbarIconSize)
+                )
+                Text(
+                    text = visuals.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            visuals.actionLabel?.let { label ->
+                TextButton(
+                    onClick = onAction,
+                    colors = ButtonDefaults.textButtonColors(contentColor = contentColor)
+                ) {
+                    Text(text = label)
+                }
+            }
+            if (visuals.withDismissAction) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(
+                            R.string.snackbar_dismiss_content_description
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewPillSnackbar(
+    message: String,
+    isError: Boolean = true,
+    withDismissAction: Boolean = false,
+    actionLabel: String? = null,
+    modifier: Modifier = Modifier
+) {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        PillSnackbar(
+            visuals = CustomSnackbarVisuals(
+                message = message,
+                actionLabel = actionLabel,
+                withDismissAction = withDismissAction,
+                duration = SnackbarDuration.Short,
+                isError = isError
+            ),
+            modifier = modifier.padding(
+                horizontal = SnackbarHorizontalMargin,
+                vertical = SnackbarVerticalMargin
+            )
+        )
+    }
+}
+
+@Preview
+@Composable
+internal fun PillSnackbarErrorMessageOnlyPreview() {
+    PreviewPillSnackbar(
+        message = "Image capture failed",
+        isError = true,
+        withDismissAction = false
+    )
+}
+
+@Preview
+@Composable
+internal fun PillSnackbarErrorWithDismissPreview() {
+    PreviewPillSnackbar(
+        message = "Image capture failed",
+        isError = true,
+        withDismissAction = true
+    )
+}
+
+@Preview
+@Composable
+internal fun PillSnackbarErrorWithActionPreview() {
+    PreviewPillSnackbar(
+        message = "Image capture failed",
+        isError = true,
+        withDismissAction = false,
+        actionLabel = "Retry"
+    )
+}
+
+@Preview
+@Composable
+internal fun PillSnackbarInfoWithDismissPreview() {
+    PreviewPillSnackbar(
+        message = "Image saved",
+        isError = false,
+        withDismissAction = true
+    )
+}
+
+@Preview(widthDp = 412)
+@Composable
+internal fun PillSnackbarLongMessagePreview() {
+    PreviewPillSnackbar(
+        message = "An error occurred when running low light boost and the message is very long " +
+            "so it wraps across two lines before truncating with an ellipsis.",
+        isError = true,
+        withDismissAction = true
+    )
+}
+
+@Preview(locale = "ar")
+@Composable
+internal fun PillSnackbarRtlPreview() {
+    PreviewPillSnackbar(
+        message = "Image capture failed",
+        isError = true,
+        withDismissAction = true
+    )
+}
+
+@Preview(fontScale = 2f, widthDp = 412)
+@Composable
+internal fun PillSnackbarLargeFontPreview() {
+    PreviewPillSnackbar(
+        message = "Image capture failed",
+        isError = true,
+        withDismissAction = true
+    )
+}
+private const val BLINK_TIME = 100L
+private val TAP_TO_FOCUS_INDICATOR_SIZE = 56.dp
+private const val FOCUS_INDICATOR_FAILURE_DELAY = 500L
+private val FOCUS_INDICATOR_BORDER_WIDTH = 2.dp
+
+private const val FOCUS_PULSE_DURATION_MILLIS = 400
+private const val FOCUS_ANIMATION_DURATION_MILLIS = 300
+private const val FOCUS_PULSE_MIN_ALPHA = 0.75f
+private const val FOCUS_LOCKED_ALPHA = 0.5f
+private const val FOCUS_FAILURE_ALPHA = 1.0f
+private const val FOCUS_LOCKED_SCALE = 0.8f
+private const val FOCUS_BURST_SCALE = 1.5f
+
+/**
+ * A composable that displays the elapsed time of a video recording formatted as minutes and seconds.
+ * This text is only visible during an active recording.
+ *
+ * @param modifier the modifier for this component.
+ * @param elapsedTimeUiStateProvider the provider for [ElapsedTimeUiState] for this component.
+ */
+@Composable
+fun ElapsedTimeText(
+    modifier: Modifier = Modifier,
+    elapsedTimeUiStateProvider: () -> ElapsedTimeUiState
+) {
+    val state = elapsedTimeUiStateProvider()
+    if (state is ElapsedTimeUiState.Enabled) {
+        val elapsedSeconds = state.elapsedTimeNanos.nanoseconds.inWholeSeconds
+        val minutes = elapsedSeconds / 60
+        val seconds = elapsedSeconds % 60
+        val formatRes = if (state.isPaused) {
+            R.string.elapsed_time_format_paused
+        } else {
+            R.string.elapsed_time_format
+        }
+        val format = stringResource(formatRes)
+        val formattedTime = remember(elapsedSeconds, format) {
+            format.format(minutes, seconds)
+        }
+        val minutesInt = minutes.toInt()
+        val secondsInt = seconds.toInt()
+        val minutesText = MessageFormat.format(
+            stringResource(R.string.elapsed_time_accessibility_minutes),
+            mapOf("count" to minutesInt)
+        )
+        val secondsText = MessageFormat.format(
+            stringResource(R.string.elapsed_time_accessibility_seconds),
+            mapOf("count" to secondsInt)
+        )
+        val accessibilityRes = if (state.isPaused) {
+            R.string.elapsed_time_accessibility_paused
+        } else {
+            R.string.elapsed_time_accessibility_recording
+        }
+        val accessibilityText = stringResource(accessibilityRes, minutesText, secondsText)
+        Box(
+            modifier = modifier
+                .testTag(ELAPSED_TIME_TAG)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = accessibilityText
+                }
+                .defaultMinSize(minWidth = 72.dp, minHeight = 32.dp)
+                .background(color = CaptureTokens.RecordingRed, shape = CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = formattedTime,
+                textAlign = TextAlign.Center,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                    letterSpacing = 0.sp
+                )
+            )
+        }
     }
 }
 
@@ -171,7 +514,7 @@ fun ElapsedTimeText(modifier: Modifier = Modifier, elapsedTimeUiState: ElapsedTi
  * @param modifier the modifier for this component.
  * @param onSetPause the callback invoked when the button is tapped.
  * @param size the size of the button.
- * @param currentRecordingState the current recording state.
+ * @param currentRecordingStateProvider the provider for the current recording state.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -179,8 +522,9 @@ fun PauseResumeToggleButton(
     modifier: Modifier = Modifier,
     onSetPause: (Boolean) -> Unit,
     size: Dp = ButtonDefaults.MediumContainerHeight,
-    currentRecordingState: VideoRecordingState
+    currentRecordingStateProvider: () -> VideoRecordingState
 ) {
+    val currentRecordingState = currentRecordingStateProvider()
     if (currentRecordingState is VideoRecordingState.Active) {
         FilledIconToggleButton(
             checked = currentRecordingState is VideoRecordingState.Active.Recording,
@@ -194,9 +538,11 @@ fun PauseResumeToggleButton(
             Icon(
                 modifier = Modifier
                     .size(ButtonDefaults.MediumIconSize),
-                imageVector = when (currentRecordingState) {
-                    is VideoRecordingState.Active.Recording -> Icons.Filled.Pause
-                    is VideoRecordingState.Active.Paused -> Icons.Filled.PlayArrow
+                painter = when (currentRecordingState) {
+                    is VideoRecordingState.Active.Recording -> painterResource(R.drawable.ic_pause)
+                    is VideoRecordingState.Active.Paused -> painterResource(
+                        R.drawable.ic_play_arrow
+                    )
                 },
                 contentDescription = stringResource(id = R.string.pause_resume_button_description)
             )
@@ -225,26 +571,41 @@ fun AmplitudeToggleButton(
     onToggleAudio: () -> Unit
 ) {
     val currentUiState = rememberUpdatedState(audioUiState)
+    val microphoneMutedDescription = stringResource(R.string.microphone_muted)
+    val microphoneOnDescription = stringResource(R.string.microphone_on)
 
     // Tweak the multiplier to amplitude to adjust the visualizer sensitivity
+    val disableAnimations = LocalDisableAnimations.current
     val animatedAudioAlpha by animateFloatAsState(
-        targetValue = EaseOutExpo.transform(
-            (currentUiState.value.amplitude.toFloat()).coerceIn(
-                0f,
-                1f
-            )
-        ),
+        targetValue = if (disableAnimations) {
+            1f
+        } else {
+            EaseOutExpo.transform((currentUiState.value.amplitude.toFloat()).coerceIn(0f, 1f))
+        },
+        animationSpec = if (disableAnimations) snap() else tween(),
         label = "AudioAnimation"
     )
     Box(contentAlignment = Alignment.Center) {
         FilledIconToggleButton(
             modifier = modifier
                 .size(buttonSize)
-                .apply {
-                    if (audioUiState is AudioUiState.Enabled.On) {
-                        testTag(AMPLITUDE_HOT_TAG)
+                .testTag(AUDIO_INPUT_TOGGLE)
+                .semantics {
+                    stateDescription = if (audioUiState is AudioUiState.Enabled.On) {
+                        microphoneOnDescription
                     } else {
-                        testTag(AMPLITUDE_NONE_TAG)
+                        microphoneMutedDescription
+                    }
+                    audioState = when (audioUiState) {
+                        is AudioUiState.Disabled,
+                        AudioUiState.Enabled.Mute -> AudioInputState.OFF
+                        is AudioUiState.Enabled.On -> {
+                            if (audioUiState.isAudioStreamActive || audioUiState.amplitude > 0.0) {
+                                AudioInputState.INCOMING
+                            } else {
+                                AudioInputState.READY
+                            }
+                        }
                     }
                 }
                 .drawBehind {
@@ -263,10 +624,10 @@ fun AmplitudeToggleButton(
         ) {
             Icon(
                 modifier = Modifier.size(ButtonDefaults.MediumIconSize),
-                imageVector = if (currentUiState.value is AudioUiState.Enabled.On) {
-                    Icons.Filled.Mic
+                painter = if (currentUiState.value is AudioUiState.Enabled.On) {
+                    painterResource(R.drawable.ic_mic)
                 } else {
-                    Icons.Filled.MicOff
+                    painterResource(R.drawable.ic_mic_off)
                 },
                 contentDescription = stringResource(id = R.string.audio_visualizer_icon_description)
             )
@@ -278,21 +639,37 @@ fun AmplitudeToggleButton(
  * A toggle switch that allows the user to switch between image and video capture modes.
  *
  * This component visually represents the selected mode with distinct icons for photo and video.
- * It is only enabled when both capture modes are available to the camera.
+ * It is only enabled when both capture modes are available to the camera. The track color is
+ * determined by [LocalCameraControlBackgroundStyle], so that the toggle remains legible when drawn
+ * over the viewfinder.
+ *
+ * In [Orientation.Vertical], Photo sits at the top and Video sits at the bottom with a downward
+ * drag to switch to video, and this top-to-bottom order is not inverted in RTL.
  *
  * @param uiState the [CaptureModeToggleUiState.Available] for this component.
  * @param onChangeCaptureMode the callback for changing the capture mode.
- * @param onToggleWhenDisabled the callback for when the toggle is disabled.
+ * @param onToggleWhenDisabled optional callback invoked with the [DisableRationale] when the user
+ *   activates the toggle while disabled; when `null` or when no rationale exists, the disabled
+ *   toggle is inert and non-focusable.
  * @param modifier the modifier for this component.
+ * @param orientation the primary axis of the toggle track and drag gesture.
+ * @param controlSize the track size variant; any size other than [ControlSize.Standard] uses the
+ *   mini track (`92x48.dp` or `48x92.dp`).
+ * @param iconRotationDegrees provider for clockwise rotation in degrees applied around each
+ *   icon's center in the draw phase.
  */
+// TODO: Confirm final vertical ordering with UX.
 @Composable
 fun CaptureModeToggleButton(
     uiState: CaptureModeToggleUiState.Available,
-    quickSettingsController: QuickSettingsController?,
-    snackBarController: SnackBarController?,
-    modifier: Modifier = Modifier
+    onChangeCaptureMode: (CaptureMode) -> Unit,
+    onToggleWhenDisabled: ((DisableRationale) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    orientation: Orientation = Orientation.Horizontal,
+    controlSize: ControlSize = ControlSize.Standard,
+    iconRotationDegrees: () -> Float = { 0f }
 ) {
-    // Captures image (left), else captures video (right).
+    // Captures image (start/top), else captures video (end/bottom).
     val toggleState = remember(uiState.selectedCaptureMode) {
         when (uiState.selectedCaptureMode) {
             CaptureMode.IMAGE_ONLY, CaptureMode.STANDARD -> false
@@ -306,47 +683,71 @@ fun CaptureModeToggleButton(
                 CaptureMode.IMAGE_ONLY
             ) && uiState.selectedCaptureMode != CaptureMode.STANDARD
 
+    val currentOnToggleWhenDisabled by rememberUpdatedState(onToggleWhenDisabled)
+    val disabledReason: DisableRationale? = if (!enabled) {
+        (
+            uiState.findSelectableStateFor(CaptureMode.VIDEO_ONLY) as?
+                SingleSelectableUiState.Disabled<CaptureMode>
+            )?.disabledReason
+            ?: (
+                uiState.findSelectableStateFor(CaptureMode.IMAGE_ONLY) as?
+                    SingleSelectableUiState.Disabled<CaptureMode>
+                )?.disabledReason
+    } else {
+        null
+    }
+    val hasDisabledRationaleAction =
+        !enabled && disabledReason != null && onToggleWhenDisabled != null
+    val onClickLabel = when {
+        enabled && !toggleState ->
+            stringResource(id = R.string.capture_mode_action_switch_to_video)
+        enabled && toggleState ->
+            stringResource(id = R.string.capture_mode_action_switch_to_photo)
+        hasDisabledRationaleAction ->
+            stringResource(id = R.string.capture_mode_action_explain_unavailable)
+        else -> null
+    }
+
     ToggleSwitch(
         modifier = modifier.testTag(CAPTURE_MODE_TOGGLE_BUTTON),
+        // The track keeps its color when disabled; ToggleSwitch dims the thumb and icons instead.
+        trackColor = LocalCameraControlBackgroundStyle.current.containerColor,
         checked = toggleState,
         onCheckedChange = { isChecked ->
             val newCaptureMode = if (isChecked) CaptureMode.VIDEO_ONLY else CaptureMode.IMAGE_ONLY
-            quickSettingsController?.setCaptureMode(newCaptureMode)
+            onChangeCaptureMode(newCaptureMode)
         },
-        onToggleWhenDisabled = {
-            val disabledReason: DisableRationale? =
-                (
-                    uiState.findSelectableStateFor(CaptureMode.VIDEO_ONLY) as?
-                        SingleSelectableUiState.Disabled<CaptureMode>
-                    )?.disabledReason
-                    ?: (
-                        uiState.findSelectableStateFor(CaptureMode.IMAGE_ONLY)
-                            as? SingleSelectableUiState.Disabled<CaptureMode>
-                        )
-                        ?.disabledReason
-            disabledReason?.let { snackBarController?.enqueueDisabledHdrToggleSnackBar(it) }
+        onToggleWhenDisabled = if (hasDisabledRationaleAction) {
+            { currentOnToggleWhenDisabled?.invoke(disabledReason) }
+        } else {
+            null
         },
         enabled = enabled,
-        leftIcon = if (uiState.selectedCaptureMode ==
+        orientation = orientation,
+        controlSize = controlSize,
+        iconRotationDegrees = iconRotationDegrees,
+        startIcon = if (uiState.selectedCaptureMode ==
             CaptureMode.IMAGE_ONLY
         ) {
-            Icons.Filled.CameraAlt
+            R.drawable.ic_camera_alt_filled
         } else {
-            Icons.Outlined.CameraAlt
+            R.drawable.ic_camera_alt_outline
         },
-        rightIcon = if (uiState.selectedCaptureMode ==
+        endIcon = if (uiState.selectedCaptureMode ==
             CaptureMode.VIDEO_ONLY
         ) {
-            Icons.Filled.Videocam
+            R.drawable.ic_videocam_filled
         } else {
-            Icons.Outlined.Videocam
+            R.drawable.ic_videocam_outline
         },
-        leftIconDescription = if (enabled) {
+        contentDescription = stringResource(id = R.string.capture_mode_toggle_content_description),
+        onClickLabel = onClickLabel,
+        startIconDescription = if (enabled) {
             stringResource(id = R.string.capture_mode_image_capture_content_description)
         } else {
             stringResource(id = R.string.capture_mode_image_capture_content_description_disabled)
         },
-        rightIconDescription = if (enabled) {
+        endIconDescription = if (enabled) {
             stringResource(id = R.string.capture_mode_video_recording_content_description)
         } else {
             stringResource(id = R.string.capture_mode_video_recording_content_description_disabled)
@@ -361,7 +762,7 @@ fun CaptureModeToggleButton(
  * @param modifier the modifier for this component.
  * @param snackbarToShow the [SnackbarData] to show.
  * @param snackbarHostState the [SnackbarHostState] for this component.
- * @param onSnackbarResult the callback for the snackbar result.
+ * @param snackBarController the [SnackBarController] for this component.
  */
 @Composable
 fun TestableSnackbar(
@@ -374,24 +775,23 @@ fun TestableSnackbar(
         // box seems to need to have some size to be detected by UiAutomator
         modifier = modifier
             .size(20.dp)
-            .testTag(snackbarToShow.testTag)
     ) {
-        val context = LocalContext.current
+        val message = stringResource(id = snackbarToShow.stringResource)
+        val actionLabel = snackbarToShow.actionLabelRes?.let { stringResource(id = it) }
         LaunchedEffect(snackbarToShow) {
-            val message = context.getString(snackbarToShow.stringResource)
             Log.d(TAG, "Snackbar Displayed with message: $message")
             try {
-                val result =
-                    snackbarHostState.showSnackbar(
-                        message = message,
-                        duration = snackbarToShow.duration,
-                        withDismissAction = snackbarToShow.withDismissAction,
-                        actionLabel = if (snackbarToShow.actionLabelRes == null) {
-                            null
-                        } else {
-                            context.getString(snackbarToShow.actionLabelRes!!)
-                        }
-                    )
+                // Convert SnackbarData into SnackbarVisuals so SnackbarHost can receive it
+                val visuals = CustomSnackbarVisuals(
+                    message = message,
+                    actionLabel = actionLabel,
+                    withDismissAction = snackbarToShow.withDismissAction,
+                    duration = snackbarToShow.duration,
+                    isError = snackbarToShow.isError
+                )
+
+                val result = snackbarHostState.showSnackbar(visuals)
+
                 when (result) {
                     SnackbarResult.ActionPerformed,
                     SnackbarResult.Dismissed -> snackBarController.onSnackBarResult(
@@ -485,9 +885,11 @@ fun PreviewDisplay(
     debugHidingComponents: Boolean,
     modifier: Modifier = Modifier
 ) {
-    if (previewDisplayUiState.aspectRatioUiState !is AspectRatioUiState.Available) {
-        return
-    }
+    val aspectRatio =
+        (previewDisplayUiState.aspectRatioUiState as? AspectRatioUiState.Available)
+            ?.selectedAspectRatio ?: AspectRatio.THREE_FOUR
+
+    @Suppress("DEPRECATION")
     val transformableState = rememberTransformableState(
         onTransformation = { pinchZoomChange, _, _ ->
             onScaleZoom(pinchZoomChange)
@@ -496,27 +898,48 @@ fun PreviewDisplay(
 
     BoxWithConstraints(
         modifier
-            .testTag(PREVIEW_DISPLAY)
-            .fillMaxSize(),
+            .fillMaxSize()
+            .background(Color.Black),
         contentAlignment = Alignment.TopCenter
     ) {
-        val aspectRatio = (
-            previewDisplayUiState.aspectRatioUiState as
-                AspectRatioUiState.Available
-            ).selectedAspectRatio
         val maxAspectRatio: Float = maxWidth / maxHeight
-        val aspectRatioFloat: Float = aspectRatio.toFloat()
+        // Orient the preview frame to match the camera output (and ViewPort crop). Fall back to
+        // the window shape only when the camera output orientation is not yet known.
+        val isPreviewLandscape = previewDisplayUiState.isPreviewLandscape ?: (maxWidth > maxHeight)
+        val aspectRatioFloat: Float = if (isPreviewLandscape) {
+            aspectRatio.toLandscapeFloat()
+        } else {
+            aspectRatio.toFloat()
+        }
+        val layoutSolution = LocalCameraLayoutSolution.current
+        val solvedBand = if (maxHeight > maxWidth && !isPreviewLandscape) {
+            layoutSolution?.viewfinderBandFor(aspectRatioFloat)
+        } else {
+            null
+        }
         val shouldUseMaxWidth = maxAspectRatio <= aspectRatioFloat
-        val width = if (shouldUseMaxWidth) maxWidth else maxHeight * aspectRatioFloat
-        val height = if (!shouldUseMaxWidth) maxHeight else maxWidth / aspectRatioFloat
+        val width = if (solvedBand != null || shouldUseMaxWidth) {
+            maxWidth
+        } else {
+            maxHeight * aspectRatioFloat
+        }
+        val height = solvedBand?.height
+            ?: if (!shouldUseMaxWidth) maxHeight else maxWidth / aspectRatioFloat
+        val topOffset = solvedBand?.top ?: 0.dp
         var imageVisible by remember { mutableStateOf(true) }
+        val targetBoundsState = LocalOverlapTargetBounds.current
 
+        val disableAnimations = LocalDisableAnimations.current
         val imageAlpha: Float by animateFloatAsState(
             targetValue = if (imageVisible) 1f else 0f,
-            animationSpec = tween(
-                durationMillis = (BLINK_TIME / 2).toInt(),
-                easing = LinearEasing
-            ),
+            animationSpec = if (disableAnimations) {
+                snap()
+            } else {
+                tween(
+                    durationMillis = (BLINK_TIME / 2).toInt(),
+                    easing = LinearEasing
+                )
+            },
             label = ""
         )
 
@@ -530,14 +953,32 @@ fun PreviewDisplay(
 
         Box(
             modifier = Modifier
+                .padding(top = topOffset)
+                // Reports the top edge of the visible frame to CaptureScaffoldLayout, which anchors
+                // viewfinder-relative content to it.
+                .layout { measurable, frameConstraints ->
+                    val placeable = measurable.measure(frameConstraints)
+                    layout(
+                        placeable.width,
+                        placeable.height,
+                        alignmentLines = mapOf(ViewfinderTopLine to 0)
+                    ) {
+                        placeable.place(0, 0)
+                    }
+                }
+                .testTag(PREVIEW_DISPLAY)
+                .onGloballyPositioned { coordinates ->
+                    val bounds = coordinates.boundsInWindow()
+                    if (targetBoundsState.value != bounds) {
+                        targetBoundsState.value = bounds
+                    }
+                }
                 .width(width)
                 .height(height)
                 .transformable(state = transformableState)
                 .alpha(imageAlpha)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.Black)
+                .clip(RoundedCornerShape(ViewfinderCornerRadius))
         ) {
-            val coordinateTransformer = remember { MutableCoordinateTransformer() }
             if (surfaceRequest != null) {
                 val implementationMode = when {
                     Build.VERSION.SDK_INT > 24 -> ImplementationMode.EXTERNAL
@@ -549,9 +990,14 @@ fun PreviewDisplay(
                     implementationMode = implementationMode,
                     onRequestWindowColorMode = onRequestWindowColorMode
                 )
+
+                val coordinateTransformer = remember { MutableCoordinateTransformer() }
+                val viewfinderDescription =
+                    stringResource(R.string.camera_viewfinder_content_description)
                 CameraXViewfinder(
                     modifier = Modifier
                         .fillMaxSize()
+                        .semantics { contentDescription = viewfinderDescription }
                         .pointerInput(onFlipCamera) {
                             detectTapGestures(
                                 onDoubleTap = { offset ->
@@ -585,6 +1031,11 @@ fun PreviewDisplay(
                     gridType = previewDisplayUiState.gridType,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center).size(LOADING_SPINNER_SIZE),
+                    color = Color.White
+                )
             }
             FocusMeteringIndicator(
                 focusMeteringUiState = focusMeteringUiState,
@@ -607,25 +1058,24 @@ fun PreviewDisplay(
  *
  * @param modifier the modifier for this component.
  * @param captureButtonUiState the [CaptureButtonUiState] that dictates the button's behavior.
- * @param isQuickSettingsOpen true if the quick settings panel is open.
- * @param onToggleQuickSettings callback to open or close the quick settings.
  * @param onIncrementZoom callback to adjust the camera's zoom level.
  * @param onCaptureImage callback to trigger image capture.
  * @param onStartVideoRecording callback to start video recording.
  * @param onStopVideoRecording callback to stop video recording.
  * @param onLockVideoRecording callback to lock the video recording for hands-free operation.
+ * @param diameter the diameter of the capture button ring; see [CaptureButtonDefaults] for the
+ *   standard, medium, and mini sizes.
  */
 @Composable
 fun CaptureButton(
     modifier: Modifier = Modifier,
     captureButtonUiState: CaptureButtonUiState,
-    isQuickSettingsOpen: Boolean,
     onIncrementZoom: (Float) -> Unit = {},
     onCaptureImage: (ContentResolver) -> Unit = {},
     onStartVideoRecording: () -> Unit = {},
     onStopVideoRecording: () -> Unit = {},
     onLockVideoRecording: (Boolean) -> Unit = {},
-    quickSettingsController: QuickSettingsController? = null
+    diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current)
 ) {
     val context = LocalContext.current
 
@@ -633,15 +1083,16 @@ fun CaptureButton(
         modifier = modifier.testTag(CAPTURE_BUTTON),
         onIncrementZoom = onIncrementZoom,
         onImageCapture = {
-            if (captureButtonUiState is CaptureButtonUiState.Enabled) {
+            if (captureButtonUiState is CaptureButtonUiState.Enabled &&
+                captureButtonUiState.isEnabled
+            ) {
                 onCaptureImage(context.contentResolver)
-            }
-            if (isQuickSettingsOpen) {
-                quickSettingsController?.toggleQuickSettings()
             }
         },
         onStartRecording = {
-            if (captureButtonUiState is CaptureButtonUiState.Enabled) {
+            if (captureButtonUiState is CaptureButtonUiState.Enabled &&
+                captureButtonUiState.isEnabled
+            ) {
                 onStartVideoRecording()
             }
         },
@@ -649,16 +1100,45 @@ fun CaptureButton(
             onStopVideoRecording()
         },
         captureButtonUiState = captureButtonUiState,
+        captureButtonSize = diameter.value,
         onLockVideoRecording = onLockVideoRecording
     )
 }
 
 /**
+ * Default dimensions for [CaptureButton].
+ */
+object CaptureButtonDefaults {
+    /** Diameter of the standard capture button ring. */
+    val StandardDiameter: Dp = 86.dp
+
+    /**
+     * Diameter of the medium capture button ring, used for intermediate containers such as
+     * foldable side rails.
+     */
+    val MediumDiameter: Dp = 74.dp
+
+    // Uses the 56dp mini shutter diameter token for tight containers.
+
+    /** Diameter of the mini capture button ring, used for tight containers. */
+    val MiniDiameter: Dp = 56.dp
+
+    /**
+     * Returns the capture button ring diameter for [controlSize]: [MiniDiameter] for
+     * [ControlSize.Mini], [MediumDiameter] for [ControlSize.Medium], and [StandardDiameter]
+     * otherwise.
+     */
+    fun diameterFor(controlSize: ControlSize): Dp = when (controlSize) {
+        ControlSize.Mini -> MiniDiameter
+        ControlSize.Medium -> MediumDiameter
+        else -> StandardDiameter
+    }
+}
+
+/**
  * A composable that displays an icon indicating the current video stabilization mode.
  *
- * The icon is only visible when a stabilization mode other than 'OFF' is active. It is rendered in
- * full white when stabilization is actively being applied, and is greyed out (with reduced alpha)
- * if the stabilization mode is enabled but not currently active.
+ * The icon is only visible when a stabilization mode other than 'OFF' is actively being applied.
  *
  * @param stabilizationUiState the [StabilizationUiState] for this component.
  * @param modifier the modifier for this component.
@@ -666,76 +1146,77 @@ fun CaptureButton(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StabilizationIcon(stabilizationUiState: StabilizationUiState, modifier: Modifier = Modifier) {
-    if (stabilizationUiState is StabilizationUiState.Enabled) {
-        val contentColor = Color.White.let {
-            if (!stabilizationUiState.active) it.copy(alpha = 0.38f) else it
-        }
-        CompositionLocalProvider(LocalContentColor provides contentColor) {
-            if (stabilizationUiState.stabilizationMode != StabilizationMode.OFF) {
-                Icon(
-                    modifier = modifier.size(IconButtonDefaults.smallIconSize),
+    val activeState = (stabilizationUiState as? StabilizationUiState.Enabled)?.takeIf {
+        it.active && it.stabilizationMode != StabilizationMode.OFF
+    }
+    val displayedState = rememberLastNonNull(activeState)
+    IndicatorPillIcon(
+        visible = activeState != null,
+        modifier = modifier
+    ) {
+        if (displayedState != null) {
+            Icon(
+                modifier = Modifier.size(IconButtonDefaults.smallIconSize),
+                painter = when (displayedState) {
+                    is StabilizationUiState.Specific ->
+                        when (displayedState.stabilizationMode) {
+                            StabilizationMode.AUTO ->
+                                throw IllegalStateException(
+                                    "AUTO is not a specific StabilizationUiState."
+                                )
 
-                    painter = when (stabilizationUiState) {
-                        is StabilizationUiState.Specific ->
-                            when (stabilizationUiState.stabilizationMode) {
-                                StabilizationMode.AUTO ->
-                                    throw IllegalStateException(
-                                        "AUTO is not a specific StabilizationUiState."
-                                    )
+                            StabilizationMode.HIGH_QUALITY ->
+                                painterResource(R.drawable.video_stable_hq_filled_icon)
 
-                                StabilizationMode.HIGH_QUALITY ->
-                                    painterResource(R.drawable.video_stable_hq_filled_icon)
+                            StabilizationMode.OPTICAL ->
+                                painterResource(R.drawable.video_stable_ois_filled_icon)
 
-                                StabilizationMode.OPTICAL ->
-                                    painterResource(R.drawable.video_stable_ois_filled_icon)
+                            StabilizationMode.ON ->
+                                painterResource(R.drawable.ic_video_stable)
 
-                                StabilizationMode.ON ->
-                                    rememberVectorPainter(Icons.Filled.VideoStable)
-
-                                else ->
-                                    TODO(
-                                        "Cannot retrieve icon for unimplemented " +
-                                            "stabilization mode:" +
-                                            "${stabilizationUiState.stabilizationMode}"
-                                    )
-                            }
-
-                        is StabilizationUiState.Auto -> {
-                            when (stabilizationUiState.stabilizationMode) {
-                                StabilizationMode.ON ->
-                                    painterResource(R.drawable.video_stable_auto_filled_icon)
-
-                                StabilizationMode.OPTICAL ->
-                                    painterResource(R.drawable.video_stable_ois_auto_filled_icon)
-
-                                else ->
-                                    TODO(
-                                        "Auto stabilization not yet implemented for " +
-                                            "${stabilizationUiState.stabilizationMode}, " +
-                                            "unable to retrieve icon."
-                                    )
-                            }
+                            else ->
+                                TODO(
+                                    "Cannot retrieve icon for unimplemented " +
+                                        "stabilization mode:" +
+                                        "${displayedState.stabilizationMode}"
+                                )
                         }
-                    },
-                    contentDescription = when (stabilizationUiState.stabilizationMode) {
-                        StabilizationMode.AUTO ->
-                            stringResource(R.string.stabilization_icon_description_auto)
 
-                        StabilizationMode.ON ->
-                            stringResource(
-                                R.string.stabilization_icon_description_preview_and_video
-                            )
+                    is StabilizationUiState.Auto -> {
+                        when (displayedState.stabilizationMode) {
+                            StabilizationMode.ON ->
+                                painterResource(R.drawable.video_stable_auto_filled_icon)
 
-                        StabilizationMode.HIGH_QUALITY ->
-                            stringResource(R.string.stabilization_icon_description_video_only)
+                            StabilizationMode.OPTICAL ->
+                                painterResource(R.drawable.video_stable_ois_auto_filled_icon)
 
-                        StabilizationMode.OPTICAL ->
-                            stringResource(R.string.stabilization_icon_description_optical)
-
-                        else -> null
+                            else ->
+                                TODO(
+                                    "Auto stabilization not yet implemented for " +
+                                        "${displayedState.stabilizationMode}, " +
+                                        "unable to retrieve icon."
+                                )
+                        }
                     }
-                )
-            }
+                },
+                contentDescription = when (displayedState.stabilizationMode) {
+                    StabilizationMode.AUTO ->
+                        stringResource(R.string.stabilization_icon_description_auto)
+
+                    StabilizationMode.ON ->
+                        stringResource(
+                            R.string.stabilization_icon_description_preview_and_video
+                        )
+
+                    StabilizationMode.HIGH_QUALITY ->
+                        stringResource(R.string.stabilization_icon_description_video_only)
+
+                    StabilizationMode.OPTICAL ->
+                        stringResource(R.string.stabilization_icon_description_optical)
+
+                    else -> null
+                }
+            )
         }
     }
 }
@@ -752,12 +1233,16 @@ fun StabilizationIcon(stabilizationUiState: StabilizationUiState, modifier: Modi
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun VideoQualityIcon(videoQuality: VideoQuality, modifier: Modifier = Modifier) {
-    CompositionLocalProvider(LocalContentColor provides Color.White) {
-        if (videoQuality != VideoQuality.UNSPECIFIED) {
+    val activeQuality = videoQuality.takeIf { it != VideoQuality.UNSPECIFIED }
+    val displayedQuality = rememberLastNonNull(activeQuality)
+    IndicatorPillIcon(
+        visible = activeQuality != null,
+        modifier = modifier
+    ) {
+        if (displayedQuality != null) {
             Icon(
-                modifier = modifier.size(IconButtonDefaults.smallIconSize),
-
-                painter = when (videoQuality) {
+                modifier = Modifier.size(IconButtonDefaults.smallIconSize),
+                painter = when (displayedQuality) {
                     VideoQuality.SD ->
                         painterResource(R.drawable.video_resolution_sd_icon)
 
@@ -770,12 +1255,10 @@ fun VideoQualityIcon(videoQuality: VideoQuality, modifier: Modifier = Modifier) 
                     VideoQuality.UHD ->
                         painterResource(R.drawable.video_resolution_uhd_icon)
 
-                    else ->
-                        throw IllegalStateException(
-                            "Illegal video quality state"
-                        )
+                    VideoQuality.UNSPECIFIED ->
+                        throw IllegalStateException("Illegal video quality state")
                 },
-                contentDescription = when (videoQuality) {
+                contentDescription = when (displayedQuality) {
                     VideoQuality.SD ->
                         stringResource(R.string.video_quality_description_sd)
 
@@ -788,11 +1271,183 @@ fun VideoQualityIcon(videoQuality: VideoQuality, modifier: Modifier = Modifier) 
                     VideoQuality.UHD ->
                         stringResource(R.string.video_quality_description_uhd)
 
-                    else -> null
+                    VideoQuality.UNSPECIFIED -> null
                 }
             )
         }
     }
+}
+
+private object IndicatorPillTokens {
+    val ContainerHeight = 40.dp
+    val ContainerHorizontalPadding = 6.dp
+    val IconHorizontalPadding = 6.dp
+    val IconVerticalPadding = 8.dp
+}
+
+private object VerticalIndicatorPillTokens {
+    val ContainerWidth = 48.dp
+    val ContainerVerticalPadding = 6.dp
+    val IconHorizontalPadding = 6.dp
+    val IconVerticalPadding = 12.dp
+}
+
+/**
+ * CompositionLocal specifying the container layout and animation axis for [IndicatorPillIcon]
+ * ([Orientation.Horizontal] or [Orientation.Vertical]). Governs stack direction and
+ * expand/shrink transitions only, independent of icon glyph rotation.
+ */
+internal val LocalIndicatorPillOrientation = staticCompositionLocalOf { Orientation.Horizontal }
+
+/**
+ * A cutout-aware pill container that groups active camera status indicators into connected rounded
+ * pills along [orientation] and splits cleanly around any intersecting display cutout.
+ *
+ * Draws no pill segments and collapses when no indicators are active.
+ *
+ * @param modifier the [Modifier] to be applied to this pill container.
+ * @param orientation layout axis along which active indicators stack and animate.
+ * @param content the status indicator children.
+ */
+@Composable
+fun IndicatorPill(
+    modifier: Modifier = Modifier,
+    orientation: Orientation = Orientation.Horizontal,
+    content: @Composable () -> Unit
+) {
+    IndicatorPill(
+        cutoutRectsOverride = null,
+        modifier = modifier,
+        orientation = orientation,
+        onPillSegmentsPlaced = null,
+        content = content
+    )
+}
+
+/**
+ * Internal overload of [IndicatorPill] exposing [cutoutRectsOverride] and [onPillSegmentsPlaced]
+ * hooks for deterministic cutout testing and previews.
+ */
+@Composable
+internal fun IndicatorPill(
+    cutoutRectsOverride: List<IntRect>?,
+    modifier: Modifier = Modifier,
+    orientation: Orientation = Orientation.Horizontal,
+    onPillSegmentsPlaced: ((List<IntRect>) -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val isVertical = orientation == Orientation.Vertical
+    val pillPadding = if (isVertical) {
+        VerticalIndicatorPillTokens.ContainerVerticalPadding
+    } else {
+        IndicatorPillTokens.ContainerHorizontalPadding
+    }
+    val pillMinCrossSize = if (isVertical) {
+        VerticalIndicatorPillTokens.ContainerWidth
+    } else {
+        IndicatorPillTokens.ContainerHeight
+    }
+    val resolvedModifier = if (isVertical) {
+        modifier.defaultMinSize(minWidth = VerticalIndicatorPillTokens.ContainerWidth)
+    } else {
+        modifier
+    }
+
+    CompositionLocalProvider(
+        LocalContentColor provides Color.White,
+        LocalIndicatorPillOrientation provides orientation
+    ) {
+        CutoutAwareLinearLayout(
+            orientation = orientation,
+            modifier = resolvedModifier,
+            spacing = 0.dp,
+            pillPadding = pillPadding,
+            pillMinCrossSize = pillMinCrossSize,
+            pillBackgroundColor = CameraControlBackgroundStyle.BLACK_60.containerColor,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            cutoutRectsOverride = cutoutRectsOverride,
+            onPillSegmentsPlaced = onPillSegmentsPlaced,
+            content = content
+        )
+    }
+}
+
+/**
+ * Wraps an individual status indicator icon with orientation-aware expand/shrink and fade
+ * animations and standard indicator pill item padding.
+ *
+ * Reads [LocalIndicatorPillOrientation] to animate and pad along the active pill's layout axis.
+ * Snaps immediately without animation when [LocalDisableAnimations] is enabled, and clears
+ * descendant semantics immediately when [visible] becomes `false` so exiting icons do not expose
+ * stale descriptions or low-opacity contrast frames during shrink/fade-out transitions.
+ */
+@Composable
+internal fun IndicatorPillIcon(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val disableAnimations = LocalDisableAnimations.current
+    val isVertical = LocalIndicatorPillOrientation.current == Orientation.Vertical
+    val horizontalPadding = if (isVertical) {
+        VerticalIndicatorPillTokens.IconHorizontalPadding
+    } else {
+        IndicatorPillTokens.IconHorizontalPadding
+    }
+    val verticalPadding = if (isVertical) {
+        VerticalIndicatorPillTokens.IconVerticalPadding
+    } else {
+        IndicatorPillTokens.IconVerticalPadding
+    }
+    val currentVisible by rememberUpdatedState(visible)
+    AnimatedVisibility(
+        visible = visible,
+        enter = when {
+            disableAnimations -> EnterTransition.None
+            isVertical -> expandVertically() + fadeIn()
+            else -> expandHorizontally() + fadeIn()
+        },
+        exit = when {
+            disableAnimations -> ExitTransition.None
+            isVertical -> shrinkVertically() + fadeOut()
+            else -> shrinkHorizontally() + fadeOut()
+        }
+    ) {
+        CompositionLocalProvider(LocalContentColor provides Color.White) {
+            Box(
+                modifier = modifier.padding(
+                    horizontal = horizontalPadding,
+                    vertical = verticalPadding
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = if (!currentVisible) {
+                        Modifier.clearAndSetSemantics {}
+                    } else {
+                        Modifier
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun <T : Any> rememberLastNonNull(value: T?): T? {
+    val holder = remember {
+        object {
+            var last: T? = value
+        }
+    }
+    if (value != null) {
+        holder.last = value
+    }
+    return holder.last
 }
 
 /**
@@ -800,7 +1455,7 @@ fun VideoQualityIcon(videoQuality: VideoQuality, modifier: Modifier = Modifier) 
  *
  * This button is only visible and enabled if the device has more than one camera lens available.
  *
- * @param enabledCondition the enabled condition for this component.
+ * @param enabled the enabled condition for this component.
  * @param flipLensUiState the [FlipLensUiState] for this component.
  * @param onClick the callback for when the button is clicked.
  * @param modifier the modifier for this component.
@@ -808,44 +1463,65 @@ fun VideoQualityIcon(videoQuality: VideoQuality, modifier: Modifier = Modifier) 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun FlipCameraButton(
-    enabledCondition: Boolean,
     flipLensUiState: FlipLensUiState,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     if (flipLensUiState is FlipLensUiState.Available) {
         var rotation by remember { mutableFloatStateOf(0f) }
         val animatedRotation = remember { Animatable(0f) }
         var initialLaunch by remember { mutableStateOf(false) }
+        val disableAnimations = LocalDisableAnimations.current
 
         // spin animate whenever lensfacing changes
         LaunchedEffect(flipLensUiState.selectedLensFacing) {
             if (initialLaunch) {
                 // full 360
                 rotation -= 180f
-                animatedRotation.animateTo(
-                    targetValue = rotation,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessVeryLow
+                if (disableAnimations) {
+                    animatedRotation.snapTo(rotation)
+                } else {
+                    animatedRotation.animateTo(
+                        targetValue = rotation,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessVeryLow
+                        )
                     )
-                )
+                }
             }
-            // dont rotate on the initial launch
+            // don't rotate on the initial launch
             else {
                 initialLaunch = true
             }
         }
-        IconButton(
-            modifier = modifier,
+        val backgroundStyle = LocalCameraControlBackgroundStyle.current
+        FilledIconButton(
+            modifier = modifier.size(56.dp),
             onClick = onClick,
-            enabled = enabledCondition
+            enabled = enabled,
+            shape = RoundedCornerShape(12.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = backgroundStyle.containerColor,
+                contentColor = Color.White,
+                disabledContainerColor = backgroundStyle.containerColor,
+                disabledContentColor = Color.White.copy(alpha = 0.38f)
+            )
         ) {
+            val contentDescription = when (flipLensUiState.selectedLensFacing) {
+                LensFacing.FRONT -> stringResource(
+                    R.string.quick_settings_front_camera_description
+                )
+                LensFacing.BACK -> stringResource(
+                    R.string.quick_settings_back_camera_description
+                )
+            }
             Icon(
-                imageVector = Icons.Filled.FlipCameraAndroid,
-                contentDescription = stringResource(id = R.string.flip_camera_icon_description),
+                painter = painterResource(R.drawable.ic_flip_camera_android),
+                contentDescription = contentDescription,
                 modifier = Modifier
-                    .size(IconButtonDefaults.extraLargeIconSize)
+                    .size(IconButtonDefaults.largeIconSize)
                     .rotate(animatedRotation.value)
             )
         }
@@ -859,206 +1535,490 @@ fun FlipCameraButton(
  * @param coordinateTransformer The coordinate transformer to use to map the surface coordinates
  * to screen coordinates. This should come from [CameraXViewfinder].
  */
+@VisibleForTesting
 @Composable
-private fun FocusMeteringIndicator(
+internal fun FocusMeteringIndicator(
     focusMeteringUiState: FocusMeteringUiState,
     coordinateTransformer: CoordinateTransformer
 ) {
-    if (focusMeteringUiState is FocusMeteringUiState.Specified) {
+    val lastSpecifiedState = remember { arrayOfNulls<FocusMeteringUiState.Specified>(1) }
+    SideEffect {
+        if (focusMeteringUiState is FocusMeteringUiState.Specified) {
+            lastSpecifiedState[0] = focusMeteringUiState
+        }
+    }
+
+    val activeState =
+        (focusMeteringUiState as? FocusMeteringUiState.Specified)
+            ?: lastSpecifiedState[0]
+            ?: return
+
+    val disableAnimations = LocalDisableAnimations.current
+    val pulseAlphaProvider: () -> Float = if (disableAnimations) {
+        { 1f }
+    } else {
         val transition = rememberInfiniteTransition(label = "FocusPulse")
-        val alpha by transition.animateFloat(
+        val alphaState = transition.animateFloat(
             initialValue = 1f,
-            targetValue = 0.5f,
+            targetValue = FOCUS_PULSE_MIN_ALPHA,
             animationSpec = infiniteRepeatable(
-                animation = tween(500),
+                animation = tween(FOCUS_PULSE_DURATION_MILLIS),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "FocusPulseAlpha"
         )
+        val provider: () -> Float = { alphaState.value }
+        provider
+    }
 
-        // The indicator for SUCCESS/FAILURE is shown for a short duration
-        var showResultIndicator by remember { mutableStateOf(false) }
-        val status = focusMeteringUiState.status
-        LaunchedEffect(status) {
-            if (status == FocusMeteringUiState.Status.SUCCESS ||
-                status == FocusMeteringUiState.Status.FAILURE
-            ) {
-                showResultIndicator = true
-                delay(FOCUS_INDICATOR_RESULT_DELAY)
-                showResultIndicator = false
-            } else {
-                showResultIndicator = false
-            }
+    val currentStatus = (focusMeteringUiState as? FocusMeteringUiState.Specified)?.status
+    var showFailureIndicator by remember { mutableStateOf(false) }
+    LaunchedEffect(currentStatus) {
+        if (currentStatus == FocusMeteringUiState.Status.FAILURE) {
+            showFailureIndicator = true
+            delay(FOCUS_INDICATOR_FAILURE_DELAY)
+            showFailureIndicator = false
+        } else {
+            showFailureIndicator = false
         }
-        // Map coordinates from surface coordinates back to screen coordinates
-        val tapCoords =
-            remember(
-                coordinateTransformer.transformMatrix,
-                focusMeteringUiState.surfaceCoordinates
-            ) {
-                Matrix().run {
-                    setFrom(coordinateTransformer.transformMatrix)
-                    invert()
-                    map(focusMeteringUiState.surfaceCoordinates)
+    }
+
+    // Accessibility: resolve focus status strings for semantics and TalkBack
+    val focusScanningDescription = stringResource(R.string.focus_scanning)
+    val focusLockedDescription = stringResource(R.string.focus_locked)
+    val focusFailedDescription = stringResource(R.string.focus_failed)
+    val focusReleasedDescription = stringResource(R.string.focus_released)
+
+    val focusStatusDescription = when (currentStatus) {
+        FocusMeteringUiState.Status.RUNNING -> focusScanningDescription
+        FocusMeteringUiState.Status.SUCCESS -> focusLockedDescription
+        FocusMeteringUiState.Status.FAILURE -> focusFailedDescription
+        FocusMeteringUiState.Status.CANCELLED -> focusReleasedDescription
+        null -> ""
+    }
+
+    // Accessibility: announce focus state transitions to TalkBack
+    val view = LocalView.current
+    LaunchedEffect(currentStatus) {
+        when (currentStatus) {
+            FocusMeteringUiState.Status.RUNNING ->
+                view.announceForAccessibility(focusScanningDescription)
+            FocusMeteringUiState.Status.SUCCESS ->
+                view.announceForAccessibility(focusLockedDescription)
+            FocusMeteringUiState.Status.FAILURE ->
+                view.announceForAccessibility(focusFailedDescription)
+            FocusMeteringUiState.Status.CANCELLED ->
+                view.announceForAccessibility(focusReleasedDescription)
+            null -> {}
+        }
+    }
+
+    val isVisible = currentStatus == FocusMeteringUiState.Status.RUNNING ||
+        currentStatus == FocusMeteringUiState.Status.SUCCESS ||
+        showFailureIndicator
+
+    val animatedScale by animateFloatAsState(
+        targetValue = if (currentStatus == FocusMeteringUiState.Status.SUCCESS) {
+            FOCUS_LOCKED_SCALE
+        } else {
+            1.0f
+        },
+        animationSpec =
+        if (disableAnimations) {
+            snap()
+        } else {
+            tween(FOCUS_ANIMATION_DURATION_MILLIS, easing = FastOutSlowInEasing)
+        },
+        label = "FocusIndicatorScale"
+    )
+
+    val reticleAlphaProvider = {
+        when (currentStatus) {
+            FocusMeteringUiState.Status.RUNNING -> pulseAlphaProvider()
+            FocusMeteringUiState.Status.SUCCESS -> FOCUS_LOCKED_ALPHA
+            FocusMeteringUiState.Status.FAILURE -> FOCUS_FAILURE_ALPHA
+            FocusMeteringUiState.Status.CANCELLED, null -> {
+                when (lastSpecifiedState[0]?.status) {
+                    FocusMeteringUiState.Status.SUCCESS -> FOCUS_LOCKED_ALPHA
+                    FocusMeteringUiState.Status.FAILURE -> FOCUS_FAILURE_ALPHA
+                    FocusMeteringUiState.Status.RUNNING -> pulseAlphaProvider()
+                    else -> FOCUS_LOCKED_ALPHA
                 }
             }
-        val showFocusMeteringIndicator = status == FocusMeteringUiState.Status.RUNNING
-        AnimatedVisibility(
-            visible = showFocusMeteringIndicator || showResultIndicator,
-            enter = fadeIn() + scaleIn(initialScale = 1.5f),
-            exit = fadeOut() + when (focusMeteringUiState.status) {
-                FocusMeteringUiState.Status.SUCCESS -> scaleOut(targetScale = 0.5f)
-                FocusMeteringUiState.Status.FAILURE -> scaleOut(targetScale = 1.5f)
-                else -> fadeOut()
-            },
-            modifier = Modifier
-                .offset { tapCoords.round() }
-                // Offset the indicator to be centered on the tap coordinates
-                .offset(-TAP_TO_FOCUS_INDICATOR_SIZE / 2, -TAP_TO_FOCUS_INDICATOR_SIZE / 2)
+        }
+    }
+
+    // Reused to map the focus point during placement without allocating on every layout pass.
+    val surfaceToScreenMatrix = remember { Matrix() }
+
+    AnimatedVisibility(
+        visible = isVisible,
+        enter = if (disableAnimations) {
+            EnterTransition.None
+        } else {
+            fadeIn() + scaleIn(
+                initialScale = FOCUS_BURST_SCALE
+            )
+        },
+        exit = if (disableAnimations) {
+            ExitTransition.None
+        } else {
+            fadeOut(tween(FOCUS_ANIMATION_DURATION_MILLIS, easing = FastOutSlowInEasing)) +
+                scaleOut(
+                    targetScale = FOCUS_BURST_SCALE,
+                    animationSpec = tween(
+                        FOCUS_ANIMATION_DURATION_MILLIS,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+        },
+        modifier = Modifier
+            .offset {
+                // The viewfinder updates the transform when it is placed, which happens after
+                // composition in the same frame. Map the surface coordinates back to screen
+                // coordinates during placement, so the indicator uses the transform of the frame
+                // it is placed in, e.g. right after a rotation.
+                surfaceToScreenMatrix.run {
+                    setFrom(coordinateTransformer.transformMatrix)
+                    invert()
+                    map(activeState.surfaceCoordinates)
+                }.round()
+            }
+            .offset(-TAP_TO_FOCUS_INDICATOR_SIZE / 2, -TAP_TO_FOCUS_INDICATOR_SIZE / 2)
+    ) {
+        Box(
+            modifier = Modifier.size(TAP_TO_FOCUS_INDICATOR_SIZE),
+            contentAlignment = Alignment.Center
         ) {
             Box(
                 Modifier
                     .testTag(FOCUS_METERING_INDICATOR_TAG)
-                    .alpha(
-                        if (focusMeteringUiState.status == FocusMeteringUiState.Status.SUCCESS) {
-                            1f
-                        } else {
-                            alpha
+                    .semantics {
+                        if (focusStatusDescription.isNotEmpty()) {
+                            contentDescription = focusStatusDescription
                         }
-                    )
+                    }
+                    .graphicsLayer {
+                        alpha = reticleAlphaProvider()
+                    }
                     .border(
-                        1.dp,
+                        FOCUS_INDICATOR_BORDER_WIDTH,
                         Color.White,
                         CircleShape
                     )
-                    .size(TAP_TO_FOCUS_INDICATOR_SIZE)
+                    .size(TAP_TO_FOCUS_INDICATOR_SIZE * animatedScale)
+            )
+        }
+    }
+}
+
+@Preview(name = "Elapsed Time", showBackground = true, backgroundColor = 0xFF000000)
+@Composable
+private fun ElapsedTimeTextPreview() {
+    // Assuming you have a JcaTheme in the google/jetpack-camera-app repository,
+    // you would typically wrap this in your custom theme.
+    MaterialTheme {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Scenario 1: Initial recording state (0:00)
+            ElapsedTimeText(
+                elapsedTimeUiStateProvider = {
+                    ElapsedTimeUiState.Enabled(0L)
+                }
+            )
+
+            // Scenario 2: Standard recording state
+            ElapsedTimeText(
+                elapsedTimeUiStateProvider = {
+                    ElapsedTimeUiState.Enabled(30.seconds.inWholeNanoseconds)
+                }
+            )
+
+            // Scenario 3: Over a minute (1:05)
+            ElapsedTimeText(
+                elapsedTimeUiStateProvider = {
+                    ElapsedTimeUiState.Enabled(65.seconds.inWholeNanoseconds)
+                }
+            )
+
+            // Scenario 4: Over 10 minutes (10:05)
+            ElapsedTimeText(
+                elapsedTimeUiStateProvider = {
+                    ElapsedTimeUiState.Enabled(605.seconds.inWholeNanoseconds)
+                }
+            )
+
+            // Scenario 5: Paused recording state
+            ElapsedTimeText(
+                elapsedTimeUiStateProvider = {
+                    ElapsedTimeUiState.Enabled(
+                        elapsedTimeNanos = 30.seconds.inWholeNanoseconds,
+                        isPaused = true
+                    )
+                }
+            )
+
+            // Scenario 6: Unavailable state (renders nothing, verifying the if-condition)
+            ElapsedTimeText(
+                elapsedTimeUiStateProvider = {
+                    ElapsedTimeUiState.Unavailable
+                }
+            )
+        }
+    }
+}
+
+@Preview(name = "Flip Camera Button Previews")
+@Composable
+private fun FlipCameraButtonPreview() {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Black Background (WHITE_20)
+        Box(
+            modifier = Modifier
+                .background(Color.Black)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            FlipCameraButton(
+                enabled = true,
+                flipLensUiState = FlipLensUiState.Available(
+                    selectedLensFacing = LensFacing.BACK,
+                    availableLensFacings = listOf(
+                        SingleSelectableUiState.SelectableUi(LensFacing.BACK),
+                        SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
+                    )
+                ),
+                onClick = {}
+            )
+        }
+
+        // Dark Gray Background (BLACK_60)
+        Box(
+            modifier = Modifier
+                .background(Color.DarkGray)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CompositionLocalProvider(
+                LocalCameraControlBackgroundStyle provides CameraControlBackgroundStyle.BLACK_60
+            ) {
+                FlipCameraButton(
+                    enabled = true,
+                    flipLensUiState = FlipLensUiState.Available(
+                        selectedLensFacing = LensFacing.BACK,
+                        availableLensFacings = listOf(
+                            SingleSelectableUiState.SelectableUi(LensFacing.BACK),
+                            SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
+                        )
+                    ),
+                    onClick = {}
+                )
+            }
+        }
+
+        // Light Gray Background (BLACK_60)
+        Box(
+            modifier = Modifier
+                .background(Color.LightGray)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CompositionLocalProvider(
+                LocalCameraControlBackgroundStyle provides CameraControlBackgroundStyle.BLACK_60
+            ) {
+                FlipCameraButton(
+                    enabled = true,
+                    flipLensUiState = FlipLensUiState.Available(
+                        selectedLensFacing = LensFacing.BACK,
+                        availableLensFacings = listOf(
+                            SingleSelectableUiState.SelectableUi(LensFacing.BACK),
+                            SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
+                        )
+                    ),
+                    onClick = {}
+                )
+            }
+        }
+
+        // Disabled - Dark Background (WHITE_20)
+        Box(
+            modifier = Modifier
+                .background(Color.Black)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CompositionLocalProvider(
+                LocalCameraControlBackgroundStyle provides CameraControlBackgroundStyle.WHITE_20
+            ) {
+                FlipCameraButton(
+                    enabled = false,
+                    flipLensUiState = FlipLensUiState.Available(
+                        selectedLensFacing = LensFacing.BACK,
+                        availableLensFacings = listOf(
+                            SingleSelectableUiState.SelectableUi(LensFacing.BACK),
+                            SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
+                        )
+                    ),
+                    onClick = {}
+                )
+            }
+        }
+
+        // Disabled - Light Background (BLACK_60)
+        Box(
+            modifier = Modifier
+                .background(Color.LightGray)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CompositionLocalProvider(
+                LocalCameraControlBackgroundStyle provides CameraControlBackgroundStyle.BLACK_60
+            ) {
+                FlipCameraButton(
+                    enabled = false,
+                    flipLensUiState = FlipLensUiState.Available(
+                        selectedLensFacing = LensFacing.BACK,
+                        availableLensFacings = listOf(
+                            SingleSelectableUiState.SelectableUi(LensFacing.BACK),
+                            SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
+                        )
+                    ),
+                    onClick = {}
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shows a [CaptureModeToggleButton] over a gray gradient, using the
+ * [LocalCameraControlBackgroundStyle] provided by the caller.
+ *
+ * @param selectedCaptureMode the selected mode; must be [CaptureMode.IMAGE_ONLY] or
+ * [CaptureMode.VIDEO_ONLY].
+ * @param enabled whether video capture is selectable. When `false`, the toggle is shown disabled.
+ * @param orientation the primary axis of the toggle track and drag gesture.
+ * @param controlSize the track size variant.
+ * @param iconRotationDegrees provider for clockwise rotation in degrees applied around each
+ *   icon's center in the draw phase.
+ * @param darkTheme whether to wrap the preview in a dark Material 3 color scheme.
+ */
+@Composable
+internal fun PreviewCaptureModeToggleButton(
+    selectedCaptureMode: CaptureMode,
+    enabled: Boolean = true,
+    orientation: Orientation = Orientation.Horizontal,
+    controlSize: ControlSize = ControlSize.Standard,
+    iconRotationDegrees: () -> Float = { 0f },
+    darkTheme: Boolean = true
+) {
+    val disabledRationale = object : DisableRationale {
+        override val reasonTextResId: Int =
+            R.string.capture_mode_video_recording_content_description_disabled
+    }
+    val uiState = CaptureModeToggleUiState.Available(
+        selectedCaptureMode = selectedCaptureMode,
+        imageOnlyUiState = SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY),
+        videoOnlyUiState = if (enabled) {
+            SingleSelectableUiState.SelectableUi(CaptureMode.VIDEO_ONLY)
+        } else {
+            SingleSelectableUiState.Disabled(CaptureMode.VIDEO_ONLY, disabledRationale)
+        }
+    )
+    val colorScheme = if (darkTheme) darkColorScheme() else lightColorScheme()
+    MaterialTheme(colorScheme = colorScheme) {
+        Box(
+            modifier = Modifier
+                .background(Brush.verticalGradient(colors = listOf(Color.Gray, Color.DarkGray)))
+                .padding(16.dp)
+        ) {
+            CaptureModeToggleButton(
+                uiState = uiState,
+                onChangeCaptureMode = {},
+                onToggleWhenDisabled = {},
+                orientation = orientation,
+                controlSize = controlSize,
+                iconRotationDegrees = iconRotationDegrees
             )
         }
     }
 }
 
 /**
- * A composable that draws a 3x3 grid (Rule of Thirds) overlay.
+ * Preview of the [CaptureModeToggleButton] with image capture selected.
  */
+@Preview(name = "Horizontal LTR - Image Selected (Dark)")
 @Composable
-fun RuleOfThirdsGrid(modifier: Modifier = Modifier, gridType: GridType) {
-    val alpha = remember { Animatable(0f) }
+internal fun CaptureModeToggleImageSelectedPreview() {
+    PreviewCaptureModeToggleButton(selectedCaptureMode = CaptureMode.IMAGE_ONLY)
+}
 
-    val currentGridType by rememberUpdatedState(gridType)
+/**
+ * Preview of the [CaptureModeToggleButton] with video capture selected.
+ */
+@Preview(name = "Horizontal LTR - Video Selected (Dark)")
+@Composable
+internal fun CaptureModeToggleVideoSelectedPreview() {
+    PreviewCaptureModeToggleButton(selectedCaptureMode = CaptureMode.VIDEO_ONLY)
+}
 
-    // This LaunchedEffect creates a long-lived coroutine that won't be canceled when the
-    // showGrid state changes. This is important because we want the fade-out animation to
-    // always complete, even if the state changes quickly. The snapshotFlow and collectLatest
-    // will handle the cancellation and restart of the animation logic when showGrid changes,
-    // but the delay in the NonCancellable block will always complete.
-    LaunchedEffect(Unit) {
-        snapshotFlow { currentGridType }
-            .collectLatest { show ->
-                if (show == GridType.RULE_OF_THIRDS) {
-                    alpha.animateTo(0.5f)
-                } else {
-                    withContext(NonCancellable) {
-                        alpha.animateTo(0f)
-                        delay(200)
-                    }
-                }
-            }
-    }
-    if (alpha.value != 0f) {
-        Canvas(
-            modifier = modifier
-                .fillMaxSize()
-                .alpha(alpha.value)
-                .testTag(GRID_OVERLAY)
-        ) {
-            val strokeWidth = 1.dp.toPx()
-            val thirdWidth = size.width / 3
-            val thirdHeight = size.height / 3
-            val lineColor = Color.White
+/**
+ * Preview of the [CaptureModeToggleButton] when video capture is unavailable. The track keeps its
+ * container color while the thumb and icons are dimmed.
+ */
+@Preview(name = "Horizontal LTR - Disabled")
+@Composable
+internal fun CaptureModeToggleDisabledPreview() {
+    PreviewCaptureModeToggleButton(selectedCaptureMode = CaptureMode.IMAGE_ONLY, enabled = false)
+}
 
-            // Vertical lines
-            drawLine(
-                color = lineColor,
-                start = Offset(thirdWidth, 0f),
-                end = Offset(thirdWidth, size.height),
-                strokeWidth = strokeWidth
-            )
-            drawLine(
-                color = lineColor,
-                start = Offset(thirdWidth * 2, 0f),
-                end = Offset(thirdWidth * 2, size.height),
-                strokeWidth = strokeWidth
-            )
+@Preview(name = "Horizontal LTR - Image Selected (Light)")
+@Composable
+private fun CaptureModeToggleLightPreview() {
+    PreviewCaptureModeToggleButton(
+        selectedCaptureMode = CaptureMode.IMAGE_ONLY,
+        darkTheme = false
+    )
+}
 
-            // Horizontal lines
-            drawLine(
-                color = lineColor,
-                start = Offset(0f, thirdHeight),
-                end = Offset(size.width, thirdHeight),
-                strokeWidth = strokeWidth
-            )
-            drawLine(
-                color = lineColor,
-                start = Offset(0f, thirdHeight * 2),
-                end = Offset(size.width, thirdHeight * 2),
-                strokeWidth = strokeWidth
-            )
-        }
+@Preview(name = "Horizontal RTL - Image Selected", locale = "ar")
+@Composable
+private fun CaptureModeToggleRtlPreview() {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        PreviewCaptureModeToggleButton(selectedCaptureMode = CaptureMode.IMAGE_ONLY)
     }
 }
 
-@Preview
+@Preview(name = "Vertical Standard (64x116)")
 @Composable
-private fun RuleOfThirdsGridPreview() {
-    Box(
-        modifier = Modifier
-            .background(Color.Black)
-            .fillMaxSize()
-    ) {
-        RuleOfThirdsGrid(gridType = GridType.RULE_OF_THIRDS)
-    }
+private fun CaptureModeToggleVerticalStandardPreview() {
+    PreviewCaptureModeToggleButton(
+        selectedCaptureMode = CaptureMode.IMAGE_ONLY,
+        orientation = Orientation.Vertical
+    )
 }
 
-@Preview
+@Preview(name = "Vertical Mini (48x92)")
 @Composable
-private fun PreviewDisplayGridAnimation() {
-    var gridType by remember { mutableStateOf(GridType.RULE_OF_THIRDS) }
+private fun CaptureModeToggleVerticalMiniPreview() {
+    PreviewCaptureModeToggleButton(
+        selectedCaptureMode = CaptureMode.VIDEO_ONLY,
+        orientation = Orientation.Vertical,
+        controlSize = ControlSize.Mini
+    )
+}
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            gridType = if (gridType == GridType.RULE_OF_THIRDS) {
-                GridType.NONE
-            } else {
-                GridType.RULE_OF_THIRDS
-            }
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.DarkGray)
-    ) {
-        PreviewDisplay(
-            previewDisplayUiState = PreviewDisplayUiState(
-                aspectRatioUiState = AspectRatioUiState.Available(
-                    selectedAspectRatio = com.google.jetpackcamera.model.AspectRatio.NINE_SIXTEEN,
-                    availableAspectRatios = listOf(
-                        SingleSelectableUiState.SelectableUi(
-                            com.google.jetpackcamera.model.AspectRatio.NINE_SIXTEEN
-                        )
-                    )
-                ),
-                gridType = gridType
-            ),
-            onTapToFocus = { _, _ -> },
-            onFlipCamera = { },
-            onScaleZoom = { },
-            onRequestWindowColorMode = { },
-            surfaceRequest = null,
-            focusMeteringUiState = FocusMeteringUiState.Unspecified,
-            debugHidingComponents = false
-        )
-    }
+@Preview(name = "Rotated Icons (90 deg)")
+@Composable
+private fun CaptureModeToggleIconRotation90Preview() {
+    PreviewCaptureModeToggleButton(
+        selectedCaptureMode = CaptureMode.IMAGE_ONLY,
+        iconRotationDegrees = { 90f }
+    )
 }

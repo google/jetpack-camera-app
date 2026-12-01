@@ -18,111 +18,74 @@ package com.google.jetpackcamera.ui.controller.impl
 import com.google.jetpackcamera.core.camera.CameraSystem
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CaptureMode
-import com.google.jetpackcamera.model.ConcurrentCameraMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DynamicRange
-import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
-import com.google.jetpackcamera.model.StreamConfig
-import com.google.jetpackcamera.settings.SettingsRepository
 import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
-import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
-import com.google.jetpackcamera.ui.uistate.capture.compound.FocusedQuickSetting
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 /**
- * Implementation of [QuickSettingsController] that interacts with [CameraSystem] and updates
- * [trackedCaptureUiState].
+ * Implementation of [QuickSettingsController] that interacts with [CameraSystem].
  *
- * @param trackedCaptureUiState The state flow to update with quick settings information.
- * @param cameraSystem The camera system to control.
- * @param settingsRepository The repository for app settings.
- * @param externalCaptureMode The current external capture mode.
+ * @param cameraSystemProvider The suspending provider for the [CameraSystem].
  * @param coroutineContext The [CoroutineContext] for launching coroutines.
  */
 class QuickSettingsControllerImpl(
-    private val trackedCaptureUiState: MutableStateFlow<TrackedCaptureUiState>,
-    private val cameraSystem: CameraSystem,
-    private val settingsRepository: SettingsRepository,
-    private val externalCaptureMode: ExternalCaptureMode,
+    private val cameraSystemProvider: suspend () -> CameraSystem,
     coroutineContext: CoroutineContext
 ) : QuickSettingsController {
     private val job = Job(parent = coroutineContext[Job.Key])
     private val scope = CoroutineScope(coroutineContext + job)
-    override fun toggleQuickSettings() {
-        trackedCaptureUiState.update { old ->
-            old.copy(isQuickSettingsOpen = !old.isQuickSettingsOpen)
-        }
-    }
-
-    override fun setFocusedSetting(focusedQuickSetting: FocusedQuickSetting) {
-        trackedCaptureUiState.update { old ->
-            old.copy(focusedQuickSetting = focusedQuickSetting)
-        }
-    }
 
     override fun setLensFacing(lensFace: LensFacing) {
         scope.launch {
             // apply to cameraSystem
-            cameraSystem.setLensFacing(lensFace)
+            cameraSystemProvider().setLensFacing(lensFace)
         }
     }
 
     override fun setFlash(flashMode: FlashMode) {
         scope.launch {
             // apply to cameraSystem
-            cameraSystem.setFlashMode(flashMode)
+            cameraSystemProvider().setFlashMode(flashMode)
         }
     }
 
     override fun setAspectRatio(aspectRatio: AspectRatio) {
         scope.launch {
-            cameraSystem.setAspectRatio(aspectRatio)
-        }
-    }
-
-    override fun setStreamConfig(streamConfig: StreamConfig) {
-        scope.launch {
-            cameraSystem.setStreamConfig(streamConfig)
+            cameraSystemProvider().setAspectRatio(aspectRatio)
         }
     }
 
     override fun setDynamicRange(dynamicRange: DynamicRange) {
-        if (externalCaptureMode != ExternalCaptureMode.ImageCapture &&
-            externalCaptureMode != ExternalCaptureMode.MultipleImageCapture
-        ) {
-            scope.launch {
-                cameraSystem.setDynamicRange(dynamicRange)
-            }
+        scope.launch {
+            cameraSystemProvider().setDynamicRange(dynamicRange)
         }
     }
 
     override fun setImageFormat(imageOutputFormat: ImageOutputFormat) {
-        if (externalCaptureMode != ExternalCaptureMode.VideoCapture) {
-            scope.launch {
-                cameraSystem.setImageFormat(imageOutputFormat)
-            }
-        }
-    }
-
-    override fun setConcurrentCameraMode(concurrentCameraMode: ConcurrentCameraMode) {
         scope.launch {
-            cameraSystem.setConcurrentCameraMode(concurrentCameraMode)
+            cameraSystemProvider().setImageFormat(imageOutputFormat)
         }
     }
 
     override fun setCaptureMode(captureMode: CaptureMode) {
         scope.launch {
-            cameraSystem.setCaptureMode(captureMode)
+            cameraSystemProvider().setCaptureMode(captureMode)
+        }
+    }
+
+    override fun setCaptureSubMode(captureSubModeId: CaptureSubModeId) {
+        scope.launch {
+            cameraSystemProvider().setCaptureSubMode(captureSubModeId)
         }
     }
 

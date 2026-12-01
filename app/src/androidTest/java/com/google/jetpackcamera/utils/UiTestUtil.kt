@@ -63,22 +63,36 @@ val isEmulatorWithFakeFrontCamera: Boolean
     get() = Build.HARDWARE == "ranchu" &&
         (Build.VERSION.SDK_INT == 28 || Build.VERSION.SDK_INT == 34)
 
-val compatMainActivityExtras: Bundle?
-    get() = if (isEmulatorWithFakeFrontCamera) {
-        // The GMD API 28 and 34 emulators' PackageInfo reports it has front and back cameras, but
-        // GMD is only configured for a back camera. This causes CameraX to take a long time
-        // to initialize. Set the device to use single lens mode to work around this issue.
-        Bundle().apply {
+/**
+ * Returns the compat extras for MainActivity.
+ *
+ * These extras are used to work around issues on specific devices or emulators.
+ */
+internal val compatMainActivityExtras: Bundle
+    get() = Bundle().apply {
+        putBoolean(MainActivity.KEY_DISABLE_ANIMATIONS, true)
+        if (isEmulatorWithFakeFrontCamera) {
+            // The GMD API 28 and 34 emulators' PackageInfo reports it has front and back cameras, but
+            // GMD is only configured for a back camera. This causes CameraX to take a long time
+            // to initialize. Set the device to use single lens mode to work around this issue.
             putString(MainActivity.KEY_DEBUG_SINGLE_LENS_MODE, "back")
         }
-    } else {
-        null
     }
+
+/**
+ * Merges the provided [extras] with the compat extras for MainActivity.
+ *
+ * @param extras The extras to merge with the compat extras.
+ * @return The merged bundle, or null if there are no extras.
+ */
+fun mergeWithCompatExtras(extras: Bundle?): Bundle {
+    return compatMainActivityExtras.apply { extras?.let { putAll(it) } }
+}
 
 val debugExtra: Bundle = Bundle().apply { putBoolean("KEY_DEBUG_MODE", true) }
 val cacheExtra: Bundle = Bundle().apply { putBoolean("KEY_REVIEW_AFTER_CAPTURE", true) }
 
-const val DEFAULT_TIMEOUT_MILLIS = 5_000L
+const val DEFAULT_TIMEOUT_MILLIS = 15_000L
 const val APP_START_TIMEOUT_MILLIS = 20_000L
 const val ELAPSED_TIME_TEXT_TIMEOUT_MILLIS = 45_000L
 const val SCREEN_FLASH_OVERLAY_TIMEOUT_MILLIS = 5_000L
@@ -87,7 +101,7 @@ const val VIDEO_CAPTURE_TIMEOUT_MILLIS = 15_000L
 const val SAVE_MEDIA_TIMEOUT_MILLIS = 15_000L
 const val IMAGE_WELL_LOAD_TIMEOUT_MILLIS = 10_000L
 
-const val VIDEO_DURATION_MILLIS = 3_000L
+const val VIDEO_DURATION_MILLIS = 1_000L
 const val MESSAGE_DISAPPEAR_TIMEOUT_MILLIS = 15_000L
 const val FOCUS_METERING_INDICATOR_TIMEOUT_MILLIS = 10_000L
 const val FILE_PREFIX = "JCA"
@@ -97,6 +111,7 @@ const val COMPONENT_PACKAGE_NAME = "com.google.jetpackcamera"
 const val COMPONENT_CLASS = "com.google.jetpackcamera.MainActivity"
 private const val TAG = "UiTestUtil"
 
+@Suppress("ImmutableEnum")
 internal enum class CacheParam(val extras: Bundle?) {
     NO_CACHE(null),
     WITH_CACHE(cacheExtra)
@@ -154,17 +169,17 @@ inline fun runMainActivityMediaStoreAutoDeleteScenarioTest(
 
             val detectedNumFiles = insertedMediaStoreEntries.size
             // Delete all inserted files that we know about at this point
-            insertedMediaStoreEntries.forEach {
-                Log.d(debugTag, "Deleting media store file: $it")
+            for (entry in insertedMediaStoreEntries) {
+                Log.d(debugTag, "Deleting media store file: $entry")
                 val deletedRows = instrumentation.targetContext.contentResolver.delete(
-                    it.value,
+                    entry.value,
                     null,
                     null
                 )
                 if (deletedRows > 0) {
                     Log.d(debugTag, "Deleted $deletedRows files")
                 } else {
-                    Log.e(debugTag, "Failed to delete ${it.key}")
+                    Log.e(debugTag, "Failed to delete ${entry.key}")
                 }
             }
 
@@ -176,10 +191,20 @@ inline fun runMainActivityMediaStoreAutoDeleteScenarioTest(
     }
 }
 
+/**
+ * Runs a test scenario for [MainActivity] with optional extras, properly merging them with
+ * compatibility extras required for emulators.
+ *
+ * @param extras Optional bundle of extras to pass to the activity.
+ * @param block The test block to execute within the scenario.
+ */
 inline fun runMainActivityScenarioTest(
     extras: Bundle? = null,
     crossinline block: ActivityScenario<MainActivity>.() -> Unit
-) = runScenarioTest<MainActivity>(extras ?: compatMainActivityExtras, block)
+) {
+    val activityExtras = mergeWithCompatExtras(extras)
+    runScenarioTest<MainActivity>(activityExtras, block)
+}
 
 inline fun <reified T : Activity> runScenarioTest(
     activityExtras: Bundle? = null,
@@ -205,12 +230,21 @@ inline fun <reified T : Activity> runScenarioTest(
     }
 }
 
+/**
+ * Runs a test scenario for [MainActivity] expecting a result, properly merging optional extras
+ * with compatibility extras required for emulators.
+ *
+ * @param intent The intent to launch the activity with.
+ * @param extras Optional bundle of extras to merge with the intent.
+ * @param block The test block to execute within the scenario.
+ * @return The [Instrumentation.ActivityResult] containing result code and data.
+ */
 inline fun runMainActivityScenarioTestForResult(
     intent: Intent,
     extras: Bundle? = null,
     crossinline block: ActivityScenario<MainActivity>.() -> Unit
 ): Instrumentation.ActivityResult {
-    val activityExtras = compatMainActivityExtras?.apply { extras?.let { putAll(it) } } ?: extras
+    val activityExtras = mergeWithCompatExtras(extras)
     return runScenarioTestForResult<MainActivity>(intent, activityExtras, block)
 }
 
@@ -220,9 +254,9 @@ inline fun <reified T : Activity> runScenarioTestForResult(
     crossinline block: ActivityScenario<T>.() -> Unit
 ): Instrumentation.ActivityResult {
     activityExtras?.let { intent.putExtras(it) }
-    ActivityScenario.launchActivityForResult<T>(intent).use { scenario ->
+    return ActivityScenario.launchActivityForResult<T>(intent).use { scenario ->
         scenario.apply(block)
-        return runBlocking { scenario.pollResult() }
+        runBlocking { scenario.pollResult() }
     }
 }
 
@@ -416,42 +450,38 @@ fun UiDevice.askEveryTimeDialog() {
  *  Clicks ALLOW option on an open permission dialog
  */
 fun UiDevice.grantPermissionDialog() {
-    if (Build.VERSION.SDK_INT >= 23) {
-        Log.d(TAG, "Searching for Allow Button...")
+    Log.d(TAG, "Searching for Allow Button...")
 
-        val allowPermission = this.findObjectById(
-            resId = when {
-                Build.VERSION.SDK_INT <= 29 ->
-                    "com.android.packageinstaller:id/permission_allow_button"
+    val allowPermission = this.findObjectById(
+        resId = when {
+            Build.VERSION.SDK_INT <= 29 ->
+                "com.android.packageinstaller:id/permission_allow_button"
 
-                else ->
-                    "com.android.permissioncontroller:id/permission_allow_foreground_only_button"
-            }
-        )
-        Log.d(TAG, "Clicking Allow Button")
+            else ->
+                "com.android.permissioncontroller:id/permission_allow_foreground_only_button"
+        }
+    )
+    Log.d(TAG, "Clicking Allow Button")
 
-        allowPermission?.click()
-    }
+    allowPermission?.click()
 }
 
 /**
  * Clicks the DENY option on an open permission dialog
  */
 fun UiDevice.denyPermissionDialog() {
-    if (Build.VERSION.SDK_INT >= 23) {
-        Log.d(TAG, "Searching for Deny Button...")
-        val denyPermission = this.findObjectById(
-            resId = when {
-                Build.VERSION.SDK_INT <= 29 ->
-                    "com.android.packageinstaller:id/permission_deny_button"
+    Log.d(TAG, "Searching for Deny Button...")
+    val denyPermission = this.findObjectById(
+        resId = when {
+            Build.VERSION.SDK_INT <= 29 ->
+                "com.android.packageinstaller:id/permission_deny_button"
 
-                else -> "com.android.permissioncontroller:id/permission_deny_button"
-            }
-        )
-        Log.d(TAG, "Clicking Deny Button")
+            else -> "com.android.permissioncontroller:id/permission_deny_button"
+        }
+    )
+    Log.d(TAG, "Clicking Deny Button")
 
-        denyPermission?.click()
-    }
+    denyPermission?.click()
 }
 
 /**

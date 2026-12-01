@@ -15,36 +15,38 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import com.google.jetpackcamera.model.CaptureSubModeId
+
 const val CAPTURE_BUTTON = "CaptureButton"
+internal const val CAPTURE_BUTTON_RING_BORDER = "CaptureButtonRingBorder"
 const val CAPTURE_MODE_TOGGLE_BUTTON = "CaptureModeToggleButton"
+const val CAPTURE_MODE_CAROUSEL = "CaptureModeCarousel"
+
+/** Test tag of the [CaptureModeCarousel] option that selects this sub-mode. */
+val CaptureSubModeId.carouselOptionTag: String
+    get() = "CaptureSubModeOption_$value"
+
 const val FLIP_CAMERA_BUTTON = "FlipCameraButton"
-const val GRID_OVERLAY = "GridOverlay"
-const val IMAGE_CAPTURE_SUCCESS_TAG = "ImageCaptureSuccessTag"
-const val IMAGE_CAPTURE_FAILURE_TAG = "ImageCaptureFailureTag"
-const val IMAGE_CAPTURE_EXTERNAL_UNSUPPORTED_TAG = "ImageCaptureExternalUnsupportedTag"
-const val IMAGE_CAPTURE_UNSUPPORTED_CONCURRENT_CAMERA_TAG =
-    "ImageCaptureUnsupportedConcurrentCameraTag"
-const val VIDEO_CAPTURE_EXTERNAL_UNSUPPORTED_TAG = "VideoCaptureExternalUnsupportedTag"
-const val VIDEO_CAPTURE_SUCCESS_TAG = "VideoCaptureSuccessTag"
-const val VIDEO_CAPTURE_FAILURE_TAG = "VideoCaptureFailureTag"
-const val LOW_LIGHT_BOOST_FAILURE_TAG = "LowLightBoostFailureTag"
+const val SNACKBAR_NODE_TAG = "SnackbarNodeTag"
 
 const val IMAGE_WELL_TAG = "ImageWellTag"
 
 const val PREVIEW_DISPLAY = "PreviewDisplay"
 const val SCREEN_FLASH_OVERLAY = "ScreenFlashOverlay"
-const val AMPLITUDE_NONE_TAG = "AmplitudeNoneTag"
-const val AMPLITUDE_HOT_TAG = "AmplitudeHotTag"
+const val AUDIO_INPUT_TOGGLE = "AudioInputToggle"
 const val FOCUS_METERING_INDICATOR_TAG = "FocusMeteringIndicatorTag"
 
-// HDR disabled rationale tags
-const val HDR_IMAGE_UNSUPPORTED_ON_DEVICE_TAG = "HdrImageUnsupportedOnDeviceTag"
-const val HDR_IMAGE_UNSUPPORTED_ON_LENS_TAG = "HdrImageUnsupportedOnLensTag"
-const val HDR_IMAGE_UNSUPPORTED_ON_SINGLE_STREAM_TAG = "HdrImageUnsupportedOnSingleStreamTag"
-const val HDR_IMAGE_UNSUPPORTED_ON_MULTI_STREAM_TAG = "HdrImageUnsupportedOnMultiStreamTag"
-const val HDR_VIDEO_UNSUPPORTED_ON_DEVICE_TAG = "HdrVideoUnsupportedOnDeviceTag"
-const val HDR_VIDEO_UNSUPPORTED_ON_LENS_TAG = "HdrVideoUnsupportedOnDeviceTag"
-const val HDR_SIMULTANEOUS_IMAGE_VIDEO_UNSUPPORTED_TAG = "HdrSimultaneousImageVideoUnsupportedTag"
+enum class AudioInputState {
+    OFF,
+    READY,
+    INCOMING
+}
+
+val AudioStateProperty = SemanticsPropertyKey<AudioInputState>("AudioState")
+var SemanticsPropertyReceiver.audioState by AudioStateProperty
+
 const val ZOOM_BUTTON_ROW_TAG = "ZoomButtonRowTag"
 const val ZOOM_BUTTON_MIN_TAG = "ZoomButtonMinTag"
 const val ZOOM_BUTTON_1_TAG = "ZoomButton1Tag"
@@ -53,47 +55,63 @@ const val ZOOM_BUTTON_5_TAG = "ZoomButton5Tag"
 
 // debug component tags
 
-const val ZOOM_RATIO_TAG = "ZoomRatioTag"
-const val LOGICAL_CAMERA_ID_TAG = "LogicalCameraIdTag"
-const val PHYSICAL_CAMERA_ID_TAG = "PhysicalCameraIdTag"
 const val ELAPSED_TIME_TAG = "ElapsedTimeTag"
 const val VIDEO_QUALITY_TAG = "VideoQualityTag"
-const val DEBUG_OVERLAY_BUTTON = "DebugOverlayButton"
-
-const val BTN_DEBUG_HIDE_COMPONENTS_TAG = "btn_debug_hide_components"
-const val DEBUG_OVERLAY_SHOW_CAMERA_PROPERTIES_BUTTON = "DebugOverlayShowCameraPropertiesButton"
-const val DEBUG_OVERLAY_SET_ZOOM_RATIO_BUTTON = "DebugOverlaySetZoomRatioButton"
-const val DEBUG_OVERLAY_CAMERA_PROPERTIES_TAG = "DebugOverlayCameraPropertiesTag"
-const val DEBUG_OVERLAY_SET_ZOOM_RATIO_TEXT_FIELD = "DebugOverlaySetZoomRatioTextField"
-const val DEBUG_OVERLAY_SET_ZOOM_RATIO_SET_BUTTON = "DebugOverlaySetZoomRatioSetButton"
-const val DEBUG_OVERLAY_VIDEO_RESOLUTION_TAG = "DebugOverlayVideoResolutionTag"
 
 // quick settings tags
 // todo(kc): rename quick_settings_drop_down to something more appropriate?
 const val QUICK_SETTINGS_DROP_DOWN = "QuickSettingsDropDown"
 const val SETTINGS_BUTTON = "SettingsButton"
 
+// Note on Quick Settings container vs. content tags:
+// - QUICK_SETTINGS_BOTTOM_SHEET is intended for the compact bottom-sheet container.
+// - QUICK_SETTINGS_SIDE_SHEET_TAG is reserved for the adaptive side sheet container.
+// - A shared QUICK_SETTINGS_CONTENT_TAG will identify QuickSettingsContent across both hosts once
+//   downstream UI and CameraITS tests migrate off expecting QUICK_SETTINGS_BOTTOM_SHEET on all
+//   form factors. Until then, QuickSettingsContent retains QUICK_SETTINGS_BOTTOM_SHEET.
 const val QUICK_SETTINGS_BOTTOM_SHEET = "QuickSettingsBottomSheet"
+const val QUICK_SETTINGS_DRAG_HANDLE = "QuickSettingsDragHandle"
+const val QUICK_SETTINGS_SCRIM = "QuickSettingsScrim"
 
-const val QUICK_SETTINGS_CLOSE_EXPANDED_BUTTON = "QuickSettingsCloseExpandedButton"
-const val QUICK_SETTINGS_SCROLL_CONTAINER = "QuickSettingsScrollContainer"
-
-const val QUICK_SETTINGS_STREAM_CONFIG_BUTTON = "QuickSettingsStreamConfigButton"
-const val QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON = "QuickSettingsConcurrentCameraModeButton"
-const val QUICK_SETTINGS_HDR_BUTTON = "QuickSettingsHdrButton"
-const val QUICK_SETTINGS_FLASH_BUTTON = "QuickSettingsFlashButton"
-const val QUICK_SETTINGS_FLIP_CAMERA_BUTTON = "QuickSettingsFlipCameraButton"
 const val QUICK_SETTINGS_RATIO_3_4_BUTTON = "QuickSettingsRatio3:4Button"
 const val QUICK_SETTINGS_RATIO_9_16_BUTTON = "QuickSettingsRatio9:16Button"
 const val QUICK_SETTINGS_RATIO_1_1_BUTTON = "QuickSettingsRatio1:1Button"
-const val QUICK_SETTINGS_RATIO_BUTTON = "QuickSettingsRatioButton"
 
 // quick settings capture mode
-const val BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE = "quick_settings_btn_focus_capture_mode"
-const val BTN_QUICK_SETTINGS_FOCUSED_CAPTURE_MODE_OPTION_STANDARD =
-    "quick_settings_focused_capture_mode_btn_option_standard"
-const val BTN_QUICK_SETTINGS_FOCUSED_CAPTURE_MODE_VIDEO_ONLY =
-    "quick_settings_focused_capture_mode_btn_option_video_only"
-const val BTN_QUICK_SETTINGS_FOCUSED_CAPTURE_MODE_IMAGE_ONLY =
-    "quick_settings_focused_capture_mode_btn_option_image_only"
-const val QUICK_SETTINGS_GRID_BUTTON = "btn_quick_settings_grid"
+const val BTN_QUICK_SETTINGS_CAPTURE_MODE_OPTION_STANDARD =
+    "quick_settings_capture_mode_btn_option_standard"
+const val BTN_QUICK_SETTINGS_CAPTURE_MODE_OPTION_VIDEO_ONLY =
+    "quick_settings_capture_mode_btn_option_video_only"
+const val BTN_QUICK_SETTINGS_CAPTURE_MODE_OPTION_IMAGE_ONLY =
+    "quick_settings_capture_mode_btn_option_image_only"
+
+const val BTN_QUICK_SETTINGS_FLASH_OPTION_OFF = "btn_quick_settings_flash_option_off"
+const val BTN_QUICK_SETTINGS_FLASH_OPTION_ON = "btn_quick_settings_flash_option_on"
+const val BTN_QUICK_SETTINGS_FLASH_OPTION_AUTO = "btn_quick_settings_flash_option_auto"
+const val BTN_QUICK_SETTINGS_FLASH_OPTION_LOW_LIGHT_BOOST =
+    "btn_quick_settings_flash_option_low_light_boost"
+
+const val BTN_QUICK_SETTINGS_HDR_OPTION_ON = "btn_quick_settings_hdr_option_on"
+const val BTN_QUICK_SETTINGS_HDR_OPTION_OFF = "btn_quick_settings_hdr_option_off"
+
+const val ROW_QUICK_SETTINGS_CAPTURE_MODE = "row_quick_settings_capture_mode"
+const val ROW_QUICK_SETTINGS_HDR = "row_quick_settings_hdr"
+const val ROW_QUICK_SETTINGS_ASPECT_RATIO = "row_quick_settings_aspect_ratio"
+const val ROW_QUICK_SETTINGS_FLASH = "row_quick_settings_flash"
+
+const val CAMERA_ERROR_DIALOG_TAG = "dialog_camera_error"
+const val CAMERA_ERROR_DIALOG_TITLE_TAG = "text_camera_error_title"
+const val CAMERA_ERROR_DIALOG_BODY_TAG = "text_camera_error_body"
+const val CAMERA_ERROR_DIALOG_CONFIRM_BUTTON_TAG = "btn_camera_error_confirm"
+
+/** Test tag for the start-aligned adaptive side rail on the capture screen. */
+const val START_SIDE_RAIL_TAG = "rail_capture_start"
+
+/** Test tag for the end-aligned adaptive side rail on the capture screen. */
+const val END_SIDE_RAIL_TAG = "rail_capture_end"
+
+/** Test tag for the compact controls container on the capture screen. */
+const val COMPACT_CONTROLS_TAG = "container_capture_controls_compact"
+
+/** Test tag for the adaptive Quick Settings side sheet surface on medium and expanded layouts. */
+const val QUICK_SETTINGS_SIDE_SHEET_TAG = "sheet_quick_settings_side"

@@ -28,6 +28,7 @@ package com.google.jetpackcamera.settings.ui
 const val SETTINGS_TITLE = "SettingsTitle"
 const val BACK_BUTTON = "BackButton"
 const val CLOSE_BUTTON = "CloseButton"
+const val CONTAINER_DIALOG_CONTENTS = "dialog_contents_container"
 
 // unsupported rationale tags
 const val DEVICE_UNSUPPORTED_TAG = "DeviceUnsupportedTag"
@@ -36,10 +37,22 @@ const val LENS_UNSUPPORTED_TAG = "LensUnsupportedTag"
 const val FPS_UNSUPPORTED_TAG = "FpsUnsupportedTag"
 const val VIDEO_QUALITY_UNSUPPORTED_TAG = "VideoQualityUnsupportedTag"
 const val PERMISSION_RECORD_AUDIO_NOT_GRANTED_TAG = "PermissionRecordAudioNotGrantedTag"
+const val PERMISSION_LOCATION_NOT_GRANTED_TAG = "PermissionLocationNotGrantedTag"
+const val CAPTURE_MODE_UNSUPPORTED_TAG = "CaptureModeUnsupportedTag"
+const val STREAM_CONFIG_UNSUPPORTED_TAG = "StreamConfigUnsupportedTag"
+const val FLASH_LLB_UNSUPPORTED_TAG = "FlashLlbUnsupportedTag"
+const val HDR_UNSUPPORTED_TAG = "HdrUnsupportedTag"
+const val ULTRA_HDR_ENABLED_TAG = "UltraHdrEnabledTag"
+const val CAPTURE_SUB_MODE_ACTIVE_TAG = "CaptureSubModeActiveTag"
 
 // Settings w/ no dialog
 const val BTN_SWITCH_SETTING_LENS_FACING_TAG = "btn_switch_setting_lens_facing_tag"
 const val BTN_SWITCH_SETTING_ENABLE_AUDIO_TAG = "btn_switch_setting_enable_audio_tag"
+const val BTN_SWITCH_SETTING_LOCATION_TAG = "btn_switch_setting_location_tag"
+const val BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG = "btn_switch_setting_mirror_front_camera_tag"
+const val DIALOG_LOCATION_PERMISSION_RATIONALE_TAG = "dialog_location_permission_rationale_tag"
+const val BTN_LOCATION_PERMISSION_DIALOG_CONFIRM_TAG = "btn_location_permission_dialog_confirm_tag"
+const val BTN_LOCATION_PERMISSION_DIALOG_CANCEL_TAG = "btn_location_permission_dialog_cancel_tag"
 const val TEXT_SETTING_APP_VERSION_TAG = "text_setting_app_version_tag"
 
 // Flash Mode

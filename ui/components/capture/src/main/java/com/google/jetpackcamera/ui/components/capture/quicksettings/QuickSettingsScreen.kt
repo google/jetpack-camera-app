@@ -15,361 +15,227 @@
  */
 package com.google.jetpackcamera.ui.components.capture.quicksettings
 
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CaptureMode
-import com.google.jetpackcamera.model.ConcurrentCameraMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
-import com.google.jetpackcamera.model.StreamConfig
-import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_FLASH_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_FLIP_CAMERA_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_HDR_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_RATIO_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_STREAM_CONFIG_BUTTON
+import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_BOTTOM_SHEET
 import com.google.jetpackcamera.ui.components.capture.R
-import com.google.jetpackcamera.ui.components.capture.SETTINGS_BUTTON
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickFlipCamera
+import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.AspectRatioRow
+import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.CaptureModeRow
+import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.FlashRow
+import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.HdrRow
 import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickNavSettings
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickSetConcurrentCamera
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickSetFlash
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickSetGrid
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickSetHdr
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickSetStreamConfig
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.QuickSettingsBottomSheet as BottomSheetComponent
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.ToggleFocusedQuickSetCaptureMode
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.ToggleFocusedQuickSetRatio
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.focusedCaptureModeButtons
-import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.focusedRatioButtons
 import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
-import com.google.jetpackcamera.ui.uistate.capture.ConcurrentCameraUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
-import com.google.jetpackcamera.ui.uistate.capture.StreamConfigUiState
-import com.google.jetpackcamera.ui.uistate.capture.compound.FocusedQuickSetting
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 
 /**
- * The UI bottom sheet component for quick settings
+ * Resolves the active [CaptureMode] for Quick Settings, falling back to [CaptureMode.IMAGE_ONLY]
+ * when the capture mode is unavailable.
+ */
+internal fun QuickSettingsUiState.Available.resolvedCaptureMode(): CaptureMode =
+    (captureModeUiState as? CaptureModeUiState.Available)?.selectedCaptureMode
+        ?: CaptureMode.IMAGE_ONLY
+
+/**
+ * Resolves the title string resource ID for the Quick Settings panel.
+ *
+ * @param captureMode The resolved capture mode (see [resolvedCaptureMode]).
+ * @param titleResId An explicit title override from [QuickSettingsUiState.Available.titleResId].
+ * @return The string resource ID used for the panel header and accessibility pane title.
+ */
+@StringRes
+internal fun quickSettingsTitleRes(captureMode: CaptureMode, @StringRes titleResId: Int?): Int =
+    titleResId ?: when (captureMode) {
+        CaptureMode.VIDEO_ONLY -> R.string.quick_settings_title_video_settings
+        CaptureMode.IMAGE_ONLY -> R.string.quick_settings_title_photo_settings
+        CaptureMode.STANDARD -> R.string.quick_settings_title_photo_and_video_settings
+    }
+
+/**
+ * Agnostic content for the Quick Settings panel containing the title header, option rows
+ * (Flash, Capture Mode, Aspect Ratio, HDR), and an optional navigation button to full settings.
+ *
+ * @param quickSettingsUiState The current [QuickSettingsUiState.Available].
+ * @param quickSettingsController The [QuickSettingsController] to handle setting changes.
+ * @param onNavigateToSettings Callback when the user navigates to full settings.
+ * @param modifier The [Modifier] to apply to the content column.
+ * @param showMoreSettingsButton Whether to show the "More settings" navigation button.
  */
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
-fun QuickSettingsBottomSheet(
-    modifier: Modifier = Modifier,
-    quickSettingsUiState: QuickSettingsUiState,
+internal fun QuickSettingsContent(
+    quickSettingsUiState: QuickSettingsUiState.Available,
+    quickSettingsController: QuickSettingsController,
     onNavigateToSettings: () -> Unit,
-    quickSettingsController: QuickSettingsController
+    modifier: Modifier = Modifier,
+    showMoreSettingsButton: Boolean = true
 ) {
-    if (quickSettingsUiState is QuickSettingsUiState.Available) {
-        val onUnFocus = { quickSettingsController.setFocusedSetting(FocusedQuickSetting.NONE) }
+    val captureMode = quickSettingsUiState.resolvedCaptureMode()
+    val titleRes = quickSettingsTitleRes(captureMode, quickSettingsUiState.titleResId)
 
-        val displayedQuickSettings: List<@Composable () -> Unit> =
-            when (quickSettingsUiState.focusedQuickSetting) {
-                FocusedQuickSetting.ASPECT_RATIO -> focusedRatioButtons(
-                    onUnFocus = onUnFocus,
-                    onSetAspectRatio = quickSettingsController::setAspectRatio,
-                    aspectRatioUiState = quickSettingsUiState.aspectRatioUiState
-                )
+    // Note: QUICK_SETTINGS_BOTTOM_SHEET is temporarily retained on QuickSettingsContent so existing
+    // downstream tests find Quick Settings across both BottomSheetScaffold and
+    // QuickSettingsSideSheet. Future cleanup will reserve QUICK_SETTINGS_BOTTOM_SHEET for the
+    // bottom sheet, QUICK_SETTINGS_SIDE_SHEET_TAG for the side sheet, and introduce a shared
+    // QUICK_SETTINGS_CONTENT_TAG here.
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(QUICK_SETTINGS_BOTTOM_SHEET)
+    ) {
+        Text(
+            modifier = Modifier
+                .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+                .semantics { heading() },
+            text = stringResource(id = titleRes),
+            style = MaterialTheme.typography.titleLarge
+        )
 
-                FocusedQuickSetting.CAPTURE_MODE -> focusedCaptureModeButtons(
-                    onUnFocus = onUnFocus,
-                    onSetCaptureMode = quickSettingsController::setCaptureMode,
-                    captureModeUiState = quickSettingsUiState.captureModeUiState
-                )
-
-                FocusedQuickSetting.NONE ->
-                    buildList {
-                        // todo(kc): change flash to expanded setting?
-                        add {
-                            QuickSetFlash(
-                                modifier = Modifier.testTag(QUICK_SETTINGS_FLASH_BUTTON),
-                                onClick = { f: FlashMode -> quickSettingsController.setFlash(f) },
-                                flashModeUiState = quickSettingsUiState.flashModeUiState
-                            )
-                        }
-
-                        add {
-                            val description =
-                                quickSettingsUiState.captureModeUiState.stateDescription()
-                                    ?.let {
-                                        stringResource(it)
-                                    }
-                            ToggleFocusedQuickSetCaptureMode(
-                                modifier = Modifier
-                                    .testTag(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE)
-                                    .semantics { description?.let { stateDescription = it } },
-                                setCaptureMode = {
-                                    quickSettingsController.setFocusedSetting(
-                                        FocusedQuickSetting.CAPTURE_MODE
-                                    )
-                                },
-                                captureModeUiState = quickSettingsUiState.captureModeUiState
-                            )
-                        }
-
-                        add {
-                            QuickFlipCamera(
-                                modifier = Modifier.testTag(QUICK_SETTINGS_FLIP_CAMERA_BUTTON),
-                                setLensFacing = { l: LensFacing ->
-                                    quickSettingsController.setLensFacing(l)
-                                },
-                                flipLensUiState = quickSettingsUiState.flipLensUiState
-                            )
-                        }
-
-                        add {
-                            ToggleFocusedQuickSetRatio(
-                                modifier = Modifier.testTag(QUICK_SETTINGS_RATIO_BUTTON),
-                                setRatio = {
-                                    quickSettingsController.setFocusedSetting(
-                                        FocusedQuickSetting.ASPECT_RATIO
-                                    )
-                                },
-                                isHighlightEnabled = false,
-                                aspectRatioUiState = quickSettingsUiState.aspectRatioUiState
-                            )
-                        }
-
-                        add {
-                            QuickSetStreamConfig(
-                                modifier = Modifier.testTag(
-                                    QUICK_SETTINGS_STREAM_CONFIG_BUTTON
-                                ),
-                                setStreamConfig = { c: StreamConfig ->
-                                    quickSettingsController.setStreamConfig(c)
-                                },
-                                streamConfigUiState = quickSettingsUiState.streamConfigUiState
-                            )
-                        }
-
-                        add {
-                            QuickSetHdr(
-                                modifier = Modifier.testTag(QUICK_SETTINGS_HDR_BUTTON),
-                                onClick = { d: DynamicRange, i: ImageOutputFormat ->
-                                    quickSettingsController.setDynamicRange(d)
-                                    quickSettingsController.setImageFormat(i)
-                                },
-                                hdrUiState = quickSettingsUiState.hdrUiState
-                            )
-                        }
-
-                        add {
-                            QuickSetConcurrentCamera(
-                                modifier =
-                                Modifier.testTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON),
-                                setConcurrentCameraMode = { c: ConcurrentCameraMode ->
-                                    quickSettingsController.setConcurrentCameraMode(c)
-                                },
-                                concurrentCameraUiState = quickSettingsUiState
-                                    .concurrentCameraUiState
-                            )
-                        }
-
-                        add {
-                            QuickSetGrid(
-                                onClick = quickSettingsController::setGridType,
-                                gridType = quickSettingsUiState.gridType
-                            )
-                        }
-
-                        add {
-                            QuickNavSettings(
-                                modifier = Modifier
-                                    .testTag(SETTINGS_BUTTON),
-                                onNavigateToSettings = onNavigateToSettings
-                            )
-                        }
-                    }
-            }
-
-        val sheetState = rememberModalBottomSheetState()
-
-        if (quickSettingsUiState.quickSettingsIsOpen) {
-            BottomSheetComponent(
-                modifier = modifier,
-                onDismiss = {
-                    onUnFocus()
-                    quickSettingsController.toggleQuickSettings()
-                },
-                sheetState = sheetState,
-                *displayedQuickSettings.toTypedArray()
+        // Flash Mode settings
+        if (quickSettingsUiState.flashModeUiState is FlashModeUiState.Available) {
+            FlashRow(
+                onSetFlashMode = quickSettingsController::setFlash,
+                flashModeUiState = quickSettingsUiState.flashModeUiState
             )
         }
-    }
-}
 
-private fun CaptureModeUiState.stateDescription() = (this as? CaptureModeUiState.Available)?.let {
-    when (selectedCaptureMode) {
-        CaptureMode.STANDARD -> R.string.quick_settings_description_capture_mode_standard
-        CaptureMode.VIDEO_ONLY -> R.string.quick_settings_description_capture_mode_video_only
-        CaptureMode.IMAGE_ONLY -> R.string.quick_settings_description_capture_mode_image_only
-    }
-}
+        // Capture Mode settings (Standard only)
+        if (captureMode == CaptureMode.STANDARD
+        ) {
+            CaptureModeRow(
+                onSetCaptureMode = quickSettingsController::setCaptureMode,
+                captureModeUiState = quickSettingsUiState.captureModeUiState
+            )
+        }
 
-@Preview
-@Composable
-fun ExpandedQuickSettingsUiPreview() {
-    MaterialTheme {
-        QuickSettingsBottomSheet(
-            quickSettingsUiState = QuickSettingsUiState.Available(
-                aspectRatioUiState = AspectRatioUiState.Available(
-                    selectedAspectRatio = AspectRatio.NINE_SIXTEEN,
-                    availableAspectRatios = listOf(
-                        SingleSelectableUiState.SelectableUi(AspectRatio.NINE_SIXTEEN),
-                        SingleSelectableUiState.SelectableUi(AspectRatio.THREE_FOUR),
-                        SingleSelectableUiState.SelectableUi(AspectRatio.ONE_ONE)
-                    )
-                ),
-                captureModeUiState = CaptureModeUiState.Available(
-                    selectedCaptureMode = CaptureMode.STANDARD,
-                    availableCaptureModes = listOf(
-                        SingleSelectableUiState.SelectableUi(CaptureMode.STANDARD),
-                        SingleSelectableUiState.SelectableUi(CaptureMode.VIDEO_ONLY),
-                        SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY)
-                    )
-                ),
-                concurrentCameraUiState = ConcurrentCameraUiState.Available(
-                    selectedConcurrentCameraMode = ConcurrentCameraMode.OFF,
-                    isEnabled = false
-                ),
-                flashModeUiState = FlashModeUiState.Available(
-                    selectedFlashMode = FlashMode.OFF,
-                    availableFlashModes = listOf(
-                        SingleSelectableUiState.SelectableUi(FlashMode.OFF),
-                        SingleSelectableUiState.SelectableUi(FlashMode.ON),
-                        SingleSelectableUiState.SelectableUi(FlashMode.AUTO)
-                    ),
-                    isLowLightBoostActive = false
-                ),
-                flipLensUiState = FlipLensUiState.Available(
-                    selectedLensFacing = LensFacing.BACK,
-                    availableLensFacings = listOf(
-                        SingleSelectableUiState.SelectableUi(LensFacing.BACK),
-                        SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
-                    )
-                ),
-                hdrUiState = HdrUiState.Unavailable,
-                streamConfigUiState = StreamConfigUiState.Available(
-                    selectedStreamConfig = StreamConfig.MULTI_STREAM,
-                    availableStreamConfigs = listOf(
-                        SingleSelectableUiState.SelectableUi(StreamConfig.SINGLE_STREAM),
-                        SingleSelectableUiState.SelectableUi(StreamConfig.MULTI_STREAM)
-                    ),
-                    isActive = false
-                ),
-                gridType = GridType.NONE,
-                quickSettingsIsOpen = true
-            ),
-            onNavigateToSettings = {},
-            quickSettingsController = NoOpQuickSettingsController()
-        )
-    }
-}
+        // Aspect Ratio settings (Standard and Image only)
+        if ((captureMode == CaptureMode.STANDARD || captureMode == CaptureMode.IMAGE_ONLY) &&
+            quickSettingsUiState.aspectRatioUiState is AspectRatioUiState.Available
+        ) {
+            AspectRatioRow(
+                aspectRatioUiState = quickSettingsUiState.aspectRatioUiState,
+                onSetAspectRatio = quickSettingsController::setAspectRatio
+            )
+        }
 
-@Preview
-@Composable
-fun ExpandedQuickSettingsUiPreview_WithHdr() {
-    MaterialTheme {
-        QuickSettingsBottomSheet(
-            quickSettingsUiState = QuickSettingsUiState.Available(
-                aspectRatioUiState = AspectRatioUiState.Available(
-                    selectedAspectRatio = AspectRatio.NINE_SIXTEEN,
-                    availableAspectRatios = listOf(
-                        SingleSelectableUiState.SelectableUi(AspectRatio.NINE_SIXTEEN),
-                        SingleSelectableUiState.SelectableUi(AspectRatio.THREE_FOUR),
-                        SingleSelectableUiState.SelectableUi(AspectRatio.ONE_ONE)
-                    )
-                ),
-                captureModeUiState = CaptureModeUiState.Available(
-                    selectedCaptureMode = CaptureMode.STANDARD,
-                    availableCaptureModes = listOf(
-                        SingleSelectableUiState.SelectableUi(CaptureMode.STANDARD),
-                        SingleSelectableUiState.SelectableUi(CaptureMode.VIDEO_ONLY),
-                        SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY)
-                    )
-                ),
-                concurrentCameraUiState = ConcurrentCameraUiState.Available(
-                    selectedConcurrentCameraMode = ConcurrentCameraMode.OFF,
-                    isEnabled = false
-                ),
-                flashModeUiState = FlashModeUiState.Available(
-                    selectedFlashMode = FlashMode.OFF,
-                    availableFlashModes = listOf(
-                        SingleSelectableUiState.SelectableUi(FlashMode.OFF),
-                        SingleSelectableUiState.SelectableUi(FlashMode.ON),
-                        SingleSelectableUiState.SelectableUi(FlashMode.AUTO)
-                    ),
-                    isLowLightBoostActive = false
-                ),
-                flipLensUiState = FlipLensUiState.Available(
-                    selectedLensFacing = LensFacing.BACK,
-                    availableLensFacings = listOf(
-                        SingleSelectableUiState.SelectableUi(LensFacing.BACK),
-                        SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
-                    )
-                ),
-                hdrUiState = HdrUiState.Available(
-                    selectedDynamicRange = DynamicRange.HLG10,
-                    selectedImageFormat = ImageOutputFormat.JPEG_ULTRA_HDR
-                ),
-                streamConfigUiState = StreamConfigUiState.Available(
-                    selectedStreamConfig = StreamConfig.MULTI_STREAM,
-                    availableStreamConfigs = listOf(
-                        SingleSelectableUiState.SelectableUi(StreamConfig.SINGLE_STREAM),
-                        SingleSelectableUiState.SelectableUi(StreamConfig.MULTI_STREAM)
-                    ),
-                    isActive = false
-                ),
-                gridType = GridType.NONE,
-                quickSettingsIsOpen = true
-            ),
-            onNavigateToSettings = { },
-            quickSettingsController = NoOpQuickSettingsController()
-        )
+        // HDR settings
+        if (quickSettingsUiState.hdrUiState is HdrUiState.Available) {
+            HdrRow(
+                onClick = { d: DynamicRange, i: ImageOutputFormat ->
+                    when (captureMode) {
+                        CaptureMode.STANDARD -> {
+                            quickSettingsController.setDynamicRange(d)
+                            quickSettingsController.setImageFormat(i)
+                        }
+
+                        CaptureMode.VIDEO_ONLY -> quickSettingsController.setDynamicRange(d)
+                        CaptureMode.IMAGE_ONLY -> quickSettingsController.setImageFormat(i)
+                    }
+                },
+                hdrUiState = quickSettingsUiState.hdrUiState
+            )
+        }
+
+        if (showMoreSettingsButton) {
+            QuickNavSettings(
+                onNavigateToSettings = onNavigateToSettings,
+                modifier = Modifier.padding(top = 12.dp)
+            )
+        }
     }
 }
 
 /**
  * A no-op implementation of [QuickSettingsController] for use in Compose previews and tests.
  */
-class NoOpQuickSettingsController : QuickSettingsController {
-    override fun toggleQuickSettings() {}
-
-    override fun setFocusedSetting(focusedQuickSetting: FocusedQuickSetting) {}
-
+internal class NoOpQuickSettingsController : QuickSettingsController {
     override fun setLensFacing(lensFace: LensFacing) {}
 
     override fun setFlash(flashMode: FlashMode) {}
 
     override fun setAspectRatio(aspectRatio: AspectRatio) {}
 
-    override fun setStreamConfig(streamConfig: StreamConfig) {}
-
     override fun setDynamicRange(dynamicRange: DynamicRange) {}
 
     override fun setImageFormat(imageOutputFormat: ImageOutputFormat) {}
 
-    override fun setConcurrentCameraMode(concurrentCameraMode: ConcurrentCameraMode) {}
-
     override fun setCaptureMode(captureMode: CaptureMode) {}
 
-    override fun setGridType(gridType: GridType) {}
+    override fun setCaptureSubMode(captureSubModeId: CaptureSubModeId) {}
+}
+
+@Preview
+@Composable
+private fun ExpandedQuickSettingsUiPreview() {
+    MaterialTheme {
+        Surface(
+            color = QuickSettingsSheetDefaults.ContainerColor,
+            contentColor = QuickSettingsSheetDefaults.ContentColor
+        ) {
+            QuickSettingsContent(
+                quickSettingsUiState = QuickSettingsUiState.Available(
+                    aspectRatioUiState = AspectRatioUiState.Available(
+                        selectedAspectRatio = AspectRatio.NINE_SIXTEEN,
+                        availableAspectRatios = listOf(
+                            SingleSelectableUiState.SelectableUi(AspectRatio.THREE_FOUR),
+                            SingleSelectableUiState.SelectableUi(AspectRatio.ONE_ONE),
+                            SingleSelectableUiState.SelectableUi(AspectRatio.NINE_SIXTEEN)
+                        )
+                    ),
+                    captureModeUiState = CaptureModeUiState.Available(
+                        selectedCaptureMode = CaptureMode.STANDARD,
+                        availableCaptureModes = listOf(
+                            SingleSelectableUiState.SelectableUi(CaptureMode.STANDARD),
+                            SingleSelectableUiState.SelectableUi(CaptureMode.VIDEO_ONLY),
+                            SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY)
+                        )
+                    ),
+                    flashModeUiState = FlashModeUiState.Available(
+                        selectedFlashMode = FlashMode.OFF,
+                        availableFlashModes = listOf(
+                            SingleSelectableUiState.SelectableUi(FlashMode.OFF),
+                            SingleSelectableUiState.SelectableUi(FlashMode.ON),
+                            SingleSelectableUiState.SelectableUi(FlashMode.AUTO)
+                        ),
+                        isLowLightBoostActive = false
+                    ),
+                    flipLensUiState = FlipLensUiState.Available(
+                        selectedLensFacing = LensFacing.BACK,
+                        availableLensFacings = listOf(
+                            SingleSelectableUiState.SelectableUi(LensFacing.BACK),
+                            SingleSelectableUiState.SelectableUi(LensFacing.FRONT)
+                        )
+                    ),
+                    hdrUiState = HdrUiState.Unavailable
+                ),
+                onNavigateToSettings = {},
+                quickSettingsController = NoOpQuickSettingsController()
+            )
+        }
+    }
 }

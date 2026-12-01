@@ -15,45 +15,64 @@
  */
 package com.google.jetpackcamera
 
+import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.camera.core.CameraSelector
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.google.common.truth.Truth.assertThat
-import com.google.jetpackcamera.model.ConcurrentCameraMode
-import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE
+import com.google.common.truth.TruthJUnit.assume
+import com.google.jetpackcamera.core.camera.concurrent.CONCURRENT_SUB_MODE_ID
+import com.google.jetpackcamera.core.camera.concurrent.R as ConcurrentR
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.settings.R as SettingsR
+import com.google.jetpackcamera.settings.ui.BTN_DIALOG_FLASH_OPTION_LLB_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FLASH_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FPS_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_STREAM_CONFIG_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_VIDEO_STABILIZATION_TAG
+import com.google.jetpackcamera.settings.ui.CLOSE_BUTTON
 import com.google.jetpackcamera.ui.components.capture.FLIP_CAMERA_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON
 import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_DROP_DOWN
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_FLIP_CAMERA_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_HDR_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_RATIO_1_1_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_RATIO_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_STREAM_CONFIG_BUTTON
-import com.google.jetpackcamera.ui.components.capture.R
-import com.google.jetpackcamera.ui.components.capture.VIDEO_CAPTURE_SUCCESS_TAG
+import com.google.jetpackcamera.ui.components.capture.ROW_QUICK_SETTINGS_CAPTURE_MODE
+import com.google.jetpackcamera.ui.components.capture.ROW_QUICK_SETTINGS_HDR
+import com.google.jetpackcamera.ui.components.capture.carouselOptionTag
+import com.google.jetpackcamera.ui.uistateadapter.capture.R as StateR
+import com.google.jetpackcamera.utils.DEFAULT_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.TEST_REQUIRED_PERMISSIONS
 import com.google.jetpackcamera.utils.VIDEO_CAPTURE_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.assume
+import com.google.jetpackcamera.utils.getCurrentCaptureMode
+import com.google.jetpackcamera.utils.getCurrentLensFacing
 import com.google.jetpackcamera.utils.getResString
 import com.google.jetpackcamera.utils.longClickForVideoRecordingCheckingElapsedTime
 import com.google.jetpackcamera.utils.runMainActivityMediaStoreAutoDeleteScenarioTest
 import com.google.jetpackcamera.utils.runMainActivityScenarioTest
-import com.google.jetpackcamera.utils.stateDescriptionMatches
+import com.google.jetpackcamera.utils.selectConcurrentCameraSubMode
+import com.google.jetpackcamera.utils.selectSingleStreamEffect
+import com.google.jetpackcamera.utils.setCaptureMode
+import com.google.jetpackcamera.utils.visitSettingsScreen
 import com.google.jetpackcamera.utils.waitForCaptureButton
+import com.google.jetpackcamera.utils.waitForCaptureModeToggleState
 import com.google.jetpackcamera.utils.waitForNodeWithTag
-import kotlinx.coroutines.runBlocking
+import com.google.jetpackcamera.utils.waitForSettingsText
+import com.google.jetpackcamera.utils.waitForSnackbarWithText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,224 +88,201 @@ class ConcurrentCameraTest {
 
     @Test
     fun concurrentCameraMode_canBeEnabled() = runConcurrentCameraScenarioTest {
-        val concurrentCameraModes = mutableListOf<ConcurrentCameraMode>()
         with(composeTestRule) {
-            onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                .assertExists().apply {
-                    // Check the original mode
-                    fetchSemanticsNode().let { node ->
-                        concurrentCameraModes.add(node.fetchConcurrentCameraMode())
-                    }
-                }
-                // Enable concurrent camera
-                .performClick().apply {
-                    // Check the mode has changed
-                    fetchSemanticsNode().let { node ->
-                        concurrentCameraModes.add(node.fetchConcurrentCameraMode())
-                    }
-                }
-
-            // Exit quick settings
-            onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
+            selectConcurrentCameraSubMode(enabled = true)
+            onNodeWithTag(CONCURRENT_SUB_MODE_ID.carouselOptionTag)
                 .assertExists()
-                .performClick()
+                .assertIsSelected()
 
-            // Assert that the flip camera button is visible
+            // Assert that the flip camera button is visible on preview
             onNodeWithTag(FLIP_CAMERA_BUTTON)
                 .assertIsDisplayed()
         }
-
-        assertThat(concurrentCameraModes).containsExactly(
-            ConcurrentCameraMode.OFF,
-            ConcurrentCameraMode.DUAL
-        ).inOrder()
     }
 
     @Test
     fun concurrentCameraMode_whenEnabled_canBeDisabled() = runConcurrentCameraScenarioTest {
-        val concurrentCameraModes = mutableListOf<ConcurrentCameraMode>()
         with(composeTestRule) {
-            onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                .assertExists().apply {
-                    // Check the original mode
-                    fetchSemanticsNode().let { node ->
-                        concurrentCameraModes.add(node.fetchConcurrentCameraMode())
-                    }
-                }
-                // Enable concurrent camera
-                .performClick().apply {
-                    // Check the mode has changed
-                    fetchSemanticsNode().let { node ->
-                        concurrentCameraModes.add(node.fetchConcurrentCameraMode())
-                    }
-                }
-
-            // Exit quick settings
-            onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
+            selectConcurrentCameraSubMode(enabled = true)
+            selectConcurrentCameraSubMode(enabled = false)
+            onNodeWithTag(CaptureSubModeId.DEFAULT.carouselOptionTag)
                 .assertExists()
-                .performClick()
-
-            // Assert that the flip camera button is visible
-            onNodeWithTag(FLIP_CAMERA_BUTTON)
-                .assertIsDisplayed()
-
-            // Enter quick settings
-            onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
-                .assertExists()
-                .performClick()
-
-            onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                .assertExists()
-                // Disable concurrent camera
-                .performClick().apply {
-                    // Check the mode is back to OFF
-                    fetchSemanticsNode().let { node ->
-                        concurrentCameraModes.add(node.fetchConcurrentCameraMode())
-                    }
-                }
-
-            // Exit quick settings
-            onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
-                .assertExists()
-                .performClick()
-
-            // Assert that the flip camera button is visible
-            onNodeWithTag(FLIP_CAMERA_BUTTON)
-                .assertIsDisplayed()
+                .assertIsSelected()
         }
-
-        assertThat(concurrentCameraModes).containsExactly(
-            ConcurrentCameraMode.OFF,
-            ConcurrentCameraMode.DUAL,
-            ConcurrentCameraMode.OFF
-        ).inOrder()
     }
 
     @Test
     fun concurrentCameraMode_whenEnabled_canFlipCamera() = runConcurrentCameraScenarioTest {
         with(composeTestRule) {
-            // Check device has multiple cameras
-            onNodeWithTag(QUICK_SETTINGS_FLIP_CAMERA_BUTTON)
-                .assertExists()
-                .assume(isEnabled()) {
-                    "Device does not have multiple cameras."
-                }
+            selectConcurrentCameraSubMode(enabled = true)
+            val initialLensFacing = getCurrentLensFacing()
 
-            onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                .assertExists()
-                .assertConcurrentCameraMode(ConcurrentCameraMode.OFF)
-                // Enable concurrent camera
-                .performClick()
-                .assertConcurrentCameraMode(ConcurrentCameraMode.DUAL)
-
-            onNodeWithTag(QUICK_SETTINGS_FLIP_CAMERA_BUTTON)
-                .assertExists()
-                .performClick()
-
-            // Exit quick settings
-            onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
-                .assertExists()
-                .performClick()
-
-            // Assert that the flip camera button is visible
+            // Flip camera from preview screen directly (it should be available)
             onNodeWithTag(FLIP_CAMERA_BUTTON)
-                .assertIsDisplayed()
+                .assertExists()
+                .performClick()
+
+            waitForCaptureButton()
+            assertThat(getCurrentLensFacing()).isEqualTo(initialLensFacing.flip())
+            // Dual camera stays active after the flip
+            onNodeWithTag(CONCURRENT_SUB_MODE_ID.carouselOptionTag).assertIsSelected()
         }
     }
 
     @Test
-    fun concurrentCameraMode_whenEnabled_canSwitchAspectRatio() = runConcurrentCameraScenarioTest {
-        with(composeTestRule) {
-            onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                .assertExists()
-                .assertConcurrentCameraMode(ConcurrentCameraMode.OFF)
-                // Enable concurrent camera
-                .performClick()
-                .assertConcurrentCameraMode(ConcurrentCameraMode.DUAL)
-
-            // Click the ratio button
-            composeTestRule.onNodeWithTag(QUICK_SETTINGS_RATIO_BUTTON)
-                .assertExists()
-                .performClick()
-
-            // Click the 1:1 ratio button
-            composeTestRule.onNodeWithTag(QUICK_SETTINGS_RATIO_1_1_BUTTON)
-                .assertExists()
-                .performClick()
-
-            // Exit quick settings
-            onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
-                .assertExists()
-                .performClick()
-
-            // Assert that the flip camera button is visible
-            onNodeWithTag(FLIP_CAMERA_BUTTON)
-                .assertIsDisplayed()
-        }
-    }
-
-    @Test
-    fun concurrentCameraMode_whenEnabled_disablesOtherSettings() = runConcurrentCameraScenarioTest {
-        runBlocking {
+    fun concurrentCameraMode_whenEnabled_disablesOtherQuickSettings() =
+        runConcurrentCameraScenarioTest {
             with(composeTestRule) {
-                onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
+                selectConcurrentCameraSubMode(enabled = true)
+
+                // Open Quick Settings bottom sheet
+                onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
                     .assertExists()
-                    .assertConcurrentCameraMode(ConcurrentCameraMode.OFF)
-                    // Enable concurrent camera
                     .performClick()
-                    .assertConcurrentCameraMode(ConcurrentCameraMode.DUAL)
 
-                // Assert the capture mode button is disabled
-                onNodeWithTag(QUICK_SETTINGS_STREAM_CONFIG_BUTTON)
-                    .assertExists()
-                    .assert(isNotEnabled())
+                // Assert the HDR row is hidden when concurrent camera sub-mode is active
+                onNodeWithTag(ROW_QUICK_SETTINGS_HDR).assertDoesNotExist()
 
-                // Assert the HDR button is disabled
-                onNodeWithTag(QUICK_SETTINGS_HDR_BUTTON)
-                    .assertExists()
-                    .assert(isNotEnabled())
-
-                // Assert the capture mode is disabled and set to video-only
-                onNodeWithTag(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE)
-                    .assertExists()
-                    .assert(isNotEnabled())
-                    .assert(
-                        stateDescriptionMatches(
-                            getResString(
-                                R.string.quick_settings_description_capture_mode_video_only
-                            )
-                        )
-                    )
+                // Assert the capture mode row does not exist (hidden because locked to video-only)
+                onNodeWithTag(ROW_QUICK_SETTINGS_CAPTURE_MODE).assertDoesNotExist()
+                assertThat(getCurrentCaptureMode()).isEqualTo(CaptureMode.VIDEO_ONLY)
             }
         }
-    }
+
+    @Test
+    fun concurrentCameraMode_whenEnabled_disablesOtherSettingsInSettingsScreen() =
+        runConcurrentCameraScenarioTest {
+            with(composeTestRule) {
+                // Select the dual sub-mode, then assert other settings are disabled in settings
+                selectConcurrentCameraSubMode(enabled = true)
+                visitSettingsScreen {
+                    // 1. Assert Stream Config is disabled. The active sub-mode is collected
+                    // asynchronously, so wait for it.
+                    waitUntil(DEFAULT_TIMEOUT_MILLIS) {
+                        onNodeWithTag(BTN_OPEN_DIALOG_SETTING_STREAM_CONFIG_TAG)
+                            .isNotEnabledNow()
+                    }
+
+                    // 2. Assert Video Stabilization is disabled
+                    onNodeWithTag(BTN_OPEN_DIALOG_SETTING_VIDEO_STABILIZATION_TAG)
+                        .assertExists()
+                        .assert(isNotEnabled())
+
+                    // 3. Assert Flash Low Light Boost option is disabled in dialog. Skip the
+                    // test on devices without a flash unit.
+                    onNodeWithTag(BTN_OPEN_DIALOG_SETTING_FLASH_TAG)
+                        .assertExists()
+                        .assume(isEnabled()) { "Flash is not supported by the device" }
+                        .performClick()
+
+                    onNodeWithTag(BTN_DIALOG_FLASH_OPTION_LLB_TAG)
+                        .assertExists()
+                        .assert(isNotEnabled())
+
+                    onNodeWithTag(CLOSE_BUTTON)
+                        .assertExists()
+                        .performClick()
+
+                    // 4. Assert FPS setting is disabled
+                    onNodeWithTag(BTN_OPEN_DIALOG_SETTING_FPS_TAG)
+                        .assertExists()
+                        .assert(isNotEnabled())
+                }
+            }
+        }
+
+    @Test
+    fun concurrentCameraMode_settingsScreen_showsDualRationale_andClearsAfterLeavingDual() =
+        runConcurrentCameraScenarioTest {
+            with(composeTestRule) {
+                // Only meaningful if stream config is enabled before dual camera is selected.
+                val enabledBeforeDual = visitSettingsScreen {
+                    !onNodeWithTag(BTN_OPEN_DIALOG_SETTING_STREAM_CONFIG_TAG).isNotEnabledNow()
+                }
+                assume().withMessage("Stream config is unavailable on this device")
+                    .that(enabledBeforeDual)
+                    .isTrue()
+
+                selectConcurrentCameraSubMode(enabled = true)
+                visitSettingsScreen {
+                    val rationale = getResString(SettingsR.string.capture_sub_mode_active).format(
+                        getResString(SettingsR.string.stream_config_rationale_prefix),
+                        getResString(ConcurrentR.string.capture_mode_concurrent_dual)
+                    )
+                    waitUntil(DEFAULT_TIMEOUT_MILLIS) {
+                        onAllNodesWithText(rationale).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    onNodeWithText(rationale).assertExists()
+                }
+
+                selectConcurrentCameraSubMode(enabled = false)
+                onNodeWithTag(CONCURRENT_SUB_MODE_ID.carouselOptionTag).assertIsNotSelected()
+                visitSettingsScreen {
+                    waitUntil(DEFAULT_TIMEOUT_MILLIS) {
+                        !onNodeWithTag(BTN_OPEN_DIALOG_SETTING_STREAM_CONFIG_TAG)
+                            .isNotEnabledNow()
+                    }
+                }
+            }
+        }
+
+    /**
+     * Verifies that a camera effect selected before Dual is turned off while Dual records, and is
+     * selected again after leaving Dual.
+     */
+    @Test
+    fun concurrentCameraMode_turnsSingleStreamEffectOff_andRestoresItAfterLeavingDual() =
+        runConcurrentCameraScenarioTest(
+            mediaUriForSavedFiles = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ) {
+            with(composeTestRule) {
+                selectSingleStreamEffect()
+
+                selectConcurrentCameraSubMode(enabled = true)
+                waitForSettingsText(
+                    getResString(SettingsR.string.capture_sub_mode_active).format(
+                        getResString(SettingsR.string.stream_config_rationale_prefix),
+                        getResString(ConcurrentR.string.capture_mode_concurrent_dual)
+                    )
+                )
+                // The concurrent session records without the effect.
+                waitForCaptureButton()
+                longClickForVideoRecordingCheckingElapsedTime()
+                waitForSnackbarWithText(
+                    StateR.string.toast_video_capture_success,
+                    VIDEO_CAPTURE_TIMEOUT_MILLIS
+                )
+
+                selectConcurrentCameraSubMode(enabled = false)
+                waitForSettingsText(
+                    getResString(SettingsR.string.stream_config_description_single_stream)
+                )
+            }
+        }
 
     @Test
     fun concurrentCameraMode_canRecordVideo() = runConcurrentCameraScenarioTest(
         mediaUriForSavedFiles = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
     ) {
         with(composeTestRule) {
-            onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                .assertExists()
-                .assertConcurrentCameraMode(ConcurrentCameraMode.OFF)
-                // Enable concurrent camera
-                .performClick()
-                .assertConcurrentCameraMode(ConcurrentCameraMode.DUAL)
+            selectConcurrentCameraSubMode(enabled = true)
 
-            // Exit quick settings
-            onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
-                .assertExists()
-                .performClick()
+            // The concurrent camera session starts asynchronously after the sub-mode is
+            // selected. The capture button is disabled until it is running, so wait for it
+            // before pressing.
+            waitForCaptureButton()
 
             longClickForVideoRecordingCheckingElapsedTime()
 
-            waitForNodeWithTag(VIDEO_CAPTURE_SUCCESS_TAG, VIDEO_CAPTURE_TIMEOUT_MILLIS)
+            waitForSnackbarWithText(
+                StateR.string.toast_video_capture_success,
+                VIDEO_CAPTURE_TIMEOUT_MILLIS
+            )
         }
     }
 
     // Ensures the app has launched and checks that the device supports concurrent camera before
     // running the test.
-    // This test will start with quick settings visible
     private inline fun runConcurrentCameraScenarioTest(
         mediaUriForSavedFiles: Uri? = null,
         expectedMediaFiles: Int = 1,
@@ -296,24 +292,20 @@ class ConcurrentCameraTest {
             // Wait for the capture button to be displayed
             composeTestRule.waitForCaptureButton()
 
-            // ///////////////////////////////////////////////////
-            // Check that the device supports concurrent camera //
-            // ///////////////////////////////////////////////////
-            // Navigate to quick settings
-            composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
-                .assertExists()
-                .performClick()
+            // Skip the test if the device can't run its front and back cameras concurrently.
+            // This is checked with CameraX directly rather than through the app, so that a
+            // missing dual camera option fails the test instead of skipping it.
+            assume().withMessage("Device does not support concurrent front and back cameras")
+                .that(deviceSupportsConcurrentFrontAndBack())
+                .isTrue()
 
-            // Check that the concurrent camera button is enabled
-            composeTestRule.onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                .assertExists()
-                .assume(isEnabled()) {
-                    "Device does not support concurrent camera."
-                }
+            // Switch to VIDEO_ONLY capture mode so the concurrent camera sub-mode option is shown.
+            if (composeTestRule.getCurrentCaptureMode() != CaptureMode.VIDEO_ONLY) {
+                composeTestRule.setCaptureMode(CaptureMode.VIDEO_ONLY)
+                composeTestRule.waitForCaptureModeToggleState(CaptureMode.VIDEO_ONLY)
+            }
+            composeTestRule.waitForNodeWithTag(CONCURRENT_SUB_MODE_ID.carouselOptionTag)
 
-            // ///////////////////////////////////////////////////
-            //               Run the actual test                //
-            // ///////////////////////////////////////////////////
             block()
         }
 
@@ -328,28 +320,16 @@ class ConcurrentCameraTest {
         }
     }
 
-    private fun SemanticsNode.fetchConcurrentCameraMode(): ConcurrentCameraMode {
-        return config[SemanticsProperties.ContentDescription]
-            .firstNotNullOfOrNull { description ->
-                when (description) {
-                    getResString(
-                        R.string.quick_settings_description_concurrent_camera_off
-                    ) -> ConcurrentCameraMode.OFF
-                    getResString(
-                        R.string.quick_settings_description_concurrent_camera_dual
-                    ) -> ConcurrentCameraMode.DUAL
-                    else -> null
-                }
-            } ?: throw AssertionError(
-            "Unable to determine concurrent camera mode from quick settings"
-        )
-    }
-
-    private fun SemanticsNodeInteraction.assertConcurrentCameraMode(
-        mode: ConcurrentCameraMode
-    ): SemanticsNodeInteraction {
-        assertThat(fetchSemanticsNode().fetchConcurrentCameraMode())
-            .isEqualTo(mode)
-        return this
+    private fun deviceSupportsConcurrentFrontAndBack(): Boolean {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cameraProvider = ProcessCameraProvider.getInstance(context).get()
+        return cameraProvider.availableConcurrentCameraInfos.any { group ->
+            group.map { it.lensFacing }.toSet() ==
+                setOf(CameraSelector.LENS_FACING_FRONT, CameraSelector.LENS_FACING_BACK)
+        }
     }
 }
+
+/** Returns whether this node is currently disabled, without failing if it isn't. */
+private fun androidx.compose.ui.test.SemanticsNodeInteraction.isNotEnabledNow(): Boolean =
+    isNotEnabled().matches(fetchSemanticsNode())

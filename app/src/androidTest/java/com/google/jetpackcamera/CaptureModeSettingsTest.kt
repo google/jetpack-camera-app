@@ -18,8 +18,7 @@ package com.google.jetpackcamera
 import android.app.Activity
 import android.provider.MediaStore
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -33,12 +32,15 @@ import com.google.common.truth.Truth
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.TruthJUnit.assume
 import com.google.jetpackcamera.model.CaptureMode
-import com.google.jetpackcamera.model.ConcurrentCameraMode
-import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_FOCUSED_CAPTURE_MODE_OPTION_STANDARD
-import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE
+import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.ImageOutputFormat
+import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
+import com.google.jetpackcamera.settings.model.OptionVisibility
+import com.google.jetpackcamera.settings.model.SettingConfig
 import com.google.jetpackcamera.ui.components.capture.CAPTURE_BUTTON
 import com.google.jetpackcamera.ui.components.capture.CAPTURE_MODE_TOGGLE_BUTTON
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON
+import com.google.jetpackcamera.ui.components.capture.ROW_QUICK_SETTINGS_CAPTURE_MODE
+import com.google.jetpackcamera.ui.components.capture.carouselOptionTag
 import com.google.jetpackcamera.utils.DEFAULT_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.MOVIES_DIR_PATH
 import com.google.jetpackcamera.utils.PICTURES_DIR_PATH
@@ -52,18 +54,17 @@ import com.google.jetpackcamera.utils.isCaptureModeToggleEnabled
 import com.google.jetpackcamera.utils.runMainActivityMediaStoreAutoDeleteScenarioTest
 import com.google.jetpackcamera.utils.runMainActivityScenarioTest
 import com.google.jetpackcamera.utils.runMainActivityScenarioTestForResult
-import com.google.jetpackcamera.utils.searchForQuickSetting
+import com.google.jetpackcamera.utils.selectConcurrentCameraSubMode
 import com.google.jetpackcamera.utils.setCaptureMode
-import com.google.jetpackcamera.utils.setConcurrentCameraMode
 import com.google.jetpackcamera.utils.setHdrEnabled
 import com.google.jetpackcamera.utils.tapStartLockedVideoRecording
-import com.google.jetpackcamera.utils.unFocusQuickSetting
 import com.google.jetpackcamera.utils.visitQuickSettings
 import com.google.jetpackcamera.utils.wait
 import com.google.jetpackcamera.utils.waitForCaptureButton
 import com.google.jetpackcamera.utils.waitForCaptureModeToggleState
 import com.google.jetpackcamera.utils.waitForNodeWithTag
 import com.google.jetpackcamera.utils.waitForNodeWithTagToDisappear
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -79,8 +80,14 @@ internal class CaptureModeSettingsTest {
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val uiDevice = UiDevice.getInstance(instrumentation)
+
+    @After
+    fun tearDown() {
+        AppModule.testCameraFeaturePolicy = null
+    }
+
     private fun ComposeTestRule.checkCaptureModeSettingState(captureMode: CaptureMode? = null) =
-        visitQuickSettings(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE) {
+        visitQuickSettings {
             captureMode?.let {
                 assertThat(getCurrentCaptureMode()).isEqualTo(captureMode)
             }
@@ -123,88 +130,66 @@ internal class CaptureModeSettingsTest {
     }
 
     @Test
-    fun can_set_capture_mode_in_quick_settings() {
+    fun can_set_capture_mode_to_image_only_in_quick_settings() {
         runMainActivityScenarioTest {
             composeTestRule.waitForCaptureButton()
-            composeTestRule.visitQuickSettings(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE) {
-                setCaptureMode(CaptureMode.IMAGE_ONLY)
-                checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
+            composeTestRule.setCaptureMode(CaptureMode.IMAGE_ONLY)
+            composeTestRule.checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
 
-                setCaptureMode(CaptureMode.VIDEO_ONLY)
-                checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
-
-                setCaptureMode(CaptureMode.STANDARD)
-                checkCaptureModeSettingState(CaptureMode.STANDARD)
-            }
-        }
-    }
-
-    @Test
-    fun concurrent_only_supports_video_capture_mode() {
-        runMainActivityScenarioTest {
-            composeTestRule.waitForCaptureButton()
-            composeTestRule.visitQuickSettings(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE) {
-                // verify concurrent is supported. if not supported, skip test
-                waitForNodeWithTag(tag = QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                setConcurrentCameraMode(ConcurrentCameraMode.DUAL)
-
-                // capture mode should now be video only
-                checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
-
-                // should not be able to switch between capture modes
-                onNodeWithTag(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE)
-                    .assertExists()
-                    .assertIsNotEnabled()
-            }
-            // verify switch is disabled and locked on video only
-            assertThat(composeTestRule.isCaptureModeToggleEnabled()).isFalse()
-            assertThat(
-                composeTestRule.getCaptureModeToggleState()
-            ).isEqualTo(CaptureMode.VIDEO_ONLY)
-
-            composeTestRule.visitQuickSettings(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE) {
-                // set concurrent camera mode back to off
-                setConcurrentCameraMode(ConcurrentCameraMode.OFF)
-
-                // capture mode should reset to standard
-                checkCaptureModeSettingState(CaptureMode.STANDARD)
-            }
-        }
-    }
-
-    @Test
-    fun image_only_disables_concurrent_camera() {
-        runMainActivityScenarioTest {
-            composeTestRule.waitForCaptureButton()
             composeTestRule.visitQuickSettings {
-                // verify concurrent is supported. if not supported, skip test
-                setConcurrentCameraMode(ConcurrentCameraMode.OFF)
-
-                // capture mode should now be image only
-                setCaptureMode(CaptureMode.IMAGE_ONLY)
-                checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
-
-                searchForQuickSetting(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                // should not be able to enable concurrent
-                onNodeWithTag(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                    .assertExists()
-                    .assertIsNotEnabled()
-
-                // reset capture mode to standard
-                setCaptureMode(CaptureMode.STANDARD)
-                checkCaptureModeSettingState(CaptureMode.STANDARD)
-
-                // concurrent should be enabled again
-                searchForQuickSetting(QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON)
-                onNodeWithTag(
-                    QUICK_SETTINGS_CONCURRENT_CAMERA_MODE_BUTTON
-                ).assertExists().assertIsEnabled()
+                onNodeWithTag(ROW_QUICK_SETTINGS_CAPTURE_MODE).assertDoesNotExist()
             }
         }
     }
 
     @Test
-    fun hdr_supports_image_only() {
+    fun can_set_capture_mode_to_video_only_in_quick_settings() {
+        runMainActivityScenarioTest {
+            composeTestRule.waitForCaptureButton()
+            composeTestRule.setCaptureMode(CaptureMode.VIDEO_ONLY)
+            composeTestRule.checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
+
+            composeTestRule.visitQuickSettings {
+                onNodeWithTag(ROW_QUICK_SETTINGS_CAPTURE_MODE).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
+    fun concurrent_switchingToImageOnly_exitsDualMode() {
+        runMainActivityScenarioTest {
+            composeTestRule.waitForCaptureButton()
+
+            // Enable concurrent camera sub-mode in VIDEO_ONLY mode
+            composeTestRule.selectConcurrentCameraSubMode(enabled = true)
+
+            composeTestRule.visitQuickSettings {
+                // capture mode should now be video only
+                assertThat(getCurrentCaptureMode()).isEqualTo(CaptureMode.VIDEO_ONLY)
+            }
+            // verify image/video toggle switch remains visible in concurrent video sub-mode
+            composeTestRule.waitForNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
+            assertThat(composeTestRule.getCaptureModeToggleState())
+                .isEqualTo(CaptureMode.VIDEO_ONLY)
+
+            // Tapping the toggle switches to default IMAGE_ONLY capture mode
+            composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).performClick()
+            composeTestRule.waitForCaptureModeToggleState(CaptureMode.IMAGE_ONLY)
+            composeTestRule.checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
+
+            // Tapping the toggle again switches back to default VIDEO_ONLY capture mode
+            composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).performClick()
+            composeTestRule.waitForCaptureModeToggleState(CaptureMode.VIDEO_ONLY)
+            composeTestRule.checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
+
+            // Dual camera ended when the capture mode changed, so the default option is selected
+            composeTestRule.onNodeWithTag(CaptureSubModeId.DEFAULT.carouselOptionTag)
+                .assertIsSelected()
+        }
+    }
+
+    @Test
+    fun hdr_toggle_maintains_image_only_capture_mode() {
         runMainActivityScenarioTest {
             composeTestRule.waitForCaptureButton()
             composeTestRule.initializeCaptureSwitch()
@@ -212,42 +197,84 @@ internal class CaptureModeSettingsTest {
 
             // check that switch is disabled and only supports image
             composeTestRule.waitForNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
-            assume().that(composeTestRule.isCaptureModeToggleEnabled()).isFalse()
-            assume().that(composeTestRule.getCaptureModeToggleState())
+            assertThat(composeTestRule.getCaptureModeToggleState())
                 .isEqualTo(CaptureMode.IMAGE_ONLY)
 
-            // capture mode should be image only
-            composeTestRule.visitQuickSettings(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE) {
-                assertThat(getCaptureModeToggleState()).isEqualTo(CaptureMode.IMAGE_ONLY)
-            }
-            // should not be able to change capture mode
-            assertThat(composeTestRule.isCaptureModeToggleEnabled()).isFalse()
+            assertThat(composeTestRule.getCurrentCaptureMode()).isEqualTo(CaptureMode.IMAGE_ONLY)
             composeTestRule.setHdrEnabled(false)
-            composeTestRule.checkCaptureModeSettingState(CaptureMode.STANDARD)
+            assertThat(composeTestRule.isCaptureModeToggleEnabled()).isTrue()
+            composeTestRule.checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
+        }
+    }
+
+    @Test
+    fun hdr_toggle_maintains_video_capture_mode() {
+        runMainActivityScenarioTest {
+            composeTestRule.waitForCaptureButton()
+            composeTestRule.initializeCaptureSwitch(captureMode = CaptureMode.VIDEO_ONLY)
+            composeTestRule.setHdrEnabled(true)
+
+            composeTestRule.waitForNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
+            assertThat(composeTestRule.getCaptureModeToggleState())
+                .isEqualTo(CaptureMode.VIDEO_ONLY)
+
+            assertThat(composeTestRule.getCurrentCaptureMode()).isEqualTo(CaptureMode.VIDEO_ONLY)
+            composeTestRule.setHdrEnabled(false)
+            assertThat(composeTestRule.isCaptureModeToggleEnabled()).isTrue()
+            composeTestRule.checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
+        }
+    }
+
+    @Test
+    fun hdr_toggle_change_from_image_to_video_capture_mode() {
+        runMainActivityScenarioTest {
+            composeTestRule.waitForCaptureButton()
+            composeTestRule.initializeCaptureSwitch()
+            composeTestRule.setHdrEnabled(true)
+
+            composeTestRule.waitForNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
+
+            assume().that(composeTestRule.isCaptureModeToggleEnabled()).isTrue()
+            // Switch to video mode while HDR is on (which means Photo Ultra HDR was enabled)
+            composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).performClick()
+
+            assertThat(composeTestRule.getCaptureModeToggleState())
+                .isEqualTo(CaptureMode.VIDEO_ONLY)
         }
     }
 
     @Test
     fun hdr_supports_video_only() {
-        runMainActivityScenarioTest {
-            composeTestRule.waitForCaptureButton()
-            composeTestRule.setHdrEnabled(true)
-            // check that switch is disabled and only supports video
-            composeTestRule.waitForNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
-            // should not be able use capture toggle
-            assume().that(composeTestRule.isCaptureModeToggleEnabled()).isFalse()
-            assume().that(composeTestRule.getCaptureModeToggleState())
-                .isEqualTo(CaptureMode.VIDEO_ONLY)
+        AppModule.testCameraFeaturePolicy = CameraFeaturePolicy(
+            imageFormat = SettingConfig(
+                defaultValue = ImageOutputFormat.JPEG,
+                visibility = OptionVisibility.Hidden
+            )
+        )
+        try {
+            runMainActivityScenarioTest {
+                composeTestRule.waitForCaptureButton()
 
-            composeTestRule.visitQuickSettings {
-                waitForNodeWithTag(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE)
-                // capture mode should be image only
-                checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
+                // Switch to VIDEO_ONLY first since STANDARD doesn't support HDR
+                composeTestRule.setCaptureMode(CaptureMode.VIDEO_ONLY)
+                composeTestRule.setHdrEnabled(true)
+
+                // check that switch is removed when mode switching is not supported
+                composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).assertDoesNotExist()
+
+                composeTestRule.visitQuickSettings {
+                    // capture mode should be video only
+                    assertThat(getCurrentCaptureMode()).isEqualTo(CaptureMode.VIDEO_ONLY)
+                    onNodeWithTag(ROW_QUICK_SETTINGS_CAPTURE_MODE).assertDoesNotExist()
+                }
+                composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).assertDoesNotExist()
+
+                composeTestRule.setHdrEnabled(false)
+                // Remains VIDEO_ONLY since we explicitly switched to it
+                composeTestRule.checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
             }
-            assertThat(composeTestRule.isCaptureModeToggleEnabled()).isFalse()
-
-            composeTestRule.setHdrEnabled(false)
-            composeTestRule.checkCaptureModeSettingState(CaptureMode.STANDARD)
+        } finally {
+            AppModule.testCameraFeaturePolicy = null
         }
     }
 
@@ -257,29 +284,29 @@ internal class CaptureModeSettingsTest {
             with(composeTestRule) {
                 composeTestRule.waitForCaptureButton()
 
-                // enable hdr
+                // Switch to a mode supporting HDR first
+                setCaptureMode(CaptureMode.IMAGE_ONLY)
+
+                // Enable HDR
                 setHdrEnabled(true)
 
                 // check that switch supports both image and video
                 waitForNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
                 assume().that(isCaptureModeToggleEnabled()).isTrue()
 
-                // should default to video when both are available
-                assertThat(getCaptureModeToggleState()).isEqualTo(CaptureMode.VIDEO_ONLY)
+                // should default to IMAGE_ONLY since we switched to it
+                assertThat(getCaptureModeToggleState()).isEqualTo(CaptureMode.IMAGE_ONLY)
 
                 visitQuickSettings {
-                    checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
+                    checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
                     setHdrEnabled(false)
 
-                    // capture mode should return to standard when we turn off hdr
-                    checkCaptureModeSettingState(CaptureMode.STANDARD)
+                    // capture mode remains IMAGE_ONLY since we explicitly switched to it
+                    checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
 
-                    setCaptureMode(CaptureMode.IMAGE_ONLY)
                     setHdrEnabled(true)
-                    // capture mode should remain as image only, since device supports ultrahdr image
                     checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
                 }
-                // if both are supported, should keep the current, non-standard capture mode
                 assertThat(getCaptureModeToggleState()).isEqualTo(CaptureMode.IMAGE_ONLY)
 
                 // turn on video only hdr
@@ -289,14 +316,12 @@ internal class CaptureModeSettingsTest {
                 visitQuickSettings {
                     // capture mode should be video only now
                     checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
-                    onNodeWithTag(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE).performClick()
-                    onNodeWithTag(
-                        BTN_QUICK_SETTINGS_FOCUSED_CAPTURE_MODE_OPTION_STANDARD
-                    ).assertIsNotEnabled()
-                    unFocusQuickSetting()
+                    // Standard option should not exist at all because the row is hidden in VIDEO_ONLY
+                    onNodeWithTag(ROW_QUICK_SETTINGS_CAPTURE_MODE).assertDoesNotExist()
 
                     setHdrEnabled(false)
-                    checkCaptureModeSettingState(CaptureMode.STANDARD)
+                    // capture mode remains VIDEO_ONLY since we explicitly switched to it
+                    checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
                 }
             }
         }
@@ -315,10 +340,8 @@ internal class CaptureModeSettingsTest {
                 composeTestRule.visitQuickSettings {
                     checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
 
-                    // should not be able to change quick settings
-                    onNodeWithTag(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE)
-                        .assertExists()
-                        .assertIsNotEnabled()
+                    // should not be able to change quick settings (row is hidden)
+                    onNodeWithTag(ROW_QUICK_SETTINGS_CAPTURE_MODE).assertDoesNotExist()
                 }
                 uiDevice.pressBack()
             }
@@ -326,7 +349,7 @@ internal class CaptureModeSettingsTest {
     }
 
     @Test
-    fun image_intent_disables_capture_mode_toggle() {
+    fun image_intent_removes_capture_mode_toggle() {
         val timeStamp = System.currentTimeMillis()
         val uri = getTestUri(PICTURES_DIR_PATH, timeStamp, "jpg")
         val result =
@@ -338,10 +361,7 @@ internal class CaptureModeSettingsTest {
                 composeTestRule.visitQuickSettings {
                     checkCaptureModeSettingState(CaptureMode.IMAGE_ONLY)
                 }
-                assertThat(composeTestRule.isCaptureModeToggleEnabled()).isFalse()
-                assertThat(
-                    composeTestRule.getCaptureModeToggleState()
-                ).isEqualTo(CaptureMode.IMAGE_ONLY)
+                composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).assertDoesNotExist()
 
                 uiDevice.pressBack()
             }
@@ -361,10 +381,8 @@ internal class CaptureModeSettingsTest {
                 composeTestRule.visitQuickSettings {
                     checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
 
-                    // should not be able to change quick settings
-                    onNodeWithTag(BTN_QUICK_SETTINGS_FOCUS_CAPTURE_MODE)
-                        .assertExists()
-                        .assertIsNotEnabled()
+                    // should not be able to change quick settings (row is hidden)
+                    onNodeWithTag(ROW_QUICK_SETTINGS_CAPTURE_MODE).assertDoesNotExist()
                 }
                 uiDevice.pressBack()
             }
@@ -372,7 +390,7 @@ internal class CaptureModeSettingsTest {
     }
 
     @Test
-    fun video_intent_disables_capture_mode_toggle() {
+    fun video_intent_removes_capture_mode_toggle() {
         val timeStamp = System.currentTimeMillis()
         val uri = getTestUri(MOVIES_DIR_PATH, timeStamp, "mp4")
         val result =
@@ -384,10 +402,7 @@ internal class CaptureModeSettingsTest {
                 composeTestRule.visitQuickSettings {
                     checkCaptureModeSettingState(CaptureMode.VIDEO_ONLY)
                 }
-                assertThat(composeTestRule.isCaptureModeToggleEnabled()).isFalse()
-                assertThat(
-                    composeTestRule.getCaptureModeToggleState()
-                ).isEqualTo(CaptureMode.VIDEO_ONLY)
+                composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).assertDoesNotExist()
 
                 uiDevice.pressBack()
             }

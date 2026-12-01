@@ -18,6 +18,7 @@ package com.google.jetpackcamera.core.camera
 /**
  * An event that can be sent to the camera coroutine.
  */
+@InternalCameraApi
 sealed interface CameraEvent {
 
     /**

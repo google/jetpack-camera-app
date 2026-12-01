@@ -15,25 +15,29 @@
  */
 package com.google.jetpackcamera
 
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import androidx.compose.ui.test.doubleClick
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.ui.components.capture.FLIP_CAMERA_BUTTON
 import com.google.jetpackcamera.ui.components.capture.PREVIEW_DISPLAY
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_DROP_DOWN
-import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_FLIP_CAMERA_BUTTON
 import com.google.jetpackcamera.utils.APP_START_TIMEOUT_MILLIS
+import com.google.jetpackcamera.utils.DEFAULT_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.TEST_REQUIRED_PERMISSIONS
-import com.google.jetpackcamera.utils.assume
+import com.google.jetpackcamera.utils.assumeFlipCameraAvailable
 import com.google.jetpackcamera.utils.getCurrentLensFacing
 import com.google.jetpackcamera.utils.runMainActivityScenarioTest
 import com.google.jetpackcamera.utils.waitForNodeWithTag
@@ -105,35 +109,47 @@ class SwitchCameraTest {
     }
 
     @Test
-    fun canFlipCamera_fromQuickSettings() = runFlipCameraTest(composeTestRule) {
-        // Navigate to quick settings
-        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN)
-            .assertExists()
-            .performClick()
+    fun flipCamera_updatesPreviewDisplayOrientationToMatchSensor() =
+        runFlipCameraTest(composeTestRule) {
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val cameraManager = context.getSystemService(CameraManager::class.java)
 
-        val lensFacingStates = mutableListOf<LensFacing>()
-        // Get initial lens facing
-        val initialLensFacing = composeTestRule.getCurrentLensFacing()
-        lensFacingStates.add(initialLensFacing)
+            fun expectedIsLandscape(lensFacing: LensFacing): Boolean {
+                val targetFacing = when (lensFacing) {
+                    LensFacing.FRONT -> CameraCharacteristics.LENS_FACING_FRONT
+                    LensFacing.BACK -> CameraCharacteristics.LENS_FACING_BACK
+                }
+                val characteristics = cameraManager.cameraIdList
+                    .map { cameraManager.getCameraCharacteristics(it) }
+                    .first { it.get(CameraCharacteristics.LENS_FACING) == targetFacing }
+                val sensorOrientation =
+                    characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+                val sensorRect =
+                    characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)!!
+                return (sensorOrientation % 180 == 0) == (sensorRect.width() >= sensorRect.height())
+            }
 
-        // Double click quick settings button to flip camera
-        composeTestRule.onNodeWithTag(QUICK_SETTINGS_FLIP_CAMERA_BUTTON).performClick()
+            val initialLensFacing = composeTestRule.getCurrentLensFacing()
 
-        // Get lens facing after first flip
-        lensFacingStates.add(composeTestRule.getCurrentLensFacing())
+            fun waitForPreviewOrientationOf(lensFacing: LensFacing) {
+                val expected = expectedIsLandscape(lensFacing)
+                composeTestRule.waitUntil(timeoutMillis = DEFAULT_TIMEOUT_MILLIS) {
+                    val bounds =
+                        composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+                    (bounds.width > bounds.height) == expected
+                }
+            }
 
-        // Double click quick settings button to flip camera again
-        composeTestRule.onNodeWithTag(QUICK_SETTINGS_FLIP_CAMERA_BUTTON).performClick()
+            composeTestRule.onNodeWithTag(FLIP_CAMERA_BUTTON).performClick()
+            val flippedLensFacing = composeTestRule.getCurrentLensFacing()
+            assertThat(flippedLensFacing).isEqualTo(initialLensFacing.flip())
+            waitForPreviewOrientationOf(flippedLensFacing)
 
-        // Get lens facing after second flip
-        lensFacingStates.add(composeTestRule.getCurrentLensFacing())
-
-        assertThat(lensFacingStates).containsExactly(
-            initialLensFacing,
-            initialLensFacing.flip(),
-            initialLensFacing.flip().flip()
-        ).inOrder()
-    }
+            // Flip back so both lenses are checked after a real rebind.
+            composeTestRule.onNodeWithTag(FLIP_CAMERA_BUTTON).performClick()
+            assertThat(composeTestRule.getCurrentLensFacing()).isEqualTo(initialLensFacing)
+            waitForPreviewOrientationOf(initialLensFacing)
+        }
 }
 
 inline fun runFlipCameraTest(
@@ -144,9 +160,7 @@ inline fun runFlipCameraTest(
     composeTestRule.waitForNodeWithTag(PREVIEW_DISPLAY, APP_START_TIMEOUT_MILLIS)
 
     // If flipping the camera is available, flip it. Otherwise skip test.
-    composeTestRule.onNodeWithTag(FLIP_CAMERA_BUTTON).assume(isEnabled()) {
-        "Device does not have multiple cameras to flip between."
-    }
+    composeTestRule.assumeFlipCameraAvailable()
 
     block()
 }

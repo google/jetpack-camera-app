@@ -16,14 +16,17 @@
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.kapt)
+    alias(libs.plugins.android.legacy.kapt)
     alias(libs.plugins.dagger.hilt.android)
     alias(libs.plugins.compose.compiler)
 }
 
 android {
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
+        }
+    }
 
     namespace = "com.google.jetpackcamera"
 
@@ -101,6 +104,11 @@ android {
 dependencies {
     implementation(libs.androidx.tracing)
     implementation(project(":core:common"))
+    implementation(project(":core:camera"))
+    implementation(project(":core:camera:low-light"))
+    implementation(project(":core:camera:postprocess"))
+    implementation(project(":data:camera"))
+    implementation(project(":data:media"))
     implementation(project(":feature:postcapture"))
     // Compose
     val composeBom = platform(libs.compose.bom)
@@ -109,7 +117,6 @@ dependencies {
 
     // Compose - Material Design 3
     implementation(libs.compose.material3)
-    implementation(libs.compose.material.icons.extended)
 
     // Compose - Android Studio Preview support
     implementation(libs.compose.ui.tooling.preview)
@@ -127,6 +134,8 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.truth)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.rules)
@@ -134,13 +143,18 @@ dependencies {
     androidTestImplementation(libs.camera.lifecycle) // to reset CameraX between tests
     androidTestImplementation(libs.truth)
     androidTestImplementation(libs.testParameterInjector)
+    androidTestImplementation(project(":ui:uistate"))
     androidTestImplementation(project(":ui:components:capture"))
+    androidTestImplementation(project(":ui:debug"))
+    androidTestImplementation(project(":core:camera:concurrent"))
+    androidTestImplementation(project(":core:camera:night"))
     androidTestUtil(libs.androidx.orchestrator)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Hilt
+    implementation(libs.hilt.navigation.compose)
     implementation(libs.dagger.hilt.android)
     kapt(libs.dagger.hilt.compiler)
 
@@ -152,6 +166,9 @@ dependencies {
 
     // Access settings & model data
     implementation(project(":data:settings"))
+    implementation(project(":core:settings:datastore-proto"))
+    implementation(project(":core:settings"))
+
     implementation(project(":core:model"))
 
     // Camera Preview
@@ -169,10 +186,31 @@ dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     // capture components
+    implementation(project(":ui:uistate"))
     implementation(project(":ui:components:capture"))
+    implementation(project(":ui:debug"))
+
+    implementation(project(":core:camera"))
 
     // Low Light implementations
+    implementation(project(":core:camera:low-light:low-light-di"))
+    implementation(project(":core:camera:low-light-playservices-di"))
+
+    // Postprocess implementations
+    implementation(project(":core:camera:postprocess:postprocess-di"))
     implementation(project(":core:camera:low-light-playservices"))
+    implementation(project(":core:camera:effects:single-stream"))
+
+    // Concurrent camera sub-mode implementation
+    implementation(project(":core:camera:concurrent:concurrent-di"))
+
+    // Night mode sub-mode implementation
+    implementation(project(":core:camera:night:night-di"))
+
+    // Location implementations
+    implementation(project(":core:location"))
+    implementation(project(":core:location:location-di"))
+    implementation(project(":core:location:location-manager-di"))
 }
 
 // Allow references to generated code

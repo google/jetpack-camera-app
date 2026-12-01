@@ -18,15 +18,17 @@ package com.google.jetpackcamera.permissions.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -34,19 +36,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
+import com.google.accompanist.permissions.MultiplePermissionsState
 import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
+import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.accompanist.permissions.shouldShowRationale
 import com.google.jetpackcamera.permissions.PermissionEnum
 import com.google.jetpackcamera.permissions.R
@@ -54,7 +59,12 @@ import com.google.jetpackcamera.permissions.R
 /**
  * Template for a single page for the permissions Screen
  *
+ * When the request for an optional permission ends without a grant, [onDismissPermission] is
+ * called so the optional permission is only requested once.
+ *
  * @param permissionEnum a [PermissionEnum] representing the target permission
+ * @param onDismissPermission Called when the screen should advance past this permission.
+ * @param onOpenAppSettings Called to open the system app settings for a declined permission.
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -64,13 +74,59 @@ fun PermissionTemplate(
     onDismissPermission: () -> Unit,
     onOpenAppSettings: () -> Unit
 ) {
-    val permissionState = rememberPermissionState(permissionEnum.getPermission())
+    key(permissionEnum) {
+        val permissionStates =
+            rememberMultiplePermissionsState(permissionEnum.getPermissions()) { results ->
+                // An optional permission is requested once. If the request ends without a grant,
+                // whether denied, dismissed, or denied by the system without a prompt, advance.
+                // The user can enable it later from settings.
+                if (permissionEnum.isOptional() && results.values.none { it }) {
+                    onDismissPermission()
+                }
+            }
+        PermissionTemplate(
+            modifier = modifier,
+            permissionEnum = permissionEnum,
+            permissionStates = permissionStates,
+            onDismissPermission = onDismissPermission,
+            onOpenAppSettings = onOpenAppSettings
+        )
+    }
+}
 
-    // LaunchedEffect will skip permission enum if already granted.
-    LaunchedEffect(permissionState.status) {
-        if (permissionState.status.isGranted ||
-            (permissionState.status.shouldShowRationale && permissionEnum.isOptional())
-        ) {
+/**
+ * Displays the request screen for a single [PermissionEnum] and routes the request button based
+ * on the permission's current state.
+ *
+ * The screen is skipped automatically via [onDismissPermission] once any component permission is
+ * granted, or when an optional permission has already been declined. For mandatory permissions
+ * the user previously declined, the button opens the system app settings and the rationale text
+ * is shown. Optional permissions are requested once; the caller advances when that request ends
+ * without a grant.
+ *
+ * @param permissionEnum The permission being requested.
+ * @param permissionStates The state of the system permissions that make up [permissionEnum].
+ * @param onDismissPermission Called when the screen should advance past this permission.
+ * @param onOpenAppSettings Called to open the system app settings for a declined permission.
+ * @param modifier The [Modifier] to be applied to the layout.
+ */
+@OptIn(ExperimentalPermissionsApi::class)
+@Composable
+internal fun PermissionTemplate(
+    permissionEnum: PermissionEnum,
+    permissionStates: MultiplePermissionsState,
+    onDismissPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isAnyGranted = permissionStates.permissions.any { it.status.isGranted }
+    val canShowRationale =
+        permissionStates.shouldShowRationale ||
+            permissionStates.permissions.any { it.status.shouldShowRationale }
+
+    // LaunchedEffect will skip permission enum if already granted or declined.
+    LaunchedEffect(isAnyGranted, canShowRationale) {
+        if (isAnyGranted || (canShowRationale && permissionEnum.isOptional())) {
             onDismissPermission()
         }
     }
@@ -79,25 +135,25 @@ fun PermissionTemplate(
         modifier = modifier,
         testTag = permissionEnum.getTestTag(),
         onRequestPermission = {
-            if (permissionState.status.shouldShowRationale) {
+            if (!permissionEnum.isOptional() && permissionStates.shouldShowRationale) {
                 onOpenAppSettings()
             } else {
-                permissionState.launchPermissionRequest()
+                permissionStates.launchMultiplePermissionRequest()
             }
         },
-        imageVector = permissionEnum.getImageVector()!!,
+        painter = permissionEnum.getPainter(),
         iconAccessibilityText = stringResource(permissionEnum.getIconAccessibilityTextResId()),
         title = stringResource(permissionEnum.getPermissionTitleResId()),
 
         // if declined by user, must navigate to system app settings to enable permission
         bodyText =
-        if (!permissionState.status.shouldShowRationale || permissionEnum.isOptional()) {
+        if (!permissionStates.shouldShowRationale || permissionEnum.isOptional()) {
             stringResource(id = permissionEnum.getPermissionBodyTextResId())
         } else {
-            stringResource(id = permissionEnum.getRationaleBodyTextResId()!!)
+            stringResource(id = checkNotNull(permissionEnum.getRationaleBodyTextResId()))
         },
         requestButtonText =
-        if (!permissionState.status.shouldShowRationale || permissionEnum.isOptional()) {
+        if (!permissionStates.shouldShowRationale || permissionEnum.isOptional()) {
             stringResource(id = R.string.request_permission)
         } else {
             stringResource(id = R.string.navigate_to_settings)
@@ -113,46 +169,65 @@ fun PermissionTemplate(
     modifier: Modifier = Modifier,
     testTag: String,
     onRequestPermission: () -> Unit,
-    imageVector: ImageVector,
+    painter: Painter,
     iconAccessibilityText: String,
     title: String,
     bodyText: String,
     requestButtonText: String
 ) {
-    Column(
-        modifier = modifier.background(MaterialTheme.colorScheme.primary),
-        verticalArrangement = Arrangement.Bottom
+    BoxWithConstraints(
+        // The background is applied before the inset padding so that it still extends behind the
+        // system bars, while the content itself stays clear of them.
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.primary)
+            .safeDrawingPadding()
     ) {
-        // permission image / top half
-        PermissionImage(
-            modifier = Modifier
-                .height(IntrinsicSize.Min)
-                .align(Alignment.CenterHorizontally)
-                .testTag(testTag),
-            imageVector = imageVector,
-            accessibilityText = iconAccessibilityText
-        )
-        Spacer(modifier = Modifier.fillMaxHeight(.1f))
-        // bottom half
+        val hasBoundedHeight = maxHeight != Dp.Infinity
+        val iconSize = if (hasBoundedHeight) {
+            (maxHeight * 0.35f).coerceIn(96.dp, 300.dp)
+        } else {
+            300.dp
+        }
+        val sectionSpacing = if (hasBoundedHeight) {
+            (maxHeight * 0.06f).coerceAtLeast(16.dp)
+        } else {
+            24.dp
+        }
+        val bottomSpacing = if (hasBoundedHeight) {
+            (maxHeight * 0.1f).coerceAtLeast(24.dp)
+        } else {
+            32.dp
+        }
+
         Column(
             modifier = Modifier
-                .align(Alignment.CenterHorizontally)
+                .fillMaxWidth()
+                .then(if (hasBoundedHeight) Modifier.heightIn(min = maxHeight) else Modifier)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.Bottom,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // permission image / top half
+            PermissionImage(
+                modifier = Modifier.testTag(testTag),
+                painter = painter,
+                accessibilityText = iconAccessibilityText,
+                iconSize = iconSize
+            )
+            Spacer(modifier = Modifier.height(sectionSpacing))
             // text section
             PermissionText(title = title, bodyText = bodyText)
-            Spacer(modifier = Modifier.fillMaxHeight(.1f))
+            Spacer(modifier = Modifier.height(sectionSpacing))
             // permission button section
             PermissionButtonSection(
                 modifier = Modifier
                     .testTag(REQUEST_PERMISSION_BUTTON)
-                    .fillMaxWidth()
-                    .align(Alignment.CenterHorizontally)
-                    .height(IntrinsicSize.Min),
+                    .fillMaxWidth(),
                 requestButtonText = requestButtonText,
                 onRequestPermission = onRequestPermission
             )
+            Spacer(modifier = Modifier.height(bottomSpacing))
         }
-        Spacer(modifier = Modifier.fillMaxHeight(.2f))
     }
 }
 
@@ -165,7 +240,7 @@ private fun Preview_Camera_Permission_Page() {
     PermissionTemplate(
         onRequestPermission = { /*TODO*/ },
         testTag = "",
-        imageVector = PermissionEnum.CAMERA.getImageVector()!!,
+        painter = PermissionEnum.CAMERA.getPainter(),
         iconAccessibilityText = "",
         title = stringResource(id = PermissionEnum.CAMERA.getPermissionTitleResId()),
         bodyText = stringResource(id = PermissionEnum.CAMERA.getPermissionBodyTextResId()),
@@ -179,7 +254,7 @@ private fun Preview_Audio_Permission_Page() {
     PermissionTemplate(
         onRequestPermission = { /*TODO*/ },
         testTag = "",
-        imageVector = PermissionEnum.RECORD_AUDIO.getImageVector()!!,
+        painter = PermissionEnum.RECORD_AUDIO.getPainter(),
         iconAccessibilityText = "",
         title = stringResource(id = PermissionEnum.RECORD_AUDIO.getPermissionTitleResId()),
         bodyText = stringResource(id = PermissionEnum.RECORD_AUDIO.getPermissionBodyTextResId()),
@@ -193,15 +268,16 @@ Permission UI Subcomponents
 @Composable
 fun PermissionImage(
     modifier: Modifier = Modifier,
-    imageVector: ImageVector,
-    accessibilityText: String
+    painter: Painter,
+    accessibilityText: String,
+    iconSize: Dp = 300.dp
 ) {
     Box(modifier = modifier) {
         Icon(
             modifier = Modifier
-                .size(300.dp)
+                .size(iconSize)
                 .align(Alignment.BottomCenter),
-            imageVector = imageVector,
+            painter = painter,
             tint = MaterialTheme.colorScheme.onPrimary,
             contentDescription = accessibilityText
         )
@@ -253,33 +329,23 @@ fun PermissionButton(
 
 @Composable
 fun PermissionText(modifier: Modifier = Modifier, title: String, bodyText: String) {
-    Box(
-        modifier = modifier
-            .height(IntrinsicSize.Min)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .align(Alignment.Center)
-        ) {
-            // permission title
-
-            PermissionTitleText(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally),
-                text = title,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            // permission body text
-            PermissionBodyText(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(horizontal = 50.dp),
-                text = bodyText,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
-        }
+        // permission title
+        PermissionTitleText(
+            modifier = Modifier.padding(horizontal = 24.dp),
+            text = title,
+            color = MaterialTheme.colorScheme.onPrimary
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        // permission body text
+        PermissionBodyText(
+            modifier = Modifier.padding(horizontal = 50.dp),
+            text = bodyText,
+            color = MaterialTheme.colorScheme.onPrimary
+        )
     }
 }
 
@@ -290,7 +356,8 @@ fun PermissionTitleText(modifier: Modifier = Modifier, text: String, color: Colo
         color = color,
         text = text,
         style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center
     )
 }
 

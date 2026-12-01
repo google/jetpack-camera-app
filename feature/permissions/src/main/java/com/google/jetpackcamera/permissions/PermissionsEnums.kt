@@ -18,16 +18,11 @@ package com.google.jetpackcamera.permissions
 import android.Manifest
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.CreateNewFolder
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
 import com.google.jetpackcamera.permissions.ui.CAMERA_PERMISSION_BUTTON
+import com.google.jetpackcamera.permissions.ui.LOCATION_PERMISSION_BUTTON
 import com.google.jetpackcamera.permissions.ui.RECORD_AUDIO_PERMISSION_BUTTON
 import com.google.jetpackcamera.permissions.ui.WRITE_EXTERNAL_STORAGE_PERMISSION_BUTTON
 
@@ -36,33 +31,31 @@ import com.google.jetpackcamera.permissions.ui.WRITE_EXTERNAL_STORAGE_PERMISSION
  */
 sealed interface PermissionInfoProvider {
     @Composable
-    fun getPainter(): Painter {
-        val iconResId = getDrawableResId()
-        val iconVector = getImageVector()
-        require((iconResId == null).xor(iconVector == null)) {
-            "UI Item should have exactly one of iconResId or iconVector set."
-        }
-        return iconResId?.let { painterResource(it) }
-            ?: iconVector?.let {
-                rememberVectorPainter(
-                    it
-                )
-            }!! // !! allowed because we've checked null
-    }
+    fun getPainter(): Painter = painterResource(getDrawableResId())
 
     /**
      * @return the String reference for the permission
      */
     fun getPermission(): String
 
+    /**
+     * Returns the complete list of system runtime permissions associated with this entry.
+     *
+     * Supports composite permission requests (e.g., coarse and fine location).
+     */
+    fun getPermissions(): List<String> = listOf(getPermission())
+
+    /**
+     * Whether this permission is optional during onboarding.
+     *
+     * Optional permissions can be declined or skipped without blocking app navigation.
+     */
     fun isOptional(): Boolean
 
     fun getTestTag(): String
 
     @DrawableRes
-    fun getDrawableResId(): Int?
-
-    fun getImageVector(): ImageVector?
+    fun getDrawableResId(): Int
 
     @StringRes
     fun getPermissionTitleResId(): Int
@@ -90,9 +83,7 @@ enum class PermissionEnum : PermissionInfoProvider {
 
         override fun getTestTag(): String = CAMERA_PERMISSION_BUTTON
 
-        override fun getDrawableResId(): Int? = null
-
-        override fun getImageVector(): ImageVector = Icons.Outlined.CameraAlt
+        override fun getDrawableResId(): Int = R.drawable.ic_camera_alt
 
         override fun getPermissionTitleResId(): Int = R.string.camera_permission_screen_title
 
@@ -113,9 +104,7 @@ enum class PermissionEnum : PermissionInfoProvider {
 
         override fun getTestTag(): String = RECORD_AUDIO_PERMISSION_BUTTON
 
-        override fun getDrawableResId(): Int? = null
-
-        override fun getImageVector(): ImageVector = Icons.Outlined.Mic
+        override fun getDrawableResId(): Int = R.drawable.ic_mic
 
         override fun getPermissionTitleResId(): Int = R.string.microphone_permission_screen_title
 
@@ -135,9 +124,7 @@ enum class PermissionEnum : PermissionInfoProvider {
 
         override fun getTestTag(): String = WRITE_EXTERNAL_STORAGE_PERMISSION_BUTTON
 
-        override fun getDrawableResId(): Int? = null
-
-        override fun getImageVector(): ImageVector = Icons.Outlined.CreateNewFolder
+        override fun getDrawableResId(): Int = R.drawable.ic_create_new_folder
 
         override fun getPermissionTitleResId(): Int = R.string.write_storage_permission_screen_title
 
@@ -148,11 +135,42 @@ enum class PermissionEnum : PermissionInfoProvider {
 
         override fun getIconAccessibilityTextResId(): Int =
             R.string.write_storage_permission_accessibility_text
+    },
+
+    /**
+     * Location permission entry requesting both [Manifest.permission.ACCESS_FINE_LOCATION]
+     * and [Manifest.permission.ACCESS_COARSE_LOCATION].
+     *
+     * Marked as optional so users can opt out during initial onboarding.
+     */
+    LOCATION {
+        override fun getPermission(): String = Manifest.permission.ACCESS_FINE_LOCATION
+
+        override fun getPermissions(): List<String> = listOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+
+        override fun isOptional(): Boolean = true
+
+        override fun getTestTag(): String = LOCATION_PERMISSION_BUTTON
+
+        override fun getDrawableResId(): Int = R.drawable.ic_location_on
+
+        override fun getPermissionTitleResId(): Int = R.string.location_permission_screen_title
+
+        override fun getPermissionBodyTextResId(): Int =
+            R.string.location_permission_required_rationale
+
+        override fun getRationaleBodyTextResId(): Int? = null
+
+        override fun getIconAccessibilityTextResId(): Int =
+            R.string.location_permission_accessibility_text
     };
 
     companion object {
         fun fromString(permission: String): PermissionEnum =
-            entries.firstOrNull { it.getPermission() == permission }
+            entries.firstOrNull { permission in it.getPermissions() }
                 ?: throw IllegalArgumentException("Unknown permission: $permission")
     }
 }

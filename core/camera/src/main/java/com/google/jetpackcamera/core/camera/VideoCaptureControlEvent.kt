@@ -15,11 +15,13 @@
  */
 package com.google.jetpackcamera.core.camera
 
+import android.location.Location
 import com.google.jetpackcamera.model.SaveLocation
 
 /**
  * Represents events that control video capture operations.
  */
+@InternalCameraApi
 sealed interface VideoCaptureControlEvent {
 
     /**
@@ -30,6 +32,7 @@ sealed interface VideoCaptureControlEvent {
     class StartRecordingEvent(
         val saveLocation: SaveLocation,
         val maxVideoDuration: Long,
+        val location: Location? = null,
         val onVideoRecord: (OnVideoRecordEvent) -> Unit
     ) : VideoCaptureControlEvent
 

@@ -21,9 +21,11 @@ import androidx.camera.core.SurfaceRequest
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.jetpackcamera.core.camera.CameraSystem
 import com.google.jetpackcamera.core.camera.CameraSystem.Companion.applyDiffs
-import com.google.jetpackcamera.core.common.DefaultSaveMode
+import com.google.jetpackcamera.core.camera.CaptureSubModeState
+import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.core.location.LocationProvider
+import com.google.jetpackcamera.data.camera.CameraSystemRepository
 import com.google.jetpackcamera.data.media.MediaRepository
 import com.google.jetpackcamera.feature.preview.navigation.getCaptureUris
 import com.google.jetpackcamera.feature.preview.navigation.getDebugSettings
@@ -32,50 +34,54 @@ import com.google.jetpackcamera.feature.preview.navigation.getRequestedSaveMode
 import com.google.jetpackcamera.model.CaptureEvent
 import com.google.jetpackcamera.model.DebugSettings
 import com.google.jetpackcamera.model.ExternalCaptureMode
+import com.google.jetpackcamera.model.ImageCaptureEvent
 import com.google.jetpackcamera.model.IntProgress
 import com.google.jetpackcamera.model.LowLightBoostState
+import com.google.jetpackcamera.model.MediaDescriptor
 import com.google.jetpackcamera.model.SaveLocation
 import com.google.jetpackcamera.model.SaveMode
-import com.google.jetpackcamera.settings.ConstraintsRepository
+import com.google.jetpackcamera.model.VideoCaptureEvent
 import com.google.jetpackcamera.settings.SettingsRepository
 import com.google.jetpackcamera.settings.model.CameraAppSettings
-import com.google.jetpackcamera.settings.model.applyExternalCaptureMode
-import com.google.jetpackcamera.ui.components.capture.LOW_LIGHT_BOOST_FAILURE_TAG
+import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
 import com.google.jetpackcamera.ui.components.capture.R
-import com.google.jetpackcamera.ui.components.capture.ScreenFlash
 import com.google.jetpackcamera.ui.controller.CameraController
 import com.google.jetpackcamera.ui.controller.CaptureController
-import com.google.jetpackcamera.ui.controller.ImageWellController
+import com.google.jetpackcamera.ui.controller.ScreenFlashController
 import com.google.jetpackcamera.ui.controller.SnackBarController
 import com.google.jetpackcamera.ui.controller.ZoomController
-import com.google.jetpackcamera.ui.controller.debug.DebugController
 import com.google.jetpackcamera.ui.controller.impl.CameraControllerImpl
 import com.google.jetpackcamera.ui.controller.impl.CaptureControllerImpl
-import com.google.jetpackcamera.ui.controller.impl.DebugControllerImpl
-import com.google.jetpackcamera.ui.controller.impl.ImageWellControllerImpl
 import com.google.jetpackcamera.ui.controller.impl.QuickSettingsControllerImpl
+import com.google.jetpackcamera.ui.controller.impl.ScreenFlashControllerImpl
 import com.google.jetpackcamera.ui.controller.impl.SnackBarControllerImpl
 import com.google.jetpackcamera.ui.controller.impl.ZoomControllerImpl
 import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
+import com.google.jetpackcamera.ui.debug.DebugController
+import com.google.jetpackcamera.ui.debug.DebugControllerImpl
+import com.google.jetpackcamera.ui.debug.DebugUiState
+import com.google.jetpackcamera.ui.debug.debugUiState
 import com.google.jetpackcamera.ui.uistate.SnackBarUiState
 import com.google.jetpackcamera.ui.uistate.SnackbarData
-import com.google.jetpackcamera.ui.uistate.capture.DebugUiState
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
+import com.google.jetpackcamera.ui.uistateadapter.capture.R as StateAdapterR
 import com.google.jetpackcamera.ui.uistateadapter.capture.compound.captureUiState
-import com.google.jetpackcamera.ui.uistateadapter.capture.debugUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Optional
 import javax.inject.Inject
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
+import kotlin.jvm.optionals.getOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -88,12 +94,13 @@ private const val TAG = "PreviewViewModel"
  */
 @HiltViewModel
 class PreviewViewModel @Inject constructor(
-    private val cameraSystem: CameraSystem,
+    private val cameraSystemRepository: CameraSystemRepository,
     private val savedStateHandle: SavedStateHandle,
-    @DefaultSaveMode private val defaultSaveMode: SaveMode,
+    private val defaultSaveMode: SaveMode,
+    private val cameraFeaturePolicy: CameraFeaturePolicy = CameraFeaturePolicy(),
     private val settingsRepository: SettingsRepository,
-    private val constraintsRepository: ConstraintsRepository,
-    private val mediaRepository: MediaRepository
+    private val mediaRepository: MediaRepository,
+    private val locationProvider: Optional<LocationProvider>
 ) : ViewModel() {
     private val saveMode: SaveMode = savedStateHandle.getRequestedSaveMode() ?: defaultSaveMode
     private val trackedCaptureUiState: MutableStateFlow<TrackedCaptureUiState> =
@@ -103,10 +110,12 @@ class PreviewViewModel @Inject constructor(
     val snackBarUiState: StateFlow<SnackBarUiState.Enabled> =
         _snackBarUiState.asStateFlow()
 
-    val surfaceRequest: StateFlow<SurfaceRequest?> = cameraSystem.getSurfaceRequest()
+    val surfaceRequest: StateFlow<SurfaceRequest?> =
+        cameraSystemRepository.surfaceRequest
 
-    private val _captureEvents = Channel<CaptureEvent>()
-    val captureEvents: ReceiveChannel<CaptureEvent> = _captureEvents
+    private val outgoingCaptureEvents = Channel<CaptureEvent>(capacity = Channel.UNLIMITED)
+    val captureEvents: ReceiveChannel<CaptureEvent> = outgoingCaptureEvents
+    private val incomingCaptureEvents = Channel<CaptureEvent>(capacity = Channel.UNLIMITED)
 
     private val externalCaptureMode: ExternalCaptureMode = savedStateHandle.getExternalCaptureMode()
     private val externalUris: List<Uri> = savedStateHandle.getCaptureUris()
@@ -114,25 +123,19 @@ class PreviewViewModel @Inject constructor(
 
     private val debugSettings: DebugSettings = savedStateHandle.getDebugSettings()
 
-    private var cameraPropertiesJSON = ""
-
-    val screenFlash = ScreenFlash(cameraSystem, viewModelScope)
-
-    // Eagerly initialize the CameraSystem and encapsulate in a Deferred that can be
-    // used to ensure we don't start the camera before initialization is complete.
-    private var initializationDeferred: Deferred<Unit> = viewModelScope.async {
-        cameraSystem.initialize(
-            cameraAppSettings = settingsRepository.defaultCameraAppSettings.first()
-                .applyExternalCaptureMode(externalCaptureMode)
-                .copy(debugSettings = debugSettings)
-        ) { cameraPropertiesJSON = it }
-    }
+    val screenFlashController: ScreenFlashController = ScreenFlashControllerImpl(
+        cameraSystemProvider = cameraSystemRepository::getCameraSystem,
+        trackedCaptureUiState = trackedCaptureUiState,
+        coroutineContext = viewModelScope.coroutineContext
+    )
 
     val captureUiState: StateFlow<CaptureUiState> = captureUiState(
-        cameraSystem,
-        constraintsRepository,
-        trackedCaptureUiState,
-        externalCaptureMode
+        currentSettings = cameraSystemRepository.currentSettings,
+        cameraFeaturePolicy = cameraFeaturePolicy,
+        systemConstraints = cameraSystemRepository.systemConstraints,
+        currentCameraState = cameraSystemRepository.currentCameraState,
+        trackedCaptureUiState = trackedCaptureUiState,
+        externalCaptureMode = externalCaptureMode
     )
         .stateIn(
             scope = viewModelScope,
@@ -140,11 +143,12 @@ class PreviewViewModel @Inject constructor(
             initialValue = CaptureUiState.NotReady
         )
     val debugUiState: StateFlow<DebugUiState> = debugUiState(
-        cameraSystem,
-        constraintsRepository,
-        debugSettings,
-        cameraPropertiesJSON,
-        trackedCaptureUiState
+        currentSettings = cameraSystemRepository.currentSettings,
+        systemConstraints = cameraSystemRepository.systemConstraints,
+        currentCameraState = cameraSystemRepository.currentCameraState,
+        debugSettings = debugSettings,
+        cameraPropertiesJSON = cameraSystemRepository.cameraPropertiesJSON,
+        trackedCaptureUiState = trackedCaptureUiState
     )
         .stateIn(
             scope = viewModelScope,
@@ -152,52 +156,53 @@ class PreviewViewModel @Inject constructor(
             initialValue = DebugUiState.Disabled
         )
 
+    /**
+     * Controller for managing the quick settings UI panel and state.
+     */
     val quickSettingsController: QuickSettingsController = QuickSettingsControllerImpl(
-        trackedCaptureUiState = trackedCaptureUiState,
-        cameraSystem = cameraSystem,
-        settingsRepository = settingsRepository,
-        externalCaptureMode = externalCaptureMode,
+        cameraSystemProvider = cameraSystemRepository::getCameraSystem,
         coroutineContext = viewModelScope.coroutineContext
     )
 
+    /**
+     * Controller for toggling and configuring debug features.
+     */
     val debugController: DebugController = DebugControllerImpl(
-        cameraSystem = cameraSystem,
-        trackedCaptureUiState = trackedCaptureUiState
+        cameraSystemProvider = cameraSystemRepository::getCameraSystem,
+        trackedCaptureUiState = trackedCaptureUiState,
+        coroutineContext = viewModelScope.coroutineContext
     )
 
+    /**
+     * Controller for posting messages to the transient snackbar.
+     */
     val snackBarController: SnackBarController = SnackBarControllerImpl(
         snackBarUiState = _snackBarUiState,
         coroutineContext = viewModelScope.coroutineContext
     )
 
+    /**
+     * Controller for managing zoom operations and animations.
+     */
     val zoomController: ZoomController = ZoomControllerImpl(
-        cameraSystem = cameraSystem,
-        trackedCaptureUiState = trackedCaptureUiState
-    )
-
-    val imageWellController: ImageWellController = ImageWellControllerImpl(
-        mediaRepository = mediaRepository,
-        updateLastCapturedMediaCallback = {
-            viewModelScope.launch {
-                trackedCaptureUiState.update { old ->
-                    old.copy(recentCapturedMedia = mediaRepository.getLastCapturedMedia())
-                }
-            }
-        },
+        cameraSystemProvider = cameraSystemRepository::getCameraSystem,
+        trackedCaptureUiState = trackedCaptureUiState,
         coroutineContext = viewModelScope.coroutineContext
     )
 
     val cameraController: CameraController = CameraControllerImpl(
-        initializationDeferred = initializationDeferred,
+        cameraSystemProvider = cameraSystemRepository::getCameraSystem,
         captureUiState = captureUiState,
-        coroutineContext = viewModelScope.coroutineContext,
-        cameraSystem = cameraSystem
+        coroutineContext = viewModelScope.coroutineContext
     )
+
+    // Written only by the settings collector in init; read at capture time and by the location
+    // updates collector.
+    private val isLocationEnabled = MutableStateFlow(false)
 
     val captureController: CaptureController = CaptureControllerImpl(
         trackedCaptureUiState = trackedCaptureUiState,
-        cameraSystem = cameraSystem,
-        mediaRepository = mediaRepository,
+        cameraSystemProvider = cameraSystemRepository::getCameraSystem,
         saveMode = saveMode,
         externalCaptureMode = externalCaptureMode,
         externalCapturesCallback = {
@@ -215,11 +220,78 @@ class PreviewViewModel @Inject constructor(
                 Pair(SaveLocation.Default, null)
             }
         },
-        captureEvents = _captureEvents,
-        imageWellController = imageWellController,
-        snackBarController = snackBarController,
+        captureEvents = incomingCaptureEvents,
+        locationProvider = locationProvider.getOrNull()?.let { provider ->
+            object : LocationProvider {
+                override fun getCurrentLocation() =
+                    if (isLocationEnabled.value) provider.getCurrentLocation() else null
+
+                override suspend fun runLocationUpdates() {
+                    provider.runLocationUpdates()
+                }
+            }
+        },
+        onImageCached = { uri ->
+            mediaRepository.setCurrentMedia(
+                MediaDescriptor.Content.Image(uri, null, true)
+            )
+        },
+        onVideoCached = { uri ->
+            mediaRepository.setCurrentMedia(
+                MediaDescriptor.Content.Video(uri, null, true)
+            )
+        },
         coroutineContext = viewModelScope.coroutineContext
     )
+
+    private val isPreviewActive = MutableStateFlow(false)
+
+    /**
+     * Starts location updates so a recent fix is available at capture time.
+     *
+     * Called when the preview screen becomes visible. Safe no-op if no [LocationProvider] is bound,
+     * if location tagging is disabled in settings, or if video recording is active. Calling this
+     * while updates are already running has no effect; the current session continues.
+     */
+    fun startLocationUpdates() {
+        isPreviewActive.value = true
+    }
+
+    /**
+     * Stops active location updates and releases location hardware.
+     *
+     * Called when preview is paused or disposed to conserve battery. Safe no-op if no [LocationProvider] is bound.
+     */
+    fun stopLocationUpdates() {
+        isPreviewActive.value = false
+    }
+
+    /**
+     * Runs [provider] location updates while the preview is active, location tagging is enabled,
+     * and no video recording is active. A change to any of these cancels or restarts the session.
+     */
+    private suspend fun runLocationUpdatesWhileActive(provider: LocationProvider) {
+        val isRecording = cameraSystemRepository.currentCameraState.map {
+            it.videoRecordingState is VideoRecordingState.Active ||
+                it.videoRecordingState is VideoRecordingState.Starting
+        }
+        combine(isPreviewActive, isLocationEnabled, isRecording) { active, enabled, recording ->
+            active && enabled && !recording
+        }
+            .distinctUntilChanged()
+            .collectLatest { shouldRun ->
+                if (!shouldRun) return@collectLatest
+                try {
+                    provider.runLocationUpdates()
+                } catch (e: Exception) {
+                    // Location is optional metadata, so a provider failure is logged and must not
+                    // crash the camera. Rethrows if this session was cancelled. The session
+                    // restarts on the next change that re-enables it.
+                    currentCoroutineContext().ensureActive()
+                    Log.e(TAG, "Location updates failed", e)
+                }
+            }
+    }
 
     init {
         viewModelScope.launch {
@@ -227,18 +299,31 @@ class PreviewViewModel @Inject constructor(
                 settingsRepository.getCurrentDefaultCameraAppSettings().gridType
             trackedCaptureUiState.update { it.copy(gridType = initialGridType) }
             launch {
-                var oldCameraAppSettings: CameraAppSettings? = null
+                var oldCameraAppSettings: CameraAppSettings =
+                    cameraSystemRepository.getInitialDefaultCameraAppSettings()
+                isLocationEnabled.value = oldCameraAppSettings.locationEnabled
                 settingsRepository.defaultCameraAppSettings
                     .collect { new ->
-                        oldCameraAppSettings?.apply {
-                            applyDiffs(new, cameraSystem)
-                        }
+                        isLocationEnabled.value = new.locationEnabled
+                        oldCameraAppSettings.applyDiffs(
+                            new,
+                            cameraSystemRepository.getCameraSystem()
+                        )
                         oldCameraAppSettings = new
                     }
             }
 
             launch {
-                cameraSystem.getCurrentCameraState()
+                mediaRepository.lastCapturedMedia
+                    .collect { media ->
+                        trackedCaptureUiState.update { old ->
+                            old.copy(recentCapturedMedia = media)
+                        }
+                    }
+            }
+
+            launch {
+                cameraSystemRepository.currentCameraState
                     .map { it.lowLightBoostState }
                     .distinctUntilChanged()
                     .collect { state ->
@@ -250,12 +335,85 @@ class PreviewViewModel @Inject constructor(
                                     cookie = "LowLightBoost-$cookieInt",
                                     stringResource = R.string.low_light_boost_error_toast_message,
                                     withDismissAction = true,
-                                    testTag = LOW_LIGHT_BOOST_FAILURE_TAG
+                                    isError = true
                                 )
                             )
                         }
                     }
             }
+
+            launch {
+                cameraSystemRepository.currentCameraState
+                    .map { it.captureSubModeState }
+                    .distinctUntilChanged()
+                    .collect { state ->
+                        if (state is CaptureSubModeState.Error) {
+                            val cookieInt = snackBarController.incrementAndGetSnackBarCount()
+                            Log.d(TAG, "CaptureSubModeState changed to Error #$cookieInt")
+                            snackBarController.addSnackBarData(
+                                SnackbarData(
+                                    cookie = "CaptureSubMode-$cookieInt",
+                                    stringResource = R.string.capture_sub_mode_error_toast_message,
+                                    withDismissAction = true,
+                                    isError = true
+                                )
+                            )
+                        }
+                    }
+            }
+
+            launch {
+                for (event in captureController.captureEvents) {
+                    showSnackbarForCaptureEvent(event)
+                    outgoingCaptureEvents.send(event)
+                }
+            }
+
+            locationProvider.getOrNull()?.let { provider ->
+                launch { runLocationUpdatesWhileActive(provider) }
+            }
+        }
+    }
+
+    private fun showSnackbarForCaptureEvent(event: CaptureEvent) {
+        val snackbarInfo = when (event) {
+            is ImageCaptureEvent.ImageCaptureExternalUnsupported ->
+                StateAdapterR.string.toast_image_capture_external_unsupported to true
+
+            is VideoCaptureEvent.VideoCaptureExternalUnsupported ->
+                StateAdapterR.string.toast_video_capture_external_unsupported to true
+
+            is ImageCaptureEvent.SingleImageSaved,
+            is ImageCaptureEvent.SequentialImageSaved ->
+                StateAdapterR.string.toast_image_capture_success to false
+
+            is ImageCaptureEvent.SingleImageCaptureError,
+            is ImageCaptureEvent.SequentialImageCaptureError ->
+                StateAdapterR.string.toast_capture_failure to true
+
+            is VideoCaptureEvent.VideoSaved ->
+                StateAdapterR.string.toast_video_capture_success to false
+
+            is VideoCaptureEvent.VideoCaptureError ->
+                StateAdapterR.string.toast_video_capture_failure to true
+
+            else -> null
+        }
+
+        snackbarInfo?.let { (res, isError) ->
+            val cookieInt = snackBarController.incrementAndGetSnackBarCount()
+            val prefix = when (event) {
+                is ImageCaptureEvent -> "Image"
+                is VideoCaptureEvent -> "Video"
+            }
+            snackBarController.addSnackBarData(
+                SnackbarData(
+                    cookie = "$prefix-$cookieInt",
+                    stringResource = res,
+                    withDismissAction = true,
+                    isError = isError
+                )
+            )
         }
     }
 }

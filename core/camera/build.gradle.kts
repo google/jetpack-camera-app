@@ -16,14 +16,15 @@
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.kapt)
-    alias(libs.plugins.dagger.hilt.android)
 }
 
 android {
     namespace = "com.google.jetpackcamera.core.camera"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.compileSdk.get().toInt()) {
+            minorApiLevel = libs.versions.compileSdkMinor.get().toInt()
+        }
+    }
 
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
@@ -96,10 +97,6 @@ android {
     kotlin {
         jvmToolchain(17)
     }
-
-    kotlinOptions {
-        freeCompilerArgs += "-Xcontext-receivers"
-    }
 }
 
 dependencies {
@@ -112,8 +109,12 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.rules)
+    androidTestImplementation(libs.androidx.exifinterface)
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.truth)
+    androidTestImplementation(project(":core:common:testing"))
+    androidTestImplementation(project(":core:camera:postprocess:postprocess-di"))
+    testImplementation(project(":core:camera:testing"))
 
     // Futures
     implementation(libs.futures.ktx)
@@ -127,27 +128,18 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.video)
 
-    // Hilt
-    implementation(libs.dagger.hilt.android)
-    kapt(libs.dagger.hilt.compiler)
-
     // Tracing
     implementation(libs.androidx.tracing)
     implementation(libs.kotlinx.atomicfu)
 
-    // Graphics libraries
-    implementation(libs.androidx.graphics.core)
-
-    // Project dependencies
-    implementation(project(":data:settings"))
+    implementation("javax.inject:javax.inject:1")
+    implementation(libs.androidx.core.ktx)
+    implementation(project(":core:settings"))
     implementation(project(":core:model"))
     implementation(project(":core:common"))
     implementation(project(":core:camera:low-light"))
     implementation(project(":core:camera:postprocess"))
 
+
 }
 
-// Allow references to generated code
-kapt {
-    correctErrorTypes = true
-}

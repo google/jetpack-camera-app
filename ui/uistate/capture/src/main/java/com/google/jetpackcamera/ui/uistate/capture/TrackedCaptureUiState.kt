@@ -15,9 +15,7 @@
  */
 package com.google.jetpackcamera.ui.uistate.capture
 
-import com.google.jetpackcamera.data.media.MediaDescriptor
-import com.google.jetpackcamera.model.GridType
-import com.google.jetpackcamera.ui.uistate.capture.compound.FocusedQuickSetting
+import com.google.jetpackcamera.model.MediaDescriptor
 
 /**
  * Data class to track UI-specific states within the PreviewViewModel.
@@ -29,13 +27,11 @@ import com.google.jetpackcamera.ui.uistate.capture.compound.FocusedQuickSetting
  * directly observes.
  */
 data class TrackedCaptureUiState(
-    val isQuickSettingsOpen: Boolean = false,
-    val focusedQuickSetting: FocusedQuickSetting = FocusedQuickSetting.NONE,
     val isDebugOverlayOpen: Boolean = false,
     val isRecordingLocked: Boolean = false,
     val zoomAnimationTarget: Float? = null,
     val debugHidingComponents: Boolean = false,
     val recentCapturedMedia: MediaDescriptor = MediaDescriptor.None,
     val lastBlinkTimeStamp: Long = 0,
-    val gridType: GridType = GridType.NONE
+    val screenFlashUiState: ScreenFlashUiState = ScreenFlashUiState()
 )

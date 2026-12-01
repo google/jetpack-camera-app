@@ -15,19 +15,12 @@
  */
 package com.google.jetpackcamera.ui.uistateadapter.capture.compound
 
-import com.google.jetpackcamera.model.ExternalCaptureMode
-import com.google.jetpackcamera.settings.model.CameraAppSettings
-import com.google.jetpackcamera.settings.model.CameraSystemConstraints
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
-import com.google.jetpackcamera.ui.uistate.capture.ConcurrentCameraUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
-import com.google.jetpackcamera.ui.uistate.capture.StreamConfigUiState
-import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
-import com.google.jetpackcamera.ui.uistateadapter.capture.from
 
 /**
  * Creates a [QuickSettingsUiState] from various UI states and settings.
@@ -38,42 +31,34 @@ import com.google.jetpackcamera.ui.uistateadapter.capture.from
  * @param captureModeUiState The UI state for the capture mode (e.g., photo, video).
  * @param flashModeUiState The UI state for the flash mode.
  * @param flipLensUiState The UI state for the flip lens button.
- * @param cameraAppSettings The current application settings for the camera.
- * @param systemConstraints The constraints of the camera system.
  * @param aspectRatioUiState The UI state for the aspect ratio setting.
  * @param hdrUiState The UI state for the HDR setting.
- * @param trackedCaptureUiState The UI state for the all the quick settings.
- * @param externalCaptureMode The external capture mode, if any.
+ * @param titleResId Optional string resource ID overriding the sheet title (e.g. provided by the
+ * active capture sub-mode), or `null` to derive the title from the selected capture mode.
  * @return A [QuickSettingsUiState.Available] instance containing the consolidated states.
  */
+// TODO: Consider returning QuickSettingsUiState.Unavailable if all option rows (aspectRatio,
+//       captureMode, flashMode, hdr) are Unavailable due to policy restrictions or device constraints.
+//       In a follow-up, coordinate with PreviewScreen to support optional onNavigateToSettings:
+//       1. Has quick settings + onNavigateToSettings: open Quick Settings with "More settings".
+//       2. Has quick settings + no onNavigateToSettings: open Quick Settings without "More settings".
+//       3. No quick settings + onNavigateToSettings: skip bottom sheet and call onNavigateToSettings().
+//       4. No quick settings + no onNavigateToSettings: hide the button altogether.
 fun QuickSettingsUiState.Companion.from(
     captureModeUiState: CaptureModeUiState,
     flashModeUiState: FlashModeUiState,
     flipLensUiState: FlipLensUiState,
-    cameraAppSettings: CameraAppSettings,
-    systemConstraints: CameraSystemConstraints,
     aspectRatioUiState: AspectRatioUiState,
     hdrUiState: HdrUiState,
-    trackedCaptureUiState: TrackedCaptureUiState,
-    externalCaptureMode: ExternalCaptureMode
+    titleResId: Int? = null
 ): QuickSettingsUiState {
-    val streamConfigUiState = StreamConfigUiState.from(cameraAppSettings)
     return QuickSettingsUiState.Available(
         aspectRatioUiState = aspectRatioUiState,
         captureModeUiState = captureModeUiState,
-        concurrentCameraUiState = ConcurrentCameraUiState.from(
-            cameraAppSettings,
-            systemConstraints,
-            externalCaptureMode,
-            captureModeUiState,
-            streamConfigUiState
-        ),
         flashModeUiState = flashModeUiState,
         flipLensUiState = flipLensUiState,
         gridType = trackedCaptureUiState.gridType,
         hdrUiState = hdrUiState,
-        streamConfigUiState = streamConfigUiState,
-        quickSettingsIsOpen = trackedCaptureUiState.isQuickSettingsOpen,
-        focusedQuickSetting = trackedCaptureUiState.focusedQuickSetting
+        titleResId = titleResId
     )
 }
