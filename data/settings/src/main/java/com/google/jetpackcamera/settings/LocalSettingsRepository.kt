@@ -21,8 +21,6 @@ import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.GridType
-import com.google.jetpackcamera.model.GridType.Companion.fromProto
-import com.google.jetpackcamera.model.GridType.Companion.toProto
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -113,10 +111,6 @@ class LocalSettingsRepository @Inject constructor(
     }
 
     override suspend fun updateGridType(gridType: GridType) {
-        jcaSettings.updateData { currentSettings ->
-            currentSettings.toBuilder()
-                .setGridType(gridType.toProto())
-                .build()
-        }
+        settingsDataSource.updateGridType(gridType)
     }
 }

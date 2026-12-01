@@ -21,7 +21,6 @@ import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
-import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
@@ -86,13 +85,6 @@ class QuickSettingsControllerImpl(
     override fun setCaptureSubMode(captureSubModeId: CaptureSubModeId) {
         scope.launch {
             cameraSystemProvider().setCaptureSubMode(captureSubModeId)
-        }
-    }
-
-    override fun setGridType(gridType: GridType) {
-        trackedCaptureUiState.update { it.copy(gridType = gridType) }
-        scope.launch {
-            settingsRepository.updateGridType(gridType)
         }
     }
 

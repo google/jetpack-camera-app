@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
 import com.google.jetpackcamera.model.MirrorMode
@@ -82,6 +83,7 @@ import com.google.jetpackcamera.settings.FIVE_SECONDS_DURATION
 import com.google.jetpackcamera.settings.FlashUiState
 import com.google.jetpackcamera.settings.FlipLensUiState
 import com.google.jetpackcamera.settings.FpsUiState
+import com.google.jetpackcamera.settings.GridTypeUiState
 import com.google.jetpackcamera.settings.LocationUiState
 import com.google.jetpackcamera.settings.LowLightBoostPriorityUiState
 import com.google.jetpackcamera.settings.MaxVideoDurationUiState
@@ -185,6 +187,61 @@ fun DarkModeSetting(
             }
         }
     )
+}
+
+/**
+ * Setting row and dialog for selecting the composition grid drawn over the camera preview.
+ *
+ * @param gridTypeUiState The current [GridTypeUiState].
+ * @param setGridType Callback invoked with the [GridType] selected in the dialog.
+ * @param modifier The [Modifier] applied to the setting row.
+ */
+@Composable
+fun GridTypeSetting(
+    gridTypeUiState: GridTypeUiState,
+    setGridType: (GridType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentGridType = when (gridTypeUiState) {
+        is GridTypeUiState.Enabled -> gridTypeUiState.currentGridType
+    }
+    BasicPopupSetting(
+        modifier = modifier.testTag(BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG),
+        title = stringResource(id = R.string.grid_type_title),
+        leadingIcon = null,
+        enabled = true,
+        description = gridTypeLabel(currentGridType),
+        popupContents = {
+            Column(Modifier.selectableGroup()) {
+                GridType.entries.forEach { gridType ->
+                    SingleChoiceSelector(
+                        modifier = Modifier.testTag(gridType.optionTestTag()),
+                        text = gridTypeLabel(gridType),
+                        selected = currentGridType == gridType,
+                        enabled = true,
+                        onClick = { setGridType(gridType) }
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun gridTypeLabel(gridType: GridType): String = when (gridType) {
+    GridType.NONE -> stringResource(id = R.string.grid_type_selector_none)
+    GridType.THREE_BY_THREE ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows, 3, 3)
+    GridType.FOUR_BY_FOUR ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows, 4, 4)
+    GridType.GOLDEN_RATIO -> stringResource(id = R.string.grid_type_selector_golden_ratio)
+}
+
+private fun GridType.optionTestTag(): String = when (this) {
+    GridType.NONE -> BTN_DIALOG_GRID_TYPE_OPTION_NONE_TAG
+    GridType.THREE_BY_THREE -> BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG
+    GridType.FOUR_BY_FOUR -> BTN_DIALOG_GRID_TYPE_OPTION_FOUR_BY_FOUR_TAG
+    GridType.GOLDEN_RATIO -> BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
 }
 
 @Composable

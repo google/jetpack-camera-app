@@ -85,7 +85,8 @@ data class CameraAppSettings(
     val maxVideoDurationMillis: Long = UNLIMITED_VIDEO_DURATION,
     val lowLightBoostPriority: LowLightBoostPriority = LowLightBoostPriority.PRIORITIZE_AE_MODE,
     val debugSettings: DebugSettings = DebugSettings(),
-    val locationEnabled: Boolean = false
+    val locationEnabled: Boolean = false,
+    val gridType: GridType = GridType.NONE
 )
 
 fun CameraSystemConstraints.forCurrentLens(

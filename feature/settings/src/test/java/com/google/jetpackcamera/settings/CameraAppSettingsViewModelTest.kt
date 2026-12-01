@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -39,6 +40,7 @@ import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.MirrorMode
@@ -58,7 +60,9 @@ import com.google.jetpackcamera.settings.testing.FakeConstraintsRepository
 import com.google.jetpackcamera.settings.testing.FakeSettingsDataSource
 import com.google.jetpackcamera.settings.testing.FakeSettingsRepository
 import com.google.jetpackcamera.settings.ui.AspectRatioSetting
+import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FLASH_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG
 import com.google.jetpackcamera.settings.ui.FlashModeSetting
 import com.google.jetpackcamera.settings.ui.SingleChoiceSelector
@@ -380,6 +384,22 @@ internal class CameraAppSettingsViewModelTest {
 
         assertThat(assertIsEnabled(settingsViewModel.settingsUiState.value).mirrorModeUiState)
             .isEqualTo(MirrorModeUiState.Enabled(MirrorMode.ON_FRONT_ONLY))
+    }
+
+    @Test
+    fun setGridType() = runTest(StandardTestDispatcher()) {
+        val initialState = settingsViewModel.settingsUiState.first {
+            it is SettingsUiState.Enabled
+        }
+        assertThat(assertIsEnabled(initialState).gridTypeUiState)
+            .isEqualTo(GridTypeUiState.Enabled(GridType.NONE))
+
+        settingsViewModel.setGridType(GridType.FOUR_BY_FOUR)
+
+        advanceUntilIdle()
+
+        assertThat(assertIsEnabled(settingsViewModel.settingsUiState.value).gridTypeUiState)
+            .isEqualTo(GridTypeUiState.Enabled(GridType.FOUR_BY_FOUR))
     }
 
     @Test
@@ -1015,6 +1035,37 @@ internal class CameraAppSettingsViewModelTest {
                 ?.mirrorModeUiState == MirrorModeUiState.Enabled(MirrorMode.ON_FRONT_ONLY)
         }
         mirrorSwitch.assertIsOn()
+    }
+
+    @Test
+    fun settingsScreen_gridTypeDialog_selectsGridType() {
+        Dispatchers.resetMain()
+        // Create the view model after resetting the main dispatcher so that its coroutines run on
+        // the main looper that the compose test rule drives.
+        val viewModel = SettingsViewModel(
+            settingsRepository,
+            constraintsRepository,
+            Optional.of(FakeLocationProvider())
+        )
+        composeTestRule.setContent {
+            SettingsScreen(
+                versionInfo = VersionInfoHolder(versionName = "1.0.0", buildType = "debug"),
+                onNavigateBack = {},
+                viewModel = viewModel
+            )
+        }
+        composeTestRule.onNodeWithTag(BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG)
+            .performScrollTo()
+            .performClick()
+
+        composeTestRule.onNodeWithTag(BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG).performClick()
+
+        composeTestRule.waitUntil(5_000) {
+            (viewModel.settingsUiState.value as? SettingsUiState.Enabled)
+                ?.gridTypeUiState == GridTypeUiState.Enabled(GridType.GOLDEN_RATIO)
+        }
+        composeTestRule.onNodeWithTag(BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG)
+            .assertIsSelected()
     }
 
     @Test

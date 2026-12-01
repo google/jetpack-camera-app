@@ -57,7 +57,6 @@ fun QuickSettingsUiState.Companion.from(
         captureModeUiState = captureModeUiState,
         flashModeUiState = flashModeUiState,
         flipLensUiState = flipLensUiState,
-        gridType = trackedCaptureUiState.gridType,
         hdrUiState = hdrUiState,
         titleResId = titleResId
     )

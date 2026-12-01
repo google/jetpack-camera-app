@@ -73,4 +73,11 @@ interface SettingsRepository {
      * @param locationEnabled `true` to record geographic coordinates with captured media, `false` otherwise.
      */
     suspend fun updateLocationEnabled(locationEnabled: Boolean)
+
+    /**
+     * Updates the user preference for the composition grid drawn over the camera preview.
+     *
+     * @param gridType The [GridType] to draw, or [GridType.NONE] to hide the grid.
+     */
+    suspend fun updateGridType(gridType: GridType)
 }

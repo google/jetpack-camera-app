@@ -25,9 +25,11 @@ import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
  * @param aspectRatioUiState The UI state for the aspect ratio of the preview.
  * @param isPreviewLandscape Whether the camera preview output is landscape, or `null` before the
  * camera output orientation is known.
+ * @param gridType The composition grid drawn over the preview.
  */
 data class PreviewDisplayUiState(
     val lastBlinkTimeStamp: Long = 0,
     val aspectRatioUiState: AspectRatioUiState,
-    val isPreviewLandscape: Boolean? = null
+    val isPreviewLandscape: Boolean? = null,
+    val gridType: GridType = GridType.NONE
 )

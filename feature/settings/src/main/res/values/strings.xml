@@ -44,6 +44,15 @@
     <!-- Subtitle under the "Mirror Front Camera" switch on the settings screen when the switch is off, meaning photos and videos are saved without the left-right flip that the preview shows. "Photos" is a generic term for pictures, not a product name. [CHAR LIMIT=NONE] -->
     <string name="mirror_front_camera_description_off">Front camera photos and videos are saved without mirroring</string>
 
+    <!-- Title of the setting dialog and row for selecting the composition grid lines drawn over the camera preview to help frame a shot. The grid is only shown on screen and is not saved in photos or videos. [CHAR LIMIT=NONE] -->
+    <string name="grid_type_title">Set Grid Type</string>
+    <!-- Option label in the "Set Grid Type" dialog, and subtitle under the "Set Grid Type" row when selected, meaning no grid lines are drawn over the camera preview. [CHAR LIMIT=NONE] -->
+    <string name="grid_type_selector_none">None</string>
+    <!-- Option label in the "Set Grid Type" dialog, and subtitle under the "Set Grid Type" row when selected, for a grid of equally sized cells drawn over the camera preview. %1$d is the number of columns and %2$d is the number of rows, e.g. "3 x 3" (read as "3 by 3"). [CHAR LIMIT=NONE] -->
+    <string name="grid_type_selector_columns_by_rows"><xliff:g id="columns" example="3">%1$d</xliff:g> x <xliff:g id="rows" example="3">%2$d</xliff:g></string>
+    <!-- Option label in the "Set Grid Type" dialog, and subtitle under the "Set Grid Type" row when selected, for grid lines drawn over the camera preview at the golden ratio (approximately 1:1.618), a proportion used in photography composition. Use the standard term for the mathematical golden ratio in the target language. [CHAR LIMIT=NONE] -->
+    <string name="grid_type_selector_golden_ratio">Golden Ratio</string>
+
     <!-- Title of the setting dialog and row for configuring the app dark theme. [CHAR LIMIT=NONE] -->
     <string name="dark_mode_title">Set Dark Mode</string>
 

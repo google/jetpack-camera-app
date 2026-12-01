@@ -15,7 +15,6 @@
  */
 package com.google.jetpackcamera.ui.uistate.capture.compound
 
-import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
@@ -51,7 +50,6 @@ sealed interface QuickSettingsUiState {
         val captureModeUiState: CaptureModeUiState,
         val flashModeUiState: FlashModeUiState,
         val flipLensUiState: FlipLensUiState,
-        val gridType: GridType,
         val hdrUiState: HdrUiState,
         val titleResId: Int? = null
     ) : QuickSettingsUiState

@@ -15,26 +15,24 @@
  */
 package com.google.jetpackcamera.model
 
-import com.google.jetpackcamera.model.proto.GridTypeProto
-
+/**
+ * The composition grid drawn over the camera preview.
+ *
+ * The grid is a preview-only guide and is never drawn into captured photos or videos.
+ */
 enum class GridType {
+    /** No grid is drawn. */
     NONE,
-    RULE_OF_THIRDS;
 
-    companion object {
-        fun GridType.toProto(): GridTypeProto {
-            return when (this) {
-                NONE -> GridTypeProto.GRID_TYPE_PROTO_NONE
-                RULE_OF_THIRDS -> GridTypeProto.GRID_TYPE_PROTO_RULE_OF_THIRDS
-            }
-        }
+    /** Two vertical and two horizontal lines that divide the preview into nine equal cells. */
+    THREE_BY_THREE,
 
-        fun fromProto(proto: GridTypeProto): GridType {
-            return when (proto) {
-                GridTypeProto.GRID_TYPE_PROTO_NONE -> NONE
-                GridTypeProto.GRID_TYPE_PROTO_RULE_OF_THIRDS -> RULE_OF_THIRDS
-                else -> NONE
-            }
-        }
-    }
+    /** Three vertical and three horizontal lines that divide the preview into 16 equal cells. */
+    FOUR_BY_FOUR,
+
+    /**
+     * Two vertical and two horizontal lines placed at the golden ratio of the preview, so that the
+     * center cell is narrower than the outer cells.
+     */
+    GOLDEN_RATIO
 }

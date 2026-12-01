@@ -164,12 +164,10 @@ import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiStat
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
-import kotlinx.coroutines.withContext
 
 private const val TAG = "CaptureScreenComponents"
 private val LOADING_SPINNER_SIZE = 40.dp
@@ -882,7 +880,6 @@ fun PreviewDisplay(
     onRequestWindowColorMode: (Int) -> Unit,
     surfaceRequest: SurfaceRequest?,
     focusMeteringUiState: FocusMeteringUiState,
-    debugHidingComponents: Boolean,
     modifier: Modifier = Modifier
 ) {
     val aspectRatio =
@@ -1022,14 +1019,9 @@ fun PreviewDisplay(
                     implementationMode = implementationMode,
                     coordinateTransformer = coordinateTransformer
                 )
-            } else {
-                // for preview
-                Box(modifier = Modifier.fillMaxSize().background(Color.Black))
-            }
-            if (!debugHidingComponents) {
-                RuleOfThirdsGrid(
-                    gridType = previewDisplayUiState.gridType,
-                    modifier = Modifier.fillMaxSize()
+                FocusMeteringIndicator(
+                    focusMeteringUiState = focusMeteringUiState,
+                    coordinateTransformer = coordinateTransformer
                 )
             } else {
                 CircularProgressIndicator(
@@ -1037,9 +1029,9 @@ fun PreviewDisplay(
                     color = Color.White
                 )
             }
-            FocusMeteringIndicator(
-                focusMeteringUiState = focusMeteringUiState,
-                coordinateTransformer = coordinateTransformer
+            GridOverlay(
+                gridType = previewDisplayUiState.gridType,
+                modifier = Modifier.matchParentSize()
             )
         }
     }

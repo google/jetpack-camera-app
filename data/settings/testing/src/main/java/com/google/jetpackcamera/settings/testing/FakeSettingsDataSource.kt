@@ -20,6 +20,7 @@ import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -115,5 +116,10 @@ class FakeSettingsDataSource(
     override suspend fun updateLocationEnabled(locationEnabled: Boolean) {
         _defaultCameraAppSettings.value =
             _defaultCameraAppSettings.value.copy(locationEnabled = locationEnabled)
+    }
+
+    override suspend fun updateGridType(gridType: GridType) {
+        _defaultCameraAppSettings.value =
+            _defaultCameraAppSettings.value.copy(gridType = gridType)
     }
 }

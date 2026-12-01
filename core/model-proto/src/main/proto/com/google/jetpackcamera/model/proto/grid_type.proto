@@ -13,19 +13,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.google.jetpackcamera.ui.uistateadapter.capture
 
-import com.google.jetpackcamera.model.GridType
-import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
+syntax = "proto3";
 
-/**
- * Creates a [GridType] from the given [TrackedCaptureUiState].
- *
- * This function acts as an adapter to extract the grid-related UI state.
- *
- * @param trackedCaptureUiState The UI state holder.
- * @return The current [GridType].
- */
-fun GridType.Companion.from(trackedCaptureUiState: TrackedCaptureUiState): GridType {
-    return trackedCaptureUiState.gridType
+package com.google.jetpackcamera.model.proto;
+
+option java_package = "com.google.jetpackcamera.model.proto";
+option java_multiple_files = true;
+
+enum GridType {
+  GRID_TYPE_UNSPECIFIED = 0;
+  GRID_TYPE_NONE = 1;
+  GRID_TYPE_THREE_BY_THREE = 2;
+  GRID_TYPE_FOUR_BY_FOUR = 3;
+  GRID_TYPE_GOLDEN_RATIO = 4;
 }
