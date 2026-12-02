@@ -335,7 +335,8 @@ internal fun SideRailCaptureScaffold(
         LocalOverlapTargetBounds provides overlapTargetBounds,
         LocalActiveCaptureLayout provides config.activeLayoutName,
         LocalWindowRotation provides DeviceRotation.Natural,
-        LocalGravityRotationState provides DefaultGravityRotationState
+        LocalGravityRotationState provides DefaultGravityRotationState,
+        LocalTargetGravityDegrees provides 0
     ) {
         Box(
             modifier = modifier

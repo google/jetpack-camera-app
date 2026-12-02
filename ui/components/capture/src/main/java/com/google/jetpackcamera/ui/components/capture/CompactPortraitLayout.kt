@@ -46,6 +46,8 @@ import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -57,6 +59,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -202,6 +205,84 @@ private enum class CaptureSlotId {
     BottomToolbar
 }
 
+private val ConsumeRemainingScrollConnection = object : NestedScrollConnection {
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+    ): Offset = available
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = available
+}
+
+private val EmptyOverlaySlot: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit = {}
+
+private val EmptyBoxSlot: @Composable (Modifier) -> Unit = {}
+
+@Immutable
+internal data class QuickSettingsSheetGravityState(
+    val displayedGravityDegrees: Int,
+    val contentAlpha: State<Float>
+)
+
+@Composable
+internal fun rememberQuickSettingsSheetGravityState(
+    targetGravityDegrees: Int,
+    isSheetVisible: Boolean,
+    disableAnimations: Boolean
+): QuickSettingsSheetGravityState {
+    var animatedSheetGravityDegrees by remember { mutableIntStateOf(targetGravityDegrees) }
+    val sheetContentAlpha = remember { Animatable(1f) }
+    val displayedGravityDegrees = if (!isSheetVisible || disableAnimations) {
+        targetGravityDegrees
+    } else {
+        animatedSheetGravityDegrees
+    }
+
+    LaunchedEffect(targetGravityDegrees, isSheetVisible, disableAnimations) {
+        if (animatedSheetGravityDegrees != targetGravityDegrees) {
+            if (isSheetVisible && !disableAnimations) {
+                sheetContentAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+                animatedSheetGravityDegrees = targetGravityDegrees
+                delay(CompactPortraitTokens.QUICK_SETTINGS_RESIZE_DURATION_MS.toLong())
+                sheetContentAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            } else {
+                animatedSheetGravityDegrees = targetGravityDegrees
+                sheetContentAlpha.snapTo(1f)
+            }
+        } else if (sheetContentAlpha.value < 1f) {
+            if (isSheetVisible && !disableAnimations) {
+                sheetContentAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
+                        easing = FastOutSlowInEasing
+                    )
+                )
+            } else {
+                sheetContentAlpha.snapTo(1f)
+            }
+        }
+    }
+
+    return QuickSettingsSheetGravityState(
+        displayedGravityDegrees = displayedGravityDegrees,
+        contentAlpha = sheetContentAlpha.asState()
+    )
+}
+
 /**
  * Prunes keyboard/rotary focus and Android accessibility traversal on background camera chrome
  * while an in-hierarchy modal surface (such as Quick Settings or an error dialog) is open above it,
@@ -292,18 +373,6 @@ internal fun CompactPortraitLayout(
         state.dismissQuickSettings()
         onDismissQuickSettings()
     }
-    val consumeRemainingScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset = available
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-                available
-        }
-    }
 
     SeamlessRotationAnimationEffect()
 
@@ -348,62 +417,37 @@ internal fun CompactPortraitLayout(
         val containerFrameRotation = DeviceRotation.snapFrom(
             ((windowRotation.toClockwiseRotationDegrees() - containerCounterDeg) % 360 + 360) % 360
         )
-        val gravityRotationState = rememberGravityRotationState(
-            deviceRotation = deviceRotation,
+        val targetGravityDegrees = if (containerFrameRotation == windowRotation) {
+            windowGravityDeg
+        } else {
+            rememberStickyGravityTargetDegrees(
+                deviceRotation = deviceRotation,
+                windowRotation = containerFrameRotation
+            )
+        }
+        val gravityRotationState = rememberGravityRotationStateForTarget(
+            targetClockwiseDegrees = targetGravityDegrees,
             windowRotation = containerFrameRotation
         )
         val unrotatedGravityRotationState = if (shouldCounterRotate) {
-            rememberGravityRotationState(
-                deviceRotation = deviceRotation,
+            rememberGravityRotationStateForTarget(
+                targetClockwiseDegrees = windowGravityDeg,
                 windowRotation = windowRotation
             )
         } else {
             gravityRotationState
         }
-        val targetGravityDegrees = rememberStickyGravityTargetDegrees(
-            deviceRotation = deviceRotation,
-            windowRotation = containerFrameRotation
-        )
         val isLandscapeGravity =
             targetGravityDegrees == CompactPortraitTokens.LANDSCAPE_CCW_GRAVITY_DEGREES ||
                 targetGravityDegrees == CompactPortraitTokens.LANDSCAPE_CW_GRAVITY_DEGREES
 
-        val isSheetVisible = state.isQuickSettingsOpen
-        var displayedSheetGravityDegrees by remember { mutableIntStateOf(targetGravityDegrees) }
-        val sheetContentAlpha = remember { Animatable(1f) }
-        if (displayedSheetGravityDegrees != targetGravityDegrees &&
-            (!isSheetVisible || disableAnimations)
-        ) {
-            displayedSheetGravityDegrees = targetGravityDegrees
-        }
-
-        LaunchedEffect(targetGravityDegrees, isSheetVisible, disableAnimations) {
-            if (displayedSheetGravityDegrees != targetGravityDegrees) {
-                if (isSheetVisible && !disableAnimations) {
-                    sheetContentAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
-                            easing = FastOutSlowInEasing
-                        )
-                    )
-                    displayedSheetGravityDegrees = targetGravityDegrees
-                    delay(CompactPortraitTokens.QUICK_SETTINGS_RESIZE_DURATION_MS.toLong())
-                    sheetContentAlpha.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
-                            easing = FastOutSlowInEasing
-                        )
-                    )
-                } else {
-                    displayedSheetGravityDegrees = targetGravityDegrees
-                    sheetContentAlpha.snapTo(1f)
-                }
-            } else if (sheetContentAlpha.value < 1f && (!isSheetVisible || disableAnimations)) {
-                sheetContentAlpha.snapTo(1f)
-            }
-        }
+        val sheetGravityState = rememberQuickSettingsSheetGravityState(
+            targetGravityDegrees = targetGravityDegrees,
+            isSheetVisible = state.isQuickSettingsOpen,
+            disableAnimations = disableAnimations
+        )
+        val displayedSheetGravityDegrees = sheetGravityState.displayedGravityDegrees
+        val sheetContentAlpha = sheetGravityState.contentAlpha
         val sheetGravityRotationState = rememberUpdatedState(displayedSheetGravityDegrees.toFloat())
 
         val portraitWidth = if (shouldCounterRotate) windowHeight else windowWidth
@@ -473,6 +517,7 @@ internal fun CompactPortraitLayout(
             },
             LocalCompactCounterRotation provides effectiveWindowRotation,
             LocalGravityRotationState provides unrotatedGravityRotationState,
+            LocalTargetGravityDegrees provides windowGravityDeg,
             LocalCameraLayoutSolution provides portraitSolution,
             LocalLayoutDirection provides localeDirection
         ) {
@@ -497,6 +542,7 @@ internal fun CompactPortraitLayout(
             LocalWindowRotation provides effectiveWindowRotation,
             LocalCompactCounterRotation provides effectiveWindowRotation,
             LocalGravityRotationState provides gravityRotationState,
+            LocalTargetGravityDegrees provides targetGravityDegrees,
             LocalCurrentWindowInsets provides currentWindowInsets
         ) {
             Box(
@@ -516,7 +562,8 @@ internal fun CompactPortraitLayout(
                                 CompactPortraitTokens.LANDSCAPE_CW_GRAVITY_DEGREES
                         CompositionLocalProvider(
                             LocalLayoutDirection provides localeDirection,
-                            LocalGravityRotationState provides sheetGravityRotationState
+                            LocalGravityRotationState provides sheetGravityRotationState,
+                            LocalTargetGravityDegrees provides displayedSheetGravityDegrees
                         ) {
                             Box(
                                 modifier = Modifier
@@ -540,21 +587,29 @@ internal fun CompactPortraitLayout(
                                     }
                             ) {
                                 if (isDisplayedSheetLandscape) {
+                                    val landscapeScrollState = rememberScrollState()
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(
                                                 max = CompactPortraitTokens.LandscapeMaxSheetHeight
                                             )
-                                            .nestedScroll(consumeRemainingScrollConnection)
+                                            .nestedScroll(ConsumeRemainingScrollConnection)
                                             .rotateLayoutToGravity(displayedSheetGravityDegrees),
                                         contentAlignment = Alignment.TopStart
                                     ) {
-                                        OverlapAwareCaptureSlot(
-                                            orientation = Orientation.Vertical,
-                                            controlSize = ControlSize.Standard,
-                                            content = slots.quickSettingsOverlay
-                                        )
+                                        Box(
+                                            modifier = Modifier.verticalScroll(
+                                                landscapeScrollState
+                                            ),
+                                            contentAlignment = Alignment.TopStart
+                                        ) {
+                                            OverlapAwareCaptureSlot(
+                                                orientation = Orientation.Vertical,
+                                                controlSize = ControlSize.Standard,
+                                                content = slots.quickSettingsOverlay
+                                            )
+                                        }
                                     }
                                 } else {
                                     OverlapAwareCaptureSlot(
@@ -580,13 +635,13 @@ internal fun CompactPortraitLayout(
                         val bottomElapsedTimeDisplay:
                             @Composable PreviewOverlaySlotScope.(Modifier) -> Unit =
                             if (isLandscapeGravity) {
-                                {}
+                                EmptyOverlaySlot
                             } else {
                                 elapsedTimeDisplay
                             }
                         val bottomSnackbarHost: @Composable (Modifier) -> Unit =
                             if (isLandscapeGravity) {
-                                {}
+                                EmptyBoxSlot
                             } else {
                                 { hostModifier ->
                                     PillSnackbarHost(

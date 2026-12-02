@@ -41,7 +41,6 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,9 +48,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateMeasurement
+import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -107,6 +114,17 @@ internal val LocalCompactCounterRotation: ProvidableCompositionLocal<DeviceRotat
  */
 val LocalGravityRotationState: ProvidableCompositionLocal<State<Float>> =
     compositionLocalOf { DefaultGravityRotationState }
+
+/**
+ * Provides the discrete sticky target clockwise gravity angle (`0`, `90`, or `270`) when owned by
+ * a capture layout container, allowing [Modifier.rotateLayoutToGravity] to snap rectangular
+ * overlays immediately without observing per-frame animation ticks from [LocalGravityRotationState].
+ *
+ * When `null` (for standalone callers or tests that provide only [LocalGravityRotationState]),
+ * [Modifier.rotateLayoutToGravity] falls back to snapping [LocalGravityRotationState].
+ */
+internal val LocalTargetGravityDegrees: ProvidableCompositionLocal<Int?> =
+    compositionLocalOf { null }
 
 /**
  * Tracks the current OS display rotation synchronously on configuration changes and via
@@ -286,27 +304,31 @@ internal fun rememberStickyGravityTargetDegrees(
     deviceRotation: DeviceRotation = LocalDeviceRotation.current,
     windowRotation: DeviceRotation = LocalWindowRotation.current
 ): Int {
-    val holder = remember { StickyGravityTargetHolder(windowRotation = windowRotation) }
-    if (holder.previousWindowRotation != windowRotation) {
-        holder.previousWindowRotation = windowRotation
-        holder.lastNon180Degrees = 0
+    val holder = remember { StickyGravityTargetHolder(previousWindowRotation = windowRotation) }
+    val fallbackOn180 = if (holder.previousWindowRotation != windowRotation) {
+        0
+    } else {
+        holder.lastNon180Degrees
     }
     val resolved = deviceRotation.toGravityRotationDegrees(
         windowRotation = windowRotation,
-        fallbackOn180Degrees = holder.lastNon180Degrees
+        fallbackOn180Degrees = fallbackOn180
     )
-    if (resolved != holder.lastNon180Degrees) {
-        holder.lastNon180Degrees = resolved
+    SideEffect {
+        if (holder.previousWindowRotation != windowRotation) {
+            holder.previousWindowRotation = windowRotation
+        }
+        if (holder.lastNon180Degrees != resolved) {
+            holder.lastNon180Degrees = resolved
+        }
     }
     return resolved
 }
 
 private class StickyGravityTargetHolder(
-    var windowRotation: DeviceRotation,
+    var previousWindowRotation: DeviceRotation,
     var lastNon180Degrees: Int = 0
-) {
-    var previousWindowRotation: DeviceRotation = windowRotation
-}
+)
 
 /**
  * Remembers a single continuous clockwise rotation [State] in degrees that keeps UI elements
@@ -330,6 +352,23 @@ fun rememberGravityRotationState(
         deviceRotation = deviceRotation,
         windowRotation = windowRotation
     )
+    return rememberGravityRotationStateForTarget(
+        targetClockwiseDegrees = targetClockwiseDegrees,
+        windowRotation = windowRotation,
+        animateQuarterTurns = animateQuarterTurns
+    )
+}
+
+/**
+ * Animates a precomputed sticky gravity target angle ([targetClockwiseDegrees]) inside
+ * [windowRotation] without duplicating sticky-180° state tracking.
+ */
+@Composable
+internal fun rememberGravityRotationStateForTarget(
+    targetClockwiseDegrees: Int,
+    windowRotation: DeviceRotation = LocalWindowRotation.current,
+    animateQuarterTurns: Boolean = true
+): State<Float> {
     val holder = remember {
         GravityRotationStateHolder(
             continuousTarget = targetClockwiseDegrees.toFloat(),
@@ -382,10 +421,41 @@ private class GravityRotationStateHolder(
  * Rotates a square or circular icon/button in-place around its center in the draw/layer phase so it
  * stays upright relative to physical gravity.
  */
-fun Modifier.animateToUpright(rotationState: State<Float>? = null): Modifier = composed {
-    val effectiveState = rotationState ?: LocalGravityRotationState.current
-    graphicsLayer {
-        rotationZ = effectiveState.value
+fun Modifier.animateToUpright(rotationState: State<Float>? = null): Modifier =
+    this then AnimateToUprightElement(rotationState)
+
+private data class AnimateToUprightElement(
+    val rotationState: State<Float>?
+) : ModifierNodeElement<AnimateToUprightNode>() {
+    override fun create(): AnimateToUprightNode = AnimateToUprightNode(rotationState)
+
+    override fun update(node: AnimateToUprightNode) {
+        if (node.rotationState != rotationState) {
+            node.rotationState = rotationState
+            node.invalidatePlacement()
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "animateToUpright"
+        properties["rotationState"] = rotationState
+    }
+}
+
+private class AnimateToUprightNode(
+    var rotationState: State<Float>?
+) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val effectiveState = rotationState ?: currentValueOf(LocalGravityRotationState)
+            placeable.placeWithLayer(0, 0) {
+                rotationZ = effectiveState.value
+            }
+        }
     }
 }
 
@@ -409,13 +479,8 @@ internal fun snapToQuadrantDegrees(degrees: Float): Int {
  * When [LocalGravityRotationState] snaps to `0°` (such as in portrait or in adaptive side-rail
  * layouts), constraints and placement remain unrotated.
  */
-fun Modifier.rotateLayoutToGravity(): Modifier = composed {
-    val gravityState = LocalGravityRotationState.current
-    val snappedDegrees by remember(gravityState) {
-        derivedStateOf { snapToQuadrantDegrees(gravityState.value) }
-    }
-    rotateLayoutToGravity(snappedDegrees)
-}
+fun Modifier.rotateLayoutToGravity(): Modifier =
+    this then RotateLayoutToGravityElement(explicitRotationDegrees = null)
 
 /**
  * Measures and places a rectangular composable with swapped width and height constraints when
@@ -423,49 +488,79 @@ fun Modifier.rotateLayoutToGravity(): Modifier = composed {
  * so rectangular overlays orient upright without clipping or misaligned hit targets.
  */
 fun Modifier.rotateLayoutToGravity(rotationDegrees: Int): Modifier =
-    layout { measurable, constraints ->
+    this then RotateLayoutToGravityElement(explicitRotationDegrees = rotationDegrees)
+
+private data class RotateLayoutToGravityElement(
+    val explicitRotationDegrees: Int?
+) : ModifierNodeElement<RotateLayoutToGravityNode>() {
+    override fun create(): RotateLayoutToGravityNode =
+        RotateLayoutToGravityNode(explicitRotationDegrees)
+
+    override fun update(node: RotateLayoutToGravityNode) {
+        if (node.explicitRotationDegrees != explicitRotationDegrees) {
+            node.explicitRotationDegrees = explicitRotationDegrees
+            node.invalidateMeasurement()
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "rotateLayoutToGravity"
+        properties["rotationDegrees"] = explicitRotationDegrees
+    }
+}
+
+private class RotateLayoutToGravityNode(
+    var explicitRotationDegrees: Int?
+) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val rawDegrees = explicitRotationDegrees
+            ?: currentValueOf(LocalTargetGravityDegrees)
+            ?: snapToQuadrantDegrees(currentValueOf(LocalGravityRotationState).value)
         val normalized =
-            ((rotationDegrees % FULL_CIRCLE_DEGREES) + FULL_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES
+            ((rawDegrees % FULL_CIRCLE_DEGREES) + FULL_CIRCLE_DEGREES) % FULL_CIRCLE_DEGREES
         if (normalized == 0) {
             val placeable = measurable.measure(constraints)
-            layout(placeable.width, placeable.height) {
+            return layout(placeable.width, placeable.height) {
                 placeable.place(0, 0)
             }
-        } else {
-            val swapAxes =
-                normalized == QUADRANT_DEGREES || normalized == QUADRANT_DEGREES * 3
-            val childConstraints = if (swapAxes) {
-                val swappedMaxWidth = if (constraints.hasBoundedHeight) {
-                    constraints.maxHeight
-                } else {
-                    constraints.maxWidth
-                }
-                val swappedMaxHeight = if (constraints.hasBoundedWidth) {
-                    constraints.maxWidth
-                } else {
-                    constraints.maxHeight
-                }
-                Constraints(
-                    minWidth = constraints.minHeight.coerceAtMost(swappedMaxWidth),
-                    maxWidth = swappedMaxWidth,
-                    minHeight = constraints.minWidth.coerceAtMost(swappedMaxHeight),
-                    maxHeight = swappedMaxHeight
-                )
+        }
+        val swapAxes =
+            normalized == QUADRANT_DEGREES || normalized == QUADRANT_DEGREES * 3
+        val childConstraints = if (swapAxes) {
+            val swappedMaxWidth = if (constraints.hasBoundedHeight) {
+                constraints.maxHeight
             } else {
-                constraints
+                constraints.maxWidth
             }
-            val placeable = measurable.measure(childConstraints)
-            val layoutWidth = if (swapAxes) placeable.height else placeable.width
-            val layoutHeight = if (swapAxes) placeable.width else placeable.height
-            layout(layoutWidth, layoutHeight) {
-                val offsetX = (layoutWidth - placeable.width) / 2
-                val offsetY = (layoutHeight - placeable.height) / 2
-                placeable.placeWithLayer(offsetX, offsetY) {
-                    rotationZ = normalized.toFloat()
-                }
+            val swappedMaxHeight = if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                constraints.maxHeight
+            }
+            Constraints(
+                minWidth = constraints.minHeight.coerceAtMost(swappedMaxWidth),
+                maxWidth = swappedMaxWidth,
+                minHeight = constraints.minWidth.coerceAtMost(swappedMaxHeight),
+                maxHeight = swappedMaxHeight
+            )
+        } else {
+            constraints
+        }
+        val placeable = measurable.measure(childConstraints)
+        val layoutWidth = if (swapAxes) placeable.height else placeable.width
+        val layoutHeight = if (swapAxes) placeable.width else placeable.height
+        return layout(layoutWidth, layoutHeight) {
+            val offsetX = (layoutWidth - placeable.width) / 2
+            val offsetY = (layoutHeight - placeable.height) / 2
+            placeable.placeWithLayer(offsetX, offsetY) {
+                rotationZ = normalized.toFloat()
             }
         }
     }
+}
 
 /**
  * Counter-rotates a compact portrait container back to the device's canonical portrait (`0°`)
