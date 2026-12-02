@@ -1060,7 +1060,7 @@ fun PreviewDisplay(
                             val verticalOffsetPx = (constraints.maxHeight - placeable.height) / 2
                             layout(
                                 width = constraints.maxWidth,
-                                height = placeable.height,
+                                height = constraints.maxHeight,
                                 alignmentLines = mapOf(ViewfinderTopLine to portraitTopOffsetPx)
                             ) {
                                 placeable.place(leftOffsetPx, verticalOffsetPx)
@@ -1080,7 +1080,7 @@ fun PreviewDisplay(
                             layout(
                                 width = placeable.width,
                                 height = placeable.height,
-                                alignmentLines = mapOf(ViewfinderTopLine to 0)
+                                alignmentLines = ViewfinderTopZeroLines
                             ) {
                                 placeable.place(0, 0)
                             }
