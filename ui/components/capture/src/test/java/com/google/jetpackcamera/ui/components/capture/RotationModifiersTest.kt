@@ -20,9 +20,11 @@ import android.view.Display
 import android.view.Surface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,7 +51,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDisplay
 import org.robolectric.shadows.ShadowDisplayManager
 
 @RunWith(RobolectricTestRunner::class)
@@ -326,7 +330,10 @@ class RotationModifiersTest {
             assertThat(natural.getTop(density)).isEqualTo(20)
             assertThat(natural.getRight(density, direction)).isEqualTo(30)
             assertThat(natural.getBottom(density)).isEqualTo(40)
+            // Natural orientation preserves the caller's LayoutDirection.
+            assertThat(observedDirections).containsExactly(direction, direction)
 
+            observedDirections.clear()
             val rotated270 = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated270)
             assertThat(rotated270.getLeft(density, direction)).isEqualTo(40)
             assertThat(rotated270.getTop(density)).isEqualTo(10)
@@ -345,7 +352,7 @@ class RotationModifiersTest {
             assertThat(rotated180.getRight(density, direction)).isEqualTo(10)
             assertThat(rotated180.getBottom(density)).isEqualTo(20)
 
-            // Physical window edges must always query baseInsets with LayoutDirection.Ltr.
+            // Rotated physical window edges must always query baseInsets with LayoutDirection.Ltr.
             assertThat(observedDirections).isNotEmpty()
             assertThat(observedDirections.all { it == LayoutDirection.Ltr }).isTrue()
         }
@@ -389,13 +396,36 @@ class RotationModifiersTest {
         assertThat(observedRotations.first())
             .isEqualTo(DeviceRotation.fromUiSurfaceRotation(Surface.ROTATION_90))
 
-        // After the configuration change replaced windowRotationState, a subsequent config-silent
-        // DisplayListener update (e.g. 180° flip) must still write through to the current state.
+        // A 90° DisplayListener-only change without a Configuration update must not prematurely
+        // update windowRotation ahead of resized layout constraints.
         composeTestRule.runOnIdle {
             ShadowDisplayManager.changeDisplay(Display.DEFAULT_DISPLAY, "+port")
         }
         composeTestRule.waitForIdle()
+        assertThat(observedRotations.last())
+            .isEqualTo(DeviceRotation.fromUiSurfaceRotation(Surface.ROTATION_90))
+
+        // Once Configuration catches up, windowRotation updates synchronously.
+        composeTestRule.runOnIdle {
+            config = Configuration(config).apply {
+                orientation = Configuration.ORIENTATION_PORTRAIT
+            }
+        }
+        composeTestRule.waitForIdle()
         assertThat(observedRotations.last()).isEqualTo(DeviceRotation.Natural)
+
+        // A config-silent 180° flip (ROTATION_0 -> ROTATION_180) delivered via DisplayListener
+        // updates windowRotation immediately.
+        val shadowDisplay = shadowOf(ShadowDisplay.getDefaultDisplay())
+        try {
+            composeTestRule.runOnIdle {
+                shadowDisplay.setRotation(Surface.ROTATION_180)
+            }
+            composeTestRule.waitForIdle()
+            assertThat(observedRotations.last()).isEqualTo(DeviceRotation.Rotated180)
+        } finally {
+            shadowDisplay.setRotation(Surface.ROTATION_0)
+        }
     }
 
     @Test
@@ -440,5 +470,19 @@ class RotationModifiersTest {
                 isNaturalLandscape = true
             )
         ).isEqualTo(DeviceRotation.Rotated90)
+    }
+
+    @Test
+    fun toPortraitWindowInsets_natural_preservesDirectionalLayoutDirectionInRtl() {
+        val density = Density(1f)
+        val startOnlyInsets = WindowInsets(left = 12, top = 0, right = 34, bottom = 0)
+            .only(WindowInsetsSides.Start)
+        val naturalPortrait = startOnlyInsets.toPortraitWindowInsets(DeviceRotation.Natural)
+
+        // In LTR, Start selects left (12); in RTL, Start selects right (34).
+        assertThat(naturalPortrait.getLeft(density, LayoutDirection.Ltr)).isEqualTo(12)
+        assertThat(naturalPortrait.getRight(density, LayoutDirection.Ltr)).isEqualTo(0)
+        assertThat(naturalPortrait.getLeft(density, LayoutDirection.Rtl)).isEqualTo(0)
+        assertThat(naturalPortrait.getRight(density, LayoutDirection.Rtl)).isEqualTo(34)
     }
 }

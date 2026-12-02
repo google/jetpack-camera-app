@@ -23,11 +23,14 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -35,6 +38,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.controller.CameraController
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+
+/**
+ * Optional host callback invoked by [CameraSessionEffect] when unlocking a recording orientation
+ * lock so host Activities with posture-dependent orientation policies can re-evaluate their
+ * requested orientation after recording ends. When `null`, [CameraSessionEffect] restores the
+ * `requestedOrientation` value captured before locking.
+ */
+val LocalRestoreRequestedOrientation: ProvidableCompositionLocal<((Activity) -> Unit)?> =
+    compositionLocalOf { null }
 
 /**
  * Composable effect that manages the camera session lifecycle, display rotation updates, and
@@ -53,10 +67,10 @@ import com.google.jetpackcamera.ui.controller.CameraController
  *    rotation stays aligned if the OS rotates a multi-window or large-screen window mid-recording.
  * 3. While [isRecording] is `true`, freezes device rotation updates and locks the host
  *    [Activity]'s `requestedOrientation` to [ActivityInfo.SCREEN_ORIENTATION_LOCKED]. Once
- *    recording ends, it flushes any pending device rotation and re-evaluates the posture rather
- *    than restoring a stale value: [ActivityInfo.SCREEN_ORIENTATION_NOSENSOR] on a full-screen
- *    compact phone (smallest width below `600dp` and not in multi-window mode), otherwise
- *    [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED].
+ *    recording ends, it flushes any pending sensor rotation and unlocks the Activity via
+ *    [onUnlockOrientation] when provided, or otherwise restores the `requestedOrientation`
+ *    captured before locking (falling back to [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED] if the
+ *    Activity was already locked).
  *
  * [enabled] has no default value so that host screens make an explicit readiness or runtime
  * permission decision before starting the camera session.
@@ -71,6 +85,8 @@ import com.google.jetpackcamera.ui.controller.CameraController
  *   [DeviceRotation].
  * @param onSessionStarted optional callback invoked right after [CameraController.startCamera].
  * @param onSessionStopped optional callback invoked right before [CameraController.stopCamera].
+ * @param onUnlockOrientation optional callback to restore the host [Activity]'s orientation policy
+ *   after recording ends; defaults to [LocalRestoreRequestedOrientation].
  */
 @Composable
 fun CameraSessionEffect(
@@ -80,7 +96,8 @@ fun CameraSessionEffect(
     windowRotation: DeviceRotation = rememberWindowRotation(),
     onDeviceRotationChanged: (DeviceRotation) -> Unit = {},
     onSessionStarted: () -> Unit = {},
-    onSessionStopped: () -> Unit = {}
+    onSessionStopped: () -> Unit = {},
+    onUnlockOrientation: ((Activity) -> Unit)? = LocalRestoreRequestedOrientation.current
 ) {
     val currentOnSessionStarted by rememberUpdatedState(onSessionStarted)
     val currentOnSessionStopped by rememberUpdatedState(onSessionStopped)
@@ -118,6 +135,16 @@ fun CameraSessionEffect(
 
         LaunchedEffect(cameraController, context, lifecycleOwner) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    snapshotFlow { currentWindowRotation }
+                        .distinctUntilChanged()
+                        .collect { rotation ->
+                            if (rotation != lastDeliveredWindowRotation) {
+                                lastDeliveredWindowRotation = rotation
+                                cameraController.setWindowRotation(rotation)
+                            }
+                        }
+                }
                 debouncedOrientationFlow(context).collect { rotation ->
                     pendingRotation = rotation
                     if (!currentIsRecording) {
@@ -125,15 +152,6 @@ fun CameraSessionEffect(
                         cameraController.setDisplayRotation(rotation)
                         currentOnDeviceRotationChanged(rotation)
                     }
-                }
-            }
-        }
-
-        LaunchedEffect(cameraController, lifecycleOwner, windowRotation) {
-            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                if (windowRotation != lastDeliveredWindowRotation) {
-                    lastDeliveredWindowRotation = windowRotation
-                    cameraController.setWindowRotation(windowRotation)
                 }
             }
         }
@@ -149,18 +167,24 @@ fun CameraSessionEffect(
             }
         }
 
+        val currentOnUnlockOrientation by rememberUpdatedState(onUnlockOrientation)
         val activity = LocalActivity.current ?: remember(context) { context.findSessionActivity() }
         DisposableEffect(activity, isRecording) {
             if (activity != null && isRecording) {
+                val previousOrientation = activity.requestedOrientation
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
                 onDispose {
-                    val config = activity.resources.configuration
-                    activity.requestedOrientation =
-                        if (!activity.isInMultiWindowMode && config.smallestScreenWidthDp < 600) {
-                            ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
-                        } else {
-                            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                        }
+                    val customRestore = currentOnUnlockOrientation
+                    if (customRestore != null) {
+                        customRestore(activity)
+                    } else {
+                        activity.requestedOrientation =
+                            if (previousOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED) {
+                                previousOrientation
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }
+                    }
                 }
             } else {
                 onDispose {}

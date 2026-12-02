@@ -83,6 +83,9 @@ enum class DeviceRotation {
         }
     }
 
+    /**
+     * Whether this rotation represents a landscape orientation ([Rotated90] or [Rotated270]).
+     */
     val isLandscape: Boolean
         get() = this == Rotated90 || this == Rotated270
 

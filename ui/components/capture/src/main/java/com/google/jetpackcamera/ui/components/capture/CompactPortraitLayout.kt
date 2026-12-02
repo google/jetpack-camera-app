@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,8 +53,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,12 +80,14 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
@@ -307,6 +310,16 @@ internal fun CompactPortraitLayout(
     val currentWindowInsets = rememberCurrentWindowInsets(windowRotation)
     val isNaturalLandscape = rememberIsNaturalLandscapeDisplay()
     val externalVfMetrics = remember { ExternalViewfinderMetrics() }
+    val portraitViewfinderProxy = remember(externalVfMetrics) {
+        @Composable { proxyMod: Modifier ->
+            ExternalViewfinderProxy(
+                metrics = externalVfMetrics,
+                modifier = proxyMod
+            )
+        }
+    }
+    var isErrorDialogPlaced by remember { mutableStateOf(false) }
+    var isSheetVisibleFromScaffold by remember { mutableStateOf(state.isQuickSettingsOpen) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -317,24 +330,15 @@ internal fun CompactPortraitLayout(
         val windowWidth = maxWidth
         val windowHeight = maxHeight
         val shouldCounterRotate = windowWidth > windowHeight
-        val effectiveDeviceRotation = if (
-            deviceRotation == DeviceRotation.Natural &&
-            windowRotation.isLandscape &&
-            shouldCounterRotate
-        ) {
-            windowRotation
-        } else {
-            deviceRotation
-        }
         val windowGravityDeg = rememberStickyGravityTargetDegrees(
-            deviceRotation = effectiveDeviceRotation,
+            deviceRotation = deviceRotation,
             windowRotation = windowRotation
         )
         val effectiveWindowRotation = when {
             !shouldCounterRotate -> DeviceRotation.Natural
+            windowRotation.isLandscape -> windowRotation
             windowGravityDeg == 90 -> DeviceRotation.Rotated90
             windowGravityDeg == 270 -> DeviceRotation.Rotated270
-            windowRotation.isLandscape -> windowRotation
             else -> resolveHorizontalCounterRotationFallback(
                 windowRotation = windowRotation,
                 isNaturalLandscape = isNaturalLandscape
@@ -345,15 +349,19 @@ internal fun CompactPortraitLayout(
             ((windowRotation.toClockwiseRotationDegrees() - containerCounterDeg) % 360 + 360) % 360
         )
         val gravityRotationState = rememberGravityRotationState(
-            deviceRotation = effectiveDeviceRotation,
+            deviceRotation = deviceRotation,
             windowRotation = containerFrameRotation
         )
-        val unrotatedGravityRotationState = rememberGravityRotationState(
-            deviceRotation = effectiveDeviceRotation,
-            windowRotation = windowRotation
-        )
+        val unrotatedGravityRotationState = if (shouldCounterRotate) {
+            rememberGravityRotationState(
+                deviceRotation = deviceRotation,
+                windowRotation = windowRotation
+            )
+        } else {
+            gravityRotationState
+        }
         val targetGravityDegrees = rememberStickyGravityTargetDegrees(
-            deviceRotation = effectiveDeviceRotation,
+            deviceRotation = deviceRotation,
             windowRotation = containerFrameRotation
         )
         val isLandscapeGravity =
@@ -405,20 +413,25 @@ internal fun CompactPortraitLayout(
             portraitAspectRatio >= CompactPortraitTokens.PORTRAIT_ASPECT_RATIO_THRESHOLD
         val minTouchTarget = LocalMinimumInteractiveComponentSize.current
             .takeOrElse { CompactPortraitTokens.DefaultMinTouchTarget }
-        val (topBarHeight, topBarTopPadding) = computeTopBarMetrics(
+        val topBarMetrics = computeTopBarMetrics(
             includeStatusBarsInTopBar = includeStatusBarsInTopBar,
             minTouchTarget = minTouchTarget,
             windowRotation = effectiveWindowRotation,
             currentWindowInsets = currentWindowInsets
         )
-        val navInset = currentWindowInsets.navigationBarsIgnoringVisibility
-            .toPortraitWindowInsets(effectiveWindowRotation)
-            .asPaddingValues()
-            .calculateBottomPadding()
-        val rawGestureInset = currentWindowInsets.systemGestures
-            .toPortraitWindowInsets(effectiveWindowRotation)
-            .asPaddingValues()
-            .calculateBottomPadding()
+        val topBarHeight = topBarMetrics.height
+        val topBarTopPadding = topBarMetrics.topPadding
+        val density = LocalDensity.current
+        val navInset = with(density) {
+            currentWindowInsets.navigationBarsIgnoringVisibility
+                .portraitBottomPx(effectiveWindowRotation, density)
+                .toDp()
+        }
+        val rawGestureInset = with(density) {
+            currentWindowInsets.systemGestures
+                .portraitBottomPx(effectiveWindowRotation, density)
+                .toDp()
+        }
         val effectiveGestureInset = max(CompactPortraitTokens.MinGestureInset, rawGestureInset)
         val spec = remember(minTouchTarget) {
             CameraLayoutDefaults.spec(minInteractiveTouchTarget = minTouchTarget)
@@ -443,22 +456,23 @@ internal fun CompactPortraitLayout(
         } else {
             null
         }
+        val isOuterModalOpen =
+            state.isQuickSettingsOpen ||
+                isSheetVisibleFromScaffold ||
+                isErrorDialogShowing ||
+                isErrorDialogPlaced
 
         CompositionLocalProvider(
             LocalOverlapTargetBounds provides overlapTargetBounds,
             LocalActiveCaptureLayout provides "CompactPortraitLayout",
-            LocalDeviceRotation provides effectiveDeviceRotation,
+            LocalDeviceRotation provides deviceRotation,
             LocalWindowRotation provides if (shouldCounterRotate) {
                 windowRotation
             } else {
                 effectiveWindowRotation
             },
             LocalCompactCounterRotation provides effectiveWindowRotation,
-            LocalGravityRotationState provides if (shouldCounterRotate) {
-                unrotatedGravityRotationState
-            } else {
-                gravityRotationState
-            },
+            LocalGravityRotationState provides unrotatedGravityRotationState,
             LocalCameraLayoutSolution provides portraitSolution,
             LocalLayoutDirection provides localeDirection
         ) {
@@ -472,14 +486,14 @@ internal fun CompactPortraitLayout(
                 metrics = externalVfMetrics,
                 modifier = Modifier
                     .fillMaxSize()
-                    .suppressBackgroundForModal(state.isQuickSettingsOpen || isErrorDialogShowing)
+                    .suppressBackgroundForModal(isOuterModalOpen)
             )
         }
 
         CompositionLocalProvider(
             LocalOverlapTargetBounds provides overlapTargetBounds,
             LocalActiveCaptureLayout provides "CompactPortraitLayout",
-            LocalDeviceRotation provides effectiveDeviceRotation,
+            LocalDeviceRotation provides deviceRotation,
             LocalWindowRotation provides effectiveWindowRotation,
             LocalCompactCounterRotation provides effectiveWindowRotation,
             LocalGravityRotationState provides gravityRotationState,
@@ -553,18 +567,16 @@ internal fun CompactPortraitLayout(
                         }
                     }
                 ) { isSheetVisible ->
-                    var isErrorDialogPlaced by remember { mutableStateOf(false) }
+                    SideEffect {
+                        if (isSheetVisibleFromScaffold != isSheetVisible) {
+                            isSheetVisibleFromScaffold = isSheetVisible
+                        }
+                    }
                     val isErrorModalActive = isErrorDialogShowing || isErrorDialogPlaced
                     val isModalOpen = isSheetVisible || isErrorModalActive
                     BoxWithConstraints(
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        val portraitViewfinderProxy: @Composable (Modifier) -> Unit = { proxyMod ->
-                            ExternalViewfinderProxy(
-                                metrics = externalVfMetrics,
-                                modifier = proxyMod
-                            )
-                        }
                         val bottomElapsedTimeDisplay:
                             @Composable PreviewOverlaySlotScope.(Modifier) -> Unit =
                             if (isLandscapeGravity) {
@@ -592,6 +604,8 @@ internal fun CompactPortraitLayout(
                                 isSlim = isSlim,
                                 controlsVisible = controlsVisible,
                                 precomputedSolution = portraitSolution,
+                                precomputedTopBarMetrics = topBarMetrics,
+                                precomputedSpec = spec,
                                 modifier = Modifier.suppressBackgroundForModal(isModalOpen),
                                 viewfinder = portraitViewfinderProxy,
                                 topStartContent = topStartContent,
@@ -729,6 +743,18 @@ private class ExternalViewfinderMetrics {
     var portraitWidthPx by mutableIntStateOf(0)
     var portraitHeightPx by mutableIntStateOf(0)
     var reportedTopPx by mutableIntStateOf(AlignmentLine.Unspecified)
+    var cachedTopPx: Int = AlignmentLine.Unspecified
+    var cachedAlignmentLines: Map<AlignmentLine, Int> = emptyMap()
+
+    fun alignmentLinesFor(reportedTop: Int): Map<AlignmentLine, Int> {
+        if (reportedTop == AlignmentLine.Unspecified) return emptyMap()
+        if (reportedTop == 0) return ViewfinderTopZeroLines
+        if (cachedTopPx != reportedTop) {
+            cachedTopPx = reportedTop
+            cachedAlignmentLines = mapOf(ViewfinderTopLine to reportedTop)
+        }
+        return cachedAlignmentLines
+    }
 }
 
 @Composable
@@ -853,15 +879,32 @@ private fun ExternalViewfinderProxy(
     Layout(modifier = modifier) { _, constraints ->
         val w = metrics.portraitWidthPx.coerceIn(0, constraints.maxWidth)
         val h = metrics.portraitHeightPx.coerceIn(0, constraints.maxHeight)
-        val reportedTop = metrics.reportedTopPx
-        val lines: Map<AlignmentLine, Int> = if (reportedTop == AlignmentLine.Unspecified) {
-            emptyMap()
-        } else {
-            mapOf(ViewfinderTopLine to reportedTop)
-        }
+        val lines = metrics.alignmentLinesFor(metrics.reportedTopPx)
         layout(w, h, alignmentLines = lines) {}
     }
 }
+
+@Immutable
+internal data class TopBarMetrics(
+    val height: Dp,
+    val topPadding: Dp
+)
+
+private fun WindowInsets.portraitTopPx(windowRotation: DeviceRotation, density: Density): Int =
+    when (windowRotation) {
+        DeviceRotation.Natural -> getTop(density)
+        DeviceRotation.Rotated270 -> getLeft(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated90 -> getRight(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated180 -> getBottom(density)
+    }
+
+private fun WindowInsets.portraitBottomPx(windowRotation: DeviceRotation, density: Density): Int =
+    when (windowRotation) {
+        DeviceRotation.Natural -> getBottom(density)
+        DeviceRotation.Rotated270 -> getRight(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated90 -> getLeft(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated180 -> getTop(density)
+    }
 
 @Composable
 private fun BoxScope.LandscapeTopEdgeBanner(
@@ -897,21 +940,25 @@ private fun computeTopBarMetrics(
     minTouchTarget: Dp,
     windowRotation: DeviceRotation = LocalWindowRotation.current,
     currentWindowInsets: CurrentWindowInsets? = LocalCurrentWindowInsets.current
-): Pair<Dp, Dp> {
+): TopBarMetrics {
+    val density = LocalDensity.current
     val displayCutout = currentWindowInsets?.displayCutout ?: WindowInsets.displayCutout
-    val portraitCutoutInsets = displayCutout.toPortraitWindowInsets(windowRotation)
-    val cutoutTopInset = portraitCutoutInsets.asPaddingValues().calculateTopPadding()
+    val cutoutTopPx = displayCutout.portraitTopPx(windowRotation, density)
     return if (includeStatusBarsInTopBar) {
         val statusBars = currentWindowInsets?.statusBars ?: WindowInsets.statusBars
-        val portraitStatusBars = statusBars.toPortraitWindowInsets(windowRotation)
-        val statusBarTopInset = portraitStatusBars.asPaddingValues().calculateTopPadding()
-        val combinedTopInset = portraitStatusBars
-            .union(portraitCutoutInsets)
-            .asPaddingValues()
-            .calculateTopPadding()
-        max(combinedTopInset, statusBarTopInset + minTouchTarget) to statusBarTopInset
+        val statusBarTopPx = statusBars.portraitTopPx(windowRotation, density)
+        val combinedTopInset = with(density) { maxOf(statusBarTopPx, cutoutTopPx).toDp() }
+        val statusBarTopInset = with(density) { statusBarTopPx.toDp() }
+        TopBarMetrics(
+            height = max(combinedTopInset, statusBarTopInset + minTouchTarget),
+            topPadding = statusBarTopInset
+        )
     } else {
-        max(cutoutTopInset, minTouchTarget) to CompactPortraitTokens.ZeroInset
+        val cutoutTopInset = with(density) { cutoutTopPx.toDp() }
+        TopBarMetrics(
+            height = max(cutoutTopInset, minTouchTarget),
+            topPadding = CompactPortraitTokens.ZeroInset
+        )
     }
 }
 
@@ -1159,6 +1206,8 @@ internal fun AdaptivePortraitCaptureLayout(
     windowRotation: DeviceRotation = LocalWindowRotation.current,
     includeStatusBarsInTopBar: Boolean = true,
     precomputedSolution: CameraLayoutSolution? = null,
+    precomputedTopBarMetrics: TopBarMetrics? = null,
+    precomputedSpec: CameraLayoutSpec? = null,
     isSlim: Boolean = false,
     snackbarHost: @Composable (Modifier) -> Unit = {}
 ) {
@@ -1170,52 +1219,57 @@ internal fun AdaptivePortraitCaptureLayout(
         LayoutDirection.Ltr
     }
 
-    val currentWindowInsets = LocalCurrentWindowInsets.current
-    val navInsets = currentWindowInsets?.navigationBarsIgnoringVisibility
-        ?: WindowInsets.navigationBarsIgnoringVisibility
-    val gestureInsets = currentWindowInsets?.systemGestures ?: WindowInsets.systemGestures
-    val navInset = navInsets
-        .toPortraitWindowInsets(windowRotation)
-        .asPaddingValues()
-        .calculateBottomPadding()
-    val rawGestureInset = gestureInsets
-        .toPortraitWindowInsets(windowRotation)
-        .asPaddingValues()
-        .calculateBottomPadding()
-    val effectiveGestureInset = max(CompactPortraitTokens.MinGestureInset, rawGestureInset)
-    val minTouchTarget = LocalMinimumInteractiveComponentSize.current
-        .takeOrElse { CompactPortraitTokens.DefaultMinTouchTarget }
-    val (topBarHeight, topBarTopPadding) = computeTopBarMetrics(
+    val minTouchTarget = if (precomputedSpec == null || precomputedTopBarMetrics == null) {
+        LocalMinimumInteractiveComponentSize.current
+            .takeOrElse { CompactPortraitTokens.DefaultMinTouchTarget }
+    } else {
+        CompactPortraitTokens.DefaultMinTouchTarget
+    }
+    val topBarMetrics = precomputedTopBarMetrics ?: computeTopBarMetrics(
         includeStatusBarsInTopBar = includeStatusBarsInTopBar,
         minTouchTarget = minTouchTarget,
         windowRotation = windowRotation
     )
-
-    val window = remember(
-        windowWidth,
-        windowHeight,
-        topBarHeight,
-        navInset,
-        effectiveGestureInset
-    ) {
-        CameraWindow(
-            width = windowWidth,
-            height = windowHeight,
-            topInset = topBarHeight,
-            navInset = navInset,
-            gestureInset = effectiveGestureInset
-        )
-    }
-
-    // The solve depends only on the window geometry, the insets, and the accessibility touch
-    // target. Row heights are deliberately *not* measured and fed back in: ControlRow.height is
-    // contractually the row's *reserved* height, so that showing or hiding a row's content never
-    // moves the rows around it.
-    val spec = remember(minTouchTarget) {
+    val topBarHeight = topBarMetrics.height
+    val topBarTopPadding = topBarMetrics.topPadding
+    val spec = precomputedSpec ?: remember(minTouchTarget) {
         CameraLayoutDefaults.spec(minInteractiveTouchTarget = minTouchTarget)
     }
-    val solution = precomputedSolution ?: remember(spec, window) {
-        CameraLayoutSolver.solve(spec, window)
+    val solution = precomputedSolution ?: run {
+        val density = LocalDensity.current
+        val currentWindowInsets = LocalCurrentWindowInsets.current
+        val navInsets = currentWindowInsets?.navigationBarsIgnoringVisibility
+            ?: WindowInsets.navigationBarsIgnoringVisibility
+        val gestureInsets = currentWindowInsets?.systemGestures ?: WindowInsets.systemGestures
+        val navInset = with(density) {
+            navInsets.portraitBottomPx(windowRotation, density).toDp()
+        }
+        val rawGestureInset = with(density) {
+            gestureInsets.portraitBottomPx(windowRotation, density).toDp()
+        }
+        val effectiveGestureInset = max(CompactPortraitTokens.MinGestureInset, rawGestureInset)
+        val window = remember(
+            windowWidth,
+            windowHeight,
+            topBarHeight,
+            navInset,
+            effectiveGestureInset
+        ) {
+            CameraWindow(
+                width = windowWidth,
+                height = windowHeight,
+                topInset = topBarHeight,
+                navInset = navInset,
+                gestureInset = effectiveGestureInset
+            )
+        }
+        // The solve depends only on the window geometry, the insets, and the accessibility touch
+        // target. Row heights are deliberately *not* measured and fed back in: ControlRow.height is
+        // contractually the row's *reserved* height, so that showing or hiding a row's content
+        // never moves the rows around it.
+        remember(spec, window) {
+            CameraLayoutSolver.solve(spec, window)
+        }
     }
 
     val currentOnRequiresImmersiveChange by rememberUpdatedState(onRequiresImmersiveChange)
@@ -1461,12 +1515,12 @@ internal fun VerticalMaterialControls(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.BottomCenter
     ) {
+        val density = LocalDensity.current
         val navInsets = LocalCurrentWindowInsets.current?.navigationBarsIgnoringVisibility
             ?: WindowInsets.navigationBarsIgnoringVisibility
-        val navBarBottom = navInsets
-            .toPortraitWindowInsets(windowRotation)
-            .asPaddingValues()
-            .calculateBottomPadding()
+        val navBarBottom = with(density) {
+            navInsets.portraitBottomPx(windowRotation, density).toDp()
+        }
         val isShortScreen = maxHeight < CompactPortraitTokens.ShortScreenThreshold
         val controlSize = if (isShortScreen) ControlSize.Mini else ControlSize.Standard
         val toolbarControlSize =

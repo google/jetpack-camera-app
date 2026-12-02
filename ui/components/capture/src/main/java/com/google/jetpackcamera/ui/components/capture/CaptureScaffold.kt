@@ -68,6 +68,8 @@ import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LensToZoom
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
+import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.quicksettings.QuickSettingsContent
 import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.FlashModeIndicator
 import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.HdrIndicator
@@ -1171,7 +1173,7 @@ fun CaptureScaffold(
 
     val onTapToFocusLambda = cameraController?.let { it::tapToFocus }
         ?: remember { { _: Float, _: Float -> } }
-    val onScaleZoomLambda = remember(scope, zoomStateManager) {
+    val onScaleZoomLambda: (Float) -> Unit = remember(scope, zoomStateManager) {
         { zoomRatio: Float ->
             scope.launch { zoomStateManager.scaleZoom(zoomRatio, LensToZoom.PRIMARY) }
         }
@@ -1210,15 +1212,21 @@ fun CaptureScaffold(
     ) {
         @Composable { slotModifier: Modifier ->
             if (!blocksPreview) {
+                val previewAlignment = when (LocalCameraLayoutMode.current) {
+                    CameraLayoutMode.COMPACT,
+                    CameraLayoutMode.COMPACT_SLIM -> Alignment.TopCenter
+                    else -> Alignment.Center
+                }
                 PreviewDisplay(
                     modifier = slotModifier,
                     previewDisplayUiState = previewDisplayState.value,
                     onFlipCamera = onFlipCamera,
                     onTapToFocus = onTapToFocusLambda,
-                    onScaleZoom = { zoomRatio -> onScaleZoomLambda(zoomRatio) },
+                    onScaleZoom = onScaleZoomLambda,
                     surfaceRequest = surfaceRequest,
                     onRequestWindowColorMode = onRequestWindowColorMode,
                     focusMeteringUiState = focusMeteringState.value,
+                    contentAlignment = previewAlignment,
                     useLandscapeAspectRatio = true
                 )
             }
