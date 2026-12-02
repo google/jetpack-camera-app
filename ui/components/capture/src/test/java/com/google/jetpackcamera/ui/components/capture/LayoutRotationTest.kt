@@ -598,4 +598,63 @@ class LayoutRotationTest {
         assertThat(placedSegments).hasSize(1)
         assertThat(placedSegments.single().left).isAtLeast(68)
     }
+
+    @Config(qualifiers = "sw360dp-w740dp-h360dp-normal-long-land-mdpi")
+    @Test
+    fun compactPortraitLayout_rotatedLandscapeWindow_preservesNaturalGravityAndCutoutEdge() {
+        var deviceRotation by mutableStateOf(DeviceRotation.Natural)
+        var observedChromeWinRot: DeviceRotation? = null
+        var observedChromeGravityDeg: Float? = null
+
+        composeTestRule.setContent {
+            RotationLayoutUnderTest(
+                deviceRotation = deviceRotation,
+                windowRotation = DeviceRotation.Rotated270,
+                onChromeObserved = { chromeWinRot, chromeGravDeg, _ ->
+                    observedChromeWinRot = chromeWinRot
+                    observedChromeGravityDeg = chromeGravDeg
+                }
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Holding physically upright (Natural) inside a Rotated270 landscape window must keep
+        // chrome gravity at 0° relative to the counter-rotated portrait frame (upright!) rather
+        // than overriding Natural with Rotated270.
+        assertThat(observedChromeWinRot).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(((observedChromeGravityDeg!! % 360f) + 360f) % 360f).isEqualTo(0f)
+
+        // Tilting upside-down (Rotated180) inside Rotated270 must keep effectiveWindowRotation
+        // anchored at Rotated270 (indicator top bar stays on the left cutout edge < 60dp) instead
+        // of flipping 180° onto the opposite edge.
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+
+        assertThat(observedChromeWinRot).isEqualTo(DeviceRotation.Rotated270)
+        val indicatorBounds = composeTestRule
+            .onNodeWithTag(LayoutRotationTestTokens.INDICATOR_TAG)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertThat(indicatorBounds.right).isLessThan(60f)
+    }
+
+    @Config(sdk = [28], qualifiers = "sw360dp-w360dp-h740dp-mdpi")
+    @Test
+    fun rememberCurrentWindowInsets_api28_remembersStableInstanceAcrossRecompositions() {
+        var trigger by mutableStateOf(0)
+        val observed = mutableListOf<CurrentWindowInsets>()
+
+        composeTestRule.setContent {
+            if (trigger >= 0) {
+                observed += rememberCurrentWindowInsets(DeviceRotation.Natural)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        trigger = 1
+        composeTestRule.waitForIdle()
+
+        assertThat(observed.size).isAtLeast(2)
+        assertThat(observed.first()).isSameInstanceAs(observed.last())
+    }
 }

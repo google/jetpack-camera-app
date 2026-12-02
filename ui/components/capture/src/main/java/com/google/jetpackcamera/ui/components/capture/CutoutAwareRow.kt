@@ -204,19 +204,27 @@ fun CutoutAwareLinearLayout(
                 windowRotation = effectiveWindowRotation
             )
 
-            val keepOutRanges = if (isHorizontal) {
-                localCutoutRects
-                    .filter { rect ->
+            val keepOutRanges = if (localCutoutRects.isEmpty()) {
+                emptyList()
+            } else if (isHorizontal) {
+                val ranges = ArrayList<IntRange>(localCutoutRects.size)
+                for (rect in localCutoutRects) {
+                    if (
                         rect.width > 0 && rect.height > 0 && rect.bottom > 0 &&
-                            rect.top < containerCrossSize && rect.right + clearancePx > 0
-                    }
-                    .map { rect ->
-                        IntRange(
-                            start = (rect.left - clearancePx).coerceAtLeast(0),
-                            endInclusive = rect.right + clearancePx
+                        rect.top < containerCrossSize && rect.right + clearancePx > 0
+                    ) {
+                        ranges.add(
+                            IntRange(
+                                start = (rect.left - clearancePx).coerceAtLeast(0),
+                                endInclusive = rect.right + clearancePx
+                            )
                         )
                     }
-                    .sortedBy { it.first }
+                }
+                if (ranges.size > 1) {
+                    ranges.sortBy { it.first }
+                }
+                ranges
             } else {
                 val maxSegmentWidth = max(maxChildCross, pillMinCrossPx)
                     .coerceAtMost(containerCrossSize)
@@ -226,19 +234,25 @@ fun CutoutAwareLinearLayout(
                     layoutDirection
                 )
                 val alignedRight = alignedLeft + maxSegmentWidth
-                localCutoutRects
-                    .filter { rect ->
+                val ranges = ArrayList<IntRange>(localCutoutRects.size)
+                for (rect in localCutoutRects) {
+                    if (
                         rect.width > 0 && rect.height > 0 &&
-                            rect.right > alignedLeft && rect.left < alignedRight &&
-                            rect.bottom + clearancePx > 0
-                    }
-                    .map { rect ->
-                        IntRange(
-                            start = (rect.top - clearancePx).coerceAtLeast(0),
-                            endInclusive = rect.bottom + clearancePx
+                        rect.right > alignedLeft && rect.left < alignedRight &&
+                        rect.bottom + clearancePx > 0
+                    ) {
+                        ranges.add(
+                            IntRange(
+                                start = (rect.top - clearancePx).coerceAtLeast(0),
+                                endInclusive = rect.bottom + clearancePx
+                            )
                         )
                     }
-                    .sortedBy { it.first }
+                }
+                if (ranges.size > 1) {
+                    ranges.sortBy { it.first }
+                }
+                ranges
             }
 
             val placement = calculateCutoutAxisPlacement(
@@ -551,53 +565,74 @@ internal fun resolveLocalCutoutRects(
     rtlReferenceWidth: Int,
     windowRotation: DeviceRotation = DeviceRotation.Natural
 ): List<IntRect> {
-    val ltrRects = cutoutRectsOverride ?: run {
-        val anchor = windowAnchor ?: return emptyList()
-        windowCutoutRects.map { rect ->
-            when (windowRotation) {
-                DeviceRotation.Natural -> IntRect(
-                    left = rect.left - anchor.left,
-                    top = rect.top - anchor.top,
-                    right = rect.right - anchor.left,
-                    bottom = rect.bottom - anchor.top
-                )
-                DeviceRotation.Rotated270 -> IntRect(
-                    left = anchor.bottom - rect.bottom,
-                    top = rect.left - anchor.left,
-                    right = anchor.bottom - rect.top,
-                    bottom = rect.right - anchor.left
-                )
-                DeviceRotation.Rotated90 -> IntRect(
-                    left = rect.top - anchor.top,
-                    top = anchor.right - rect.right,
-                    right = rect.bottom - anchor.top,
-                    bottom = anchor.right - rect.left
-                )
-                DeviceRotation.Rotated180 -> IntRect(
-                    left = anchor.right - rect.right,
-                    top = anchor.bottom - rect.bottom,
-                    right = anchor.right - rect.left,
-                    bottom = anchor.bottom - rect.top
+    if (cutoutRectsOverride != null) {
+        if (!isRtl || cutoutRectsOverride.isEmpty()) return cutoutRectsOverride
+        return ArrayList<IntRect>(cutoutRectsOverride.size).apply {
+            for (rect in cutoutRectsOverride) {
+                add(
+                    IntRect(
+                        left = rtlReferenceWidth - rect.right,
+                        top = rect.top,
+                        right = rtlReferenceWidth - rect.left,
+                        bottom = rect.bottom
+                    )
                 )
             }
         }
     }
-    return if (isRtl) {
-        val startEdgeX = if (cutoutRectsOverride == null && windowAnchor != null) {
-            if (windowRotation.isLandscape) windowAnchor.height else windowAnchor.width
-        } else {
-            rtlReferenceWidth
-        }
-        ltrRects.map { rect ->
-            IntRect(
-                left = startEdgeX - rect.right,
-                top = rect.top,
-                right = startEdgeX - rect.left,
-                bottom = rect.bottom
+    if (windowCutoutRects.isEmpty()) return emptyList()
+    val anchor = windowAnchor ?: return emptyList()
+    val startEdgeX = if (windowRotation.isLandscape) anchor.height else anchor.width
+    return ArrayList<IntRect>(windowCutoutRects.size).apply {
+        for (rect in windowCutoutRects) {
+            val ltrLeft: Int
+            val ltrTop: Int
+            val ltrRight: Int
+            val ltrBottom: Int
+            when (windowRotation) {
+                DeviceRotation.Natural -> {
+                    ltrLeft = rect.left - anchor.left
+                    ltrTop = rect.top - anchor.top
+                    ltrRight = rect.right - anchor.left
+                    ltrBottom = rect.bottom - anchor.top
+                }
+                DeviceRotation.Rotated270 -> {
+                    ltrLeft = anchor.bottom - rect.bottom
+                    ltrTop = rect.left - anchor.left
+                    ltrRight = anchor.bottom - rect.top
+                    ltrBottom = rect.right - anchor.left
+                }
+                DeviceRotation.Rotated90 -> {
+                    ltrLeft = rect.top - anchor.top
+                    ltrTop = anchor.right - rect.right
+                    ltrRight = rect.bottom - anchor.top
+                    ltrBottom = anchor.right - rect.left
+                }
+                DeviceRotation.Rotated180 -> {
+                    ltrLeft = anchor.right - rect.right
+                    ltrTop = anchor.bottom - rect.bottom
+                    ltrRight = anchor.right - rect.left
+                    ltrBottom = anchor.bottom - rect.top
+                }
+            }
+            add(
+                if (isRtl) {
+                    IntRect(
+                        left = startEdgeX - ltrRight,
+                        top = ltrTop,
+                        right = startEdgeX - ltrLeft,
+                        bottom = ltrBottom
+                    )
+                } else {
+                    IntRect(
+                        left = ltrLeft,
+                        top = ltrTop,
+                        right = ltrRight,
+                        bottom = ltrBottom
+                    )
+                }
             )
         }
-    } else {
-        ltrRects
     }
 }
 

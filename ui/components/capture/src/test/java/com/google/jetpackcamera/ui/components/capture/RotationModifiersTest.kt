@@ -20,9 +20,11 @@ import android.view.Display
 import android.view.Surface
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.CompositionLocalProvider
@@ -281,7 +283,10 @@ class RotationModifiersTest {
             assertThat(natural.getTop(density)).isEqualTo(20)
             assertThat(natural.getRight(density, direction)).isEqualTo(30)
             assertThat(natural.getBottom(density)).isEqualTo(40)
+            // Natural orientation preserves the caller's LayoutDirection.
+            assertThat(observedDirections).containsExactly(direction, direction)
 
+            observedDirections.clear()
             val rotated270 = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated270)
             assertThat(rotated270.getLeft(density, direction)).isEqualTo(40)
             assertThat(rotated270.getTop(density)).isEqualTo(10)
@@ -300,7 +305,7 @@ class RotationModifiersTest {
             assertThat(rotated180.getRight(density, direction)).isEqualTo(10)
             assertThat(rotated180.getBottom(density)).isEqualTo(20)
 
-            // Physical window edges must always query baseInsets with LayoutDirection.Ltr.
+            // Rotated physical window edges must always query baseInsets with LayoutDirection.Ltr.
             assertThat(observedDirections).isNotEmpty()
             assertThat(observedDirections.all { it == LayoutDirection.Ltr }).isTrue()
         }
@@ -418,5 +423,19 @@ class RotationModifiersTest {
                 isNaturalLandscape = true
             )
         ).isEqualTo(DeviceRotation.Rotated90)
+    }
+
+    @Test
+    fun toPortraitWindowInsets_natural_preservesDirectionalLayoutDirectionInRtl() {
+        val density = Density(1f)
+        val startOnlyInsets = WindowInsets(left = 12, top = 0, right = 34, bottom = 0)
+            .only(WindowInsetsSides.Start)
+        val naturalPortrait = startOnlyInsets.toPortraitWindowInsets(DeviceRotation.Natural)
+
+        // In LTR, Start selects left (12); in RTL, Start selects right (34).
+        assertThat(naturalPortrait.getLeft(density, LayoutDirection.Ltr)).isEqualTo(12)
+        assertThat(naturalPortrait.getRight(density, LayoutDirection.Ltr)).isEqualTo(0)
+        assertThat(naturalPortrait.getLeft(density, LayoutDirection.Rtl)).isEqualTo(0)
+        assertThat(naturalPortrait.getRight(density, LayoutDirection.Rtl)).isEqualTo(34)
     }
 }

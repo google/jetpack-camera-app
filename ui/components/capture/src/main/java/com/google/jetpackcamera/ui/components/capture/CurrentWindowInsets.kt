@@ -16,6 +16,7 @@
 package com.google.jetpackcamera.ui.components.capture
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
 import android.view.WindowManager
@@ -30,8 +31,9 @@ import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -55,7 +57,7 @@ import com.google.jetpackcamera.model.DeviceRotation
  *   coordinates, or `null` if they are unavailable and should be read from the host view.
  */
 @Immutable
-internal class CurrentWindowInsets(
+internal data class CurrentWindowInsets(
     val systemBarsIgnoringVisibility: WindowInsets,
     val navigationBarsIgnoringVisibility: WindowInsets,
     val statusBars: WindowInsets,
@@ -69,7 +71,7 @@ internal class CurrentWindowInsets(
  * Provides the [CurrentWindowInsets] of the compact counter-rotated capture layout, or `null`
  * outside of it.
  */
-internal val LocalCurrentWindowInsets = staticCompositionLocalOf<CurrentWindowInsets?> { null }
+internal val LocalCurrentWindowInsets = compositionLocalOf<CurrentWindowInsets?> { null }
 
 /**
  * Remembers the [CurrentWindowInsets] of the host window for the given [windowRotation].
@@ -89,17 +91,32 @@ internal val LocalCurrentWindowInsets = staticCompositionLocalOf<CurrentWindowIn
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun rememberCurrentWindowInsets(windowRotation: DeviceRotation): CurrentWindowInsets {
-    val reported = CurrentWindowInsets(
-        systemBarsIgnoringVisibility = WindowInsets.systemBarsIgnoringVisibility,
-        navigationBarsIgnoringVisibility = WindowInsets.navigationBarsIgnoringVisibility,
-        statusBars = WindowInsets.statusBars,
-        tappableElement = WindowInsets.tappableElement,
-        systemGestures = WindowInsets.systemGestures,
-        displayCutout = WindowInsets.displayCutout,
-        displayCutoutBoundingRects = null
-    )
+    val systemBarsIgnoringVisibility = WindowInsets.systemBarsIgnoringVisibility
+    val navigationBarsIgnoringVisibility = WindowInsets.navigationBarsIgnoringVisibility
+    val statusBars = WindowInsets.statusBars
+    val tappableElement = WindowInsets.tappableElement
+    val systemGestures = WindowInsets.systemGestures
+    val displayCutout = WindowInsets.displayCutout
+
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-        return reported
+        return remember(
+            systemBarsIgnoringVisibility,
+            navigationBarsIgnoringVisibility,
+            statusBars,
+            tappableElement,
+            systemGestures,
+            displayCutout
+        ) {
+            CurrentWindowInsets(
+                systemBarsIgnoringVisibility = systemBarsIgnoringVisibility,
+                navigationBarsIgnoringVisibility = navigationBarsIgnoringVisibility,
+                statusBars = statusBars,
+                tappableElement = tappableElement,
+                systemGestures = systemGestures,
+                displayCutout = displayCutout,
+                displayCutoutBoundingRects = null
+            )
+        }
     }
 
     val context = LocalContext.current
@@ -107,46 +124,101 @@ internal fun rememberCurrentWindowInsets(windowRotation: DeviceRotation): Curren
     val configuration = LocalConfiguration.current
     val density = LocalDensity.current
     // Reading the reported insets also refreshes the window metrics for inset changes that are not
-    // accompanied by a configuration change.
-    val reportedValues = listOf(
-        reported.systemBarsIgnoringVisibility,
-        reported.navigationBarsIgnoringVisibility,
-        reported.statusBars,
-        reported.tappableElement,
-        reported.systemGestures,
-        reported.displayCutout
-    ).flatMap { it.values(density) }
+    // accompanied by a configuration change, using primitive edge fingerprints to avoid allocations.
+    val sysBarsEdges = systemBarsIgnoringVisibility.packEdges(density)
+    val navBarsEdges = navigationBarsIgnoringVisibility.packEdges(density)
+    val statusBarsEdges = statusBars.packEdges(density)
+    val tappableEdges = tappableElement.packEdges(density)
+    val gesturesEdges = systemGestures.packEdges(density)
+    val cutoutEdges = displayCutout.packEdges(density)
     val hasReportedCutout = ViewCompat.getRootWindowInsets(view)
         ?.displayCutout?.boundingRects?.isNotEmpty() == true
-    val hasAnyReportedInset = hasReportedCutout || reportedValues.any { it != 0 }
-    return remember(context, configuration, windowRotation, reportedValues, hasReportedCutout) {
+    val hasAnyReportedInset = hasReportedCutout ||
+        (
+            sysBarsEdges or navBarsEdges or statusBarsEdges or
+                tappableEdges or gesturesEdges or cutoutEdges
+            ) != 0L
+
+    val cache = remember(context) { CurrentWindowInsetsCache() }
+    val cached = cache.result
+    val matchesCache = cached != null &&
+        cache.configuration == configuration &&
+        cache.windowRotation == windowRotation &&
+        cache.hasReportedCutout == hasReportedCutout &&
+        cache.sysBarsEdges == sysBarsEdges &&
+        cache.navBarsEdges == navBarsEdges &&
+        cache.statusBarsEdges == statusBarsEdges &&
+        cache.tappableEdges == tappableEdges &&
+        cache.gesturesEdges == gesturesEdges &&
+        cache.cutoutEdges == cutoutEdges
+
+    val resolved = if (matchesCache) {
+        cached
+    } else {
         val metrics = context.currentWindowMetricsInsets()
         if (metrics == null || (hasAnyReportedInset && metrics.isAllZero(density))) {
-            reported
+            CurrentWindowInsets(
+                systemBarsIgnoringVisibility = systemBarsIgnoringVisibility,
+                navigationBarsIgnoringVisibility = navigationBarsIgnoringVisibility,
+                statusBars = statusBars,
+                tappableElement = tappableElement,
+                systemGestures = systemGestures,
+                displayCutout = displayCutout,
+                displayCutoutBoundingRects = null
+            )
         } else {
             metrics
         }
     }
+
+    SideEffect {
+        if (!matchesCache) {
+            cache.configuration = configuration
+            cache.windowRotation = windowRotation
+            cache.hasReportedCutout = hasReportedCutout
+            cache.sysBarsEdges = sysBarsEdges
+            cache.navBarsEdges = navBarsEdges
+            cache.statusBarsEdges = statusBarsEdges
+            cache.tappableEdges = tappableEdges
+            cache.gesturesEdges = gesturesEdges
+            cache.cutoutEdges = cutoutEdges
+            cache.result = resolved
+        }
+    }
+
+    return resolved
+}
+
+private class CurrentWindowInsetsCache {
+    var configuration: Configuration? = null
+    var windowRotation: DeviceRotation? = null
+    var hasReportedCutout: Boolean = false
+    var sysBarsEdges: Long = 0L
+    var navBarsEdges: Long = 0L
+    var statusBarsEdges: Long = 0L
+    var tappableEdges: Long = 0L
+    var gesturesEdges: Long = 0L
+    var cutoutEdges: Long = 0L
+    var result: CurrentWindowInsets? = null
 }
 
 private fun CurrentWindowInsets.isAllZero(density: Density): Boolean {
     if (!displayCutoutBoundingRects.isNullOrEmpty()) return false
-    return listOf(
-        systemBarsIgnoringVisibility,
-        navigationBarsIgnoringVisibility,
-        statusBars,
-        tappableElement,
-        systemGestures,
-        displayCutout
-    ).all { insets -> insets.values(density).all { it == 0 } }
+    return systemBarsIgnoringVisibility.packEdges(density) == 0L &&
+        navigationBarsIgnoringVisibility.packEdges(density) == 0L &&
+        statusBars.packEdges(density) == 0L &&
+        tappableElement.packEdges(density) == 0L &&
+        systemGestures.packEdges(density) == 0L &&
+        displayCutout.packEdges(density) == 0L
 }
 
-private fun WindowInsets.values(density: Density): List<Int> = listOf(
-    getLeft(density, LayoutDirection.Ltr),
-    getTop(density),
-    getRight(density, LayoutDirection.Ltr),
-    getBottom(density)
-)
+private fun WindowInsets.packEdges(density: Density): Long {
+    val left = getLeft(density, LayoutDirection.Ltr).coerceIn(0, 0xFFFF).toLong()
+    val top = getTop(density).coerceIn(0, 0xFFFF).toLong()
+    val right = getRight(density, LayoutDirection.Ltr).coerceIn(0, 0xFFFF).toLong()
+    val bottom = getBottom(density).coerceIn(0, 0xFFFF).toLong()
+    return (left shl 48) or (top shl 32) or (right shl 16) or bottom
+}
 
 @RequiresApi(Build.VERSION_CODES.R)
 private fun Context.currentWindowMetricsInsets(): CurrentWindowInsets? {
