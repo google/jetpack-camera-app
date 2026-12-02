@@ -262,6 +262,17 @@ class DebugLayoutReadoutTest {
             ).expectedLayoutRotationDegrees
         ).isEqualTo(270)
 
+        // OS-rotated landscape window (Win 270°) keeps its window counter-rotation (270°) even
+        // when the device tilts upside-down (Dev 180°, gravity 90°).
+        assertThat(
+            DebugLayoutReadoutState(
+                widthDp = 915,
+                heightDp = 412,
+                deviceRotation = DeviceRotation.Rotated180,
+                windowRotation = DeviceRotation.Rotated270
+            ).expectedLayoutRotationDegrees
+        ).isEqualTo(270)
+
         // Wide slim pane (883x276, Win 0°, Dev 0°) -> 270°; tall slim pane (276x883) -> 0°
         assertThat(
             DebugLayoutReadoutState(
@@ -358,6 +369,38 @@ class DebugLayoutReadoutTest {
         // UNKNOWN
         assertThat(DebugFormFactor.fromWindowDp(0, 800)).isEqualTo(DebugFormFactor.UNKNOWN)
         assertThat(DebugFormFactor.fromWindowDp(412, -1)).isEqualTo(DebugFormFactor.UNKNOWN)
+    }
+
+    @Test
+    fun isFullScreenCompactPhoneDebugWindow_recognizesEdgeToEdgePhoneExceedingScreenBounds() {
+        // Edge-to-edge full-screen landscape phone: containerSize (915x412dp) exceeds app-area
+        // screenWidthDp/screenHeightDp (840x390dp) due to system bars.
+        assertThat(
+            isFullScreenCompactPhoneDebugWindow(
+                widthDp = 915,
+                heightDp = 412,
+                smallestScreenWidthDp = 412,
+                screenWidthDp = 840,
+                screenHeightDp = 390,
+                isInMultiWindowMode = false,
+                windowContainerWidthDp = 915f,
+                windowContainerHeightDp = 412f
+            )
+        ).isTrue()
+
+        // Multi-window pane is never a full-screen compact phone.
+        assertThat(
+            isFullScreenCompactPhoneDebugWindow(
+                widthDp = 915,
+                heightDp = 412,
+                smallestScreenWidthDp = 412,
+                screenWidthDp = 840,
+                screenHeightDp = 390,
+                isInMultiWindowMode = true,
+                windowContainerWidthDp = 915f,
+                windowContainerHeightDp = 412f
+            )
+        ).isFalse()
     }
 
     private fun readNodeText(tag: String): String = composeTestRule

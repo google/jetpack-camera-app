@@ -39,6 +39,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowDisplay
 import org.robolectric.shadows.ShadowDisplayManager
 
 @RunWith(RobolectricTestRunner::class)
@@ -200,12 +202,35 @@ class RotationModifiersTest {
         assertThat(observedRotations.first())
             .isEqualTo(DeviceRotation.fromUiSurfaceRotation(Surface.ROTATION_90))
 
-        // After the configuration change replaced windowRotationState, a subsequent config-silent
-        // DisplayListener update (e.g. 180° flip) must still write through to the current state.
+        // A 90° DisplayListener-only change without a Configuration update must not prematurely
+        // update windowRotation ahead of resized layout constraints.
         composeTestRule.runOnIdle {
             ShadowDisplayManager.changeDisplay(Display.DEFAULT_DISPLAY, "+port")
         }
         composeTestRule.waitForIdle()
+        assertThat(observedRotations.last())
+            .isEqualTo(DeviceRotation.fromUiSurfaceRotation(Surface.ROTATION_90))
+
+        // Once Configuration catches up, windowRotation updates synchronously.
+        composeTestRule.runOnIdle {
+            config = Configuration(config).apply {
+                orientation = Configuration.ORIENTATION_PORTRAIT
+            }
+        }
+        composeTestRule.waitForIdle()
         assertThat(observedRotations.last()).isEqualTo(DeviceRotation.Natural)
+
+        // A config-silent 180° flip (ROTATION_0 -> ROTATION_180) delivered via DisplayListener
+        // updates windowRotation immediately.
+        val shadowDisplay = shadowOf(ShadowDisplay.getDefaultDisplay())
+        try {
+            composeTestRule.runOnIdle {
+                shadowDisplay.setRotation(Surface.ROTATION_180)
+            }
+            composeTestRule.waitForIdle()
+            assertThat(observedRotations.last()).isEqualTo(DeviceRotation.Rotated180)
+        } finally {
+            shadowDisplay.setRotation(Surface.ROTATION_0)
+        }
     }
 }

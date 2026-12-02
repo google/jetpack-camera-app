@@ -678,7 +678,7 @@ class CaptureScaffoldTest {
     }
 
     @Test
-    fun cameraSessionEffect_whileRecording_locksOrientation_restoresNoSensorOnCompactPhone() {
+    fun cameraSessionEffect_whileRecording_locksOrientation_andRestoresPreviousOrientation() {
         var isRecording by mutableStateOf(false)
         var hostActivity: Activity? = null
         val cameraController = FakeCameraController()
@@ -686,7 +686,7 @@ class CaptureScaffoldTest {
         composeTestRule.setContent {
             val activity = LocalActivity.current
             if (hostActivity == null && activity != null) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 hostActivity = activity
             }
             CameraSessionEffect(
@@ -699,23 +699,23 @@ class CaptureScaffoldTest {
 
         val activity = checkNotNull(hostActivity)
         assertThat(activity.requestedOrientation)
-            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
 
         composeTestRule.runOnIdle { isRecording = true }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
             .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_LOCKED)
 
-        // A full-screen compact phone (sw < 600dp) returns to its portrait-locked posture.
+        // External host activities retain their own requestedOrientation when recording ends.
         composeTestRule.runOnIdle { isRecording = false }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
-            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_NOSENSOR)
+            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
     }
 
     @Test
     @Config(qualifiers = "sw800dp-w800dp-h1280dp")
-    fun cameraSessionEffect_whileRecording_locksOrientation_restoresUnspecifiedOnLargeScreen() {
+    fun cameraSessionEffect_whileRecording_invokesHostUnlockCallbackWhenProvided() {
         var isRecording by mutableStateOf(false)
         var hostActivity: Activity? = null
         val cameraController = FakeCameraController()
@@ -723,27 +723,34 @@ class CaptureScaffoldTest {
         composeTestRule.setContent {
             val activity = LocalActivity.current
             if (hostActivity == null && activity != null) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
                 hostActivity = activity
             }
-            CameraSessionEffect(
-                cameraController = cameraController,
-                enabled = true,
-                isRecording = isRecording
-            )
+            CompositionLocalProvider(
+                LocalRestoreRequestedOrientation provides { targetActivity ->
+                    targetActivity.requestedOrientation =
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            ) {
+                CameraSessionEffect(
+                    cameraController = cameraController,
+                    enabled = true,
+                    isRecording = isRecording
+                )
+            }
         }
         composeTestRule.waitForIdle()
 
         val activity = checkNotNull(hostActivity)
         assertThat(activity.requestedOrientation)
-            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_NOSENSOR)
 
         composeTestRule.runOnIdle { isRecording = true }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
             .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_LOCKED)
 
-        // Large screens (sw >= 600dp) follow the sensor again once recording ends.
+        // Host posture restore callback overrides the pre-recording orientation after unlocking.
         composeTestRule.runOnIdle { isRecording = false }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)

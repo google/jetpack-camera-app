@@ -25,6 +25,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -307,6 +308,18 @@ private class PreviousDebugFormFactorHolder(var formFactor: DebugFormFactor? = n
 @Composable
 fun rememberDebugFormFactor(widthDp: Int, heightDp: Int): DebugFormFactor {
     val configuration = LocalConfiguration.current
+    val density = LocalDensity.current
+    val containerSize = LocalWindowInfo.current.containerSize
+    val windowContainerWidthDp = if (containerSize.width > 0) {
+        with(density) { containerSize.width.toDp().value }
+    } else {
+        Float.NaN
+    }
+    val windowContainerHeightDp = if (containerSize.height > 0) {
+        with(density) { containerSize.height.toDp().value }
+    } else {
+        Float.NaN
+    }
     val context = LocalContext.current
     val activity = LocalActivity.current ?: remember(context) { context.findDebugActivity() }
 
@@ -325,16 +338,16 @@ fun rememberDebugFormFactor(widthDp: Int, heightDp: Int): DebugFormFactor {
         }
     }
 
-    val isFullScreenCompactPhone =
-        !(isInMultiWindowMode || activity?.isInMultiWindowMode == true) &&
-            configuration.smallestScreenWidthDp in
-            DebugFormFactor.MIN_VALID_SMALLEST_SCREEN_WIDTH_DP until
-            DebugFormFactor.MEDIUM_WIDTH_BREAKPOINT_DP &&
-            maxOf(widthDp, heightDp) >= DebugFormFactor.SHORT_BREAKPOINT_DP &&
-            abs(widthDp - configuration.screenWidthDp) <=
-            DebugFormFactor.FULL_SCREEN_DIMENSION_TOLERANCE_DP &&
-            abs(heightDp - configuration.screenHeightDp) <=
-            DebugFormFactor.FULL_SCREEN_DIMENSION_TOLERANCE_DP
+    val isFullScreenCompactPhone = isFullScreenCompactPhoneDebugWindow(
+        widthDp = widthDp,
+        heightDp = heightDp,
+        smallestScreenWidthDp = configuration.smallestScreenWidthDp,
+        screenWidthDp = configuration.screenWidthDp,
+        screenHeightDp = configuration.screenHeightDp,
+        isInMultiWindowMode = isInMultiWindowMode || (activity?.isInMultiWindowMode == true),
+        windowContainerWidthDp = windowContainerWidthDp,
+        windowContainerHeightDp = windowContainerHeightDp
+    )
 
     val previousHolder = remember { PreviousDebugFormFactorHolder() }
     val resolved = DebugFormFactor.fromWindowDp(
@@ -347,6 +360,38 @@ fun rememberDebugFormFactor(widthDp: Int, heightDp: Int): DebugFormFactor {
         previousHolder.formFactor = resolved
     }
     return resolved
+}
+
+internal fun isFullScreenCompactPhoneDebugWindow(
+    widthDp: Int,
+    heightDp: Int,
+    smallestScreenWidthDp: Int,
+    screenWidthDp: Int,
+    screenHeightDp: Int,
+    isInMultiWindowMode: Boolean,
+    windowContainerWidthDp: Float = Float.NaN,
+    windowContainerHeightDp: Float = Float.NaN
+): Boolean {
+    if (isInMultiWindowMode) return false
+    if (
+        smallestScreenWidthDp !in DebugFormFactor.MIN_VALID_SMALLEST_SCREEN_WIDTH_DP until
+        DebugFormFactor.MEDIUM_WIDTH_BREAKPOINT_DP
+    ) {
+        return false
+    }
+    if (maxOf(widthDp, heightDp) < DebugFormFactor.SHORT_BREAKPOINT_DP) return false
+    val tolerance = DebugFormFactor.FULL_SCREEN_DIMENSION_TOLERANCE_DP
+    val matchesScreenBounds = abs(widthDp - screenWidthDp) <= tolerance &&
+        abs(heightDp - screenHeightDp) <= tolerance
+    val matchesEdgeToEdgeWindow = !windowContainerWidthDp.isNaN() &&
+        !windowContainerHeightDp.isNaN() &&
+        windowContainerWidthDp > 0f &&
+        windowContainerHeightDp > 0f &&
+        abs(widthDp - windowContainerWidthDp) <= tolerance &&
+        abs(heightDp - windowContainerHeightDp) <= tolerance &&
+        widthDp >= screenWidthDp - tolerance &&
+        heightDp >= screenHeightDp - tolerance
+    return matchesScreenBounds || matchesEdgeToEdgeWindow
 }
 
 private tailrec fun Context.findDebugActivity(): Activity? = when (this) {
@@ -418,12 +463,12 @@ data class DebugLayoutReadoutState(
         }
 
     private fun resolveHorizontalLayoutRotationDegrees(): Int {
-        val gravity = iconRotationDegrees
         val counter =
             ((windowRotation.toWindowCounterRotationDegrees().toInt() % 360) + 360) % 360
+        val gravity = iconRotationDegrees
         return when {
-            gravity == 90 || gravity == 270 -> gravity
             counter == 90 || counter == 270 -> counter
+            gravity == 90 || gravity == 270 -> gravity
             else -> DEFAULT_WIDE_COMPACT_LAYOUT_ROTATION_DEGREES
         }
     }
@@ -442,7 +487,8 @@ data class DebugLayoutReadoutState(
 @Composable
 internal fun DebugLayoutReadout(
     state: DebugLayoutReadoutState? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    disableAnimations: Boolean = false
 ) {
     val resolvedState = if (state != null) {
         state
@@ -556,6 +602,7 @@ internal fun DebugLayoutReadout(
             )
             DebugUpwardTriangleIndicator(
                 rotationDegrees = resolvedState.iconRotationDegrees,
+                disableAnimations = disableAnimations,
                 modifier = Modifier.testTag(DEBUG_ICON_ROTATION_INDICATOR_TAG)
             )
         }
@@ -567,19 +614,24 @@ internal fun DebugLayoutReadout(
  * points upward against physical gravity inside the current window.
  */
 @Composable
-private fun DebugUpwardTriangleIndicator(rotationDegrees: Int, modifier: Modifier = Modifier) {
+private fun DebugUpwardTriangleIndicator(
+    rotationDegrees: Int,
+    modifier: Modifier = Modifier,
+    disableAnimations: Boolean = false
+) {
     val targetAngle = rotationDegrees.toFloat()
     val angleHolder = remember { CumulativeAngleHolder(targetAngle) }
     val currentNormalized = ((angleHolder.cumulativeTargetDegrees % 360f) + 360f) % 360f
     var delta = targetAngle - currentNormalized
     if (delta > 180f) delta -= 360f
     if (delta <= -180f) delta += 360f
-    if (delta != 0f) {
-        angleHolder.cumulativeTargetDegrees += delta
+    val nextTarget = angleHolder.cumulativeTargetDegrees + delta
+    SideEffect {
+        angleHolder.cumulativeTargetDegrees = nextTarget
     }
     val animatedDegrees = animateFloatAsState(
-        targetValue = angleHolder.cumulativeTargetDegrees,
-        animationSpec = tween(durationMillis = 300),
+        targetValue = nextTarget,
+        animationSpec = if (disableAnimations) snap() else tween(durationMillis = 300),
         label = "DebugUpwardTriangleRotation"
     )
     val triangleColor = LocalContentColor.current
@@ -674,7 +726,8 @@ fun DebugOverlay(
     debugUiState: DebugUiState.Enabled,
     vararg extraControls: @Composable () -> Unit,
     debugController: DebugController,
-    layoutReadoutState: DebugLayoutReadoutState? = null
+    layoutReadoutState: DebugLayoutReadoutState? = null,
+    disableAnimations: Boolean = false
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.padding(top = 100.dp)) {
@@ -687,7 +740,8 @@ fun DebugOverlay(
                     debugUiState = debugUiState,
                     onToggleDebugOverlay = debugController::toggleDebugOverlay,
                     extraControls = extraControls,
-                    layoutReadoutState = layoutReadoutState
+                    layoutReadoutState = layoutReadoutState,
+                    disableAnimations = disableAnimations
                 )
             }
         }
@@ -711,7 +765,8 @@ private fun DebugConsole(
     onToggleDebugOverlay: () -> Unit,
     vararg extraControls: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    layoutReadoutState: DebugLayoutReadoutState? = null
+    layoutReadoutState: DebugLayoutReadoutState? = null,
+    disableAnimations: Boolean = false
 ) {
     Column(modifier = modifier) {
         FlowRow(
@@ -727,7 +782,7 @@ private fun DebugConsole(
             modifier = Modifier,
             primaryZoomRatio = debugUiState.currentPrimaryZoomRatio
         )
-        DebugLayoutReadout(state = layoutReadoutState)
+        DebugLayoutReadout(state = layoutReadoutState, disableAnimations = disableAnimations)
     }
 }
 
