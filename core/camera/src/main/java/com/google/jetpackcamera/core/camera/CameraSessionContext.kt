@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
  * Context that can be shared by all functions in a camera session.
  *
  * Can be used to confer context (such as reactive state or session-wide parameters)
- * on context receivers using [with] in a camera session.
+ * to extension functions using [with] in a camera session.
  */
 @InternalCameraApi
 data class CameraSessionContext(
@@ -57,5 +57,11 @@ data class CameraSessionContext(
     val captureSubModeProviders: Map<CaptureSubModeFeatureKey, CaptureSubModeProvider> =
         emptyMap(),
     val sessionSettings: PerpetualSessionSettings? = null,
-    val perLensConstraints: Map<LensFacing, CameraConstraints> = emptyMap()
+    val perLensConstraints: Map<LensFacing, CameraConstraints> = emptyMap(),
+    /**
+     * The maximum number of still captures the host application allows in flight at once. The
+     * effective limit is the lower of this and the active capture sub-mode's
+     * [com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider.maxInFlightCaptures].
+     */
+    val maxInFlightCaptures: Int = DEFAULT_MAX_IN_FLIGHT_CAPTURES
 ) : CameraSessionScope
