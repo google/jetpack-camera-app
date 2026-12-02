@@ -45,6 +45,7 @@ import com.google.jetpackcamera.ui.components.capture.CaptureScaffoldDefaults
 import com.google.jetpackcamera.ui.components.capture.CaptureScaffoldLayout
 import com.google.jetpackcamera.ui.components.capture.LOADING_CAPTURE_UI_STATE_SKELETON
 import com.google.jetpackcamera.ui.components.capture.LocalActiveCaptureLayout
+import com.google.jetpackcamera.ui.components.capture.LocalDisableAnimations
 import com.google.jetpackcamera.ui.components.capture.PauseResumeToggleButton
 import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.rememberWindowRotation
@@ -193,11 +194,10 @@ fun PreviewScreen(
         },
         overlay = { slotModifier ->
             if (currentDebugUiState is DebugUiState.Enabled) {
-                val (widthDp, heightDp) = with(LocalDensity.current) {
-                    val containerSize = LocalWindowInfo.current.containerSize
-                    containerSize.width.toDp().value.roundToInt() to
-                        containerSize.height.toDp().value.roundToInt()
-                }
+                val density = LocalDensity.current
+                val containerSize = LocalWindowInfo.current.containerSize
+                val widthDp = with(density) { containerSize.width.toDp().value.roundToInt() }
+                val heightDp = with(density) { containerSize.height.toDp().value.roundToInt() }
                 val formFactor = rememberDebugFormFactor(widthDp = widthDp, heightDp = heightDp)
                 val layoutReadoutState = DebugLayoutReadoutState(
                     widthDp = widthDp,
@@ -232,7 +232,8 @@ fun PreviewScreen(
                         )
                     },
                     debugController = debugController,
-                    layoutReadoutState = layoutReadoutState
+                    layoutReadoutState = layoutReadoutState,
+                    disableAnimations = LocalDisableAnimations.current
                 )
             }
         }

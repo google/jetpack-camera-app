@@ -18,6 +18,7 @@ package com.google.jetpackcamera.ui.components.capture
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
@@ -34,7 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -103,13 +106,32 @@ fun rememberWindowRotation(): DeviceRotation {
     val view = LocalView.current
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val windowRotationState = remember(configuration, view, context) {
-        mutableStateOf(readCurrentDisplayRotation(view, context))
+    val holder = remember(view, context) {
+        WindowRotationHolder(
+            lastConfiguration = configuration,
+            state = mutableStateOf(readCurrentDisplayRotation(view, context))
+        )
     }
-    val currentWindowRotationState by rememberUpdatedState(windowRotationState)
+    // Always read holder.state.value unconditionally so Compose keeps observing DisplayListener
+    // updates even across compositions where LocalConfiguration changed.
+    val stateValue = holder.state.value
+    val configChanged = holder.lastConfiguration !== configuration
+    val effectiveRotation = if (configChanged) {
+        readCurrentDisplayRotation(view, context)
+    } else {
+        stateValue
+    }
+    SideEffect {
+        if (configChanged) {
+            holder.lastConfiguration = configuration
+            if (holder.state.value != effectiveRotation) {
+                holder.state.value = effectiveRotation
+            }
+        }
+    }
 
     LifecycleStartEffect(view, context) {
-        val displayManager = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val displayManager = context.getSystemService(DisplayManager::class.java)
         val listener = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) = Unit
             override fun onDisplayRemoved(displayId: Int) = Unit
@@ -117,15 +139,23 @@ fun rememberWindowRotation(): DeviceRotation {
                 val targetDisplayId = view.display?.displayId ?: Display.DEFAULT_DISPLAY
                 if (displayId == targetDisplayId) {
                     val updated = readCurrentDisplayRotation(view, context)
-                    if (updated != currentWindowRotationState.value) {
-                        currentWindowRotationState.value = updated
+                    val prev = holder.state.value
+                    val delta = (
+                        updated.toClockwiseRotationDegrees() -
+                            prev.toClockwiseRotationDegrees() + 360
+                        ) % 360
+                    // Only apply 180° flips immediately (they do not trigger Configuration
+                    // changes); 90°/270° turns wait for LocalConfiguration so window rotation
+                    // stays synchronized with resized layout constraints.
+                    if (delta == 180) {
+                        holder.state.value = updated
                     }
                 }
             }
         }
         val current = readCurrentDisplayRotation(view, context)
-        if (current != currentWindowRotationState.value) {
-            currentWindowRotationState.value = current
+        if (current != holder.state.value) {
+            holder.state.value = current
         }
         displayManager?.registerDisplayListener(listener, null)
         onStopOrDispose {
@@ -133,8 +163,13 @@ fun rememberWindowRotation(): DeviceRotation {
         }
     }
 
-    return windowRotationState.value
+    return effectiveRotation
 }
+
+private class WindowRotationHolder(
+    var lastConfiguration: Configuration,
+    val state: MutableState<DeviceRotation>
+)
 
 private fun readCurrentDisplayRotation(view: View, context: Context): DeviceRotation {
     val surfaceRotation = runCatching {
@@ -253,25 +288,25 @@ fun rememberGravityRotationState(
     }
 
     val windowRotationChanged = holder.previousWindowRotation != windowRotation
-    if (windowRotationChanged) {
-        holder.previousWindowRotation = windowRotation
-    }
-
     val currentMod = ((holder.continuousTarget % 360f) + 360f) % 360f
     val rawDelta = ((targetClockwiseDegrees - currentMod + 540f) % 360f) - 180f
     val isHalfTurnFlip = rawDelta == -180f || rawDelta == 180f
     val delta = if (rawDelta == -180f) 180f else rawDelta
     val snapCurrentTransition = windowRotationChanged || isHalfTurnFlip
-    if (delta != 0f) {
-        holder.continuousTarget += delta
+    val nextTarget = holder.continuousTarget + delta
+    SideEffect {
+        if (windowRotationChanged) {
+            holder.previousWindowRotation = windowRotation
+        }
+        holder.continuousTarget = nextTarget
     }
 
     val disableAnimations = LocalDisableAnimations.current
     if (!animateQuarterTurns || disableAnimations) {
-        return rememberUpdatedState(holder.continuousTarget)
+        return rememberUpdatedState(nextTarget)
     }
     return animateFloatAsState(
-        targetValue = holder.continuousTarget,
+        targetValue = nextTarget,
         animationSpec = if (snapCurrentTransition) {
             snap()
         } else {

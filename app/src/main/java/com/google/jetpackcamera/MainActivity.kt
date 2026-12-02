@@ -73,6 +73,7 @@ import com.google.jetpackcamera.model.ImageCaptureEvent
 import com.google.jetpackcamera.model.VideoCaptureEvent
 import com.google.jetpackcamera.ui.JcaApp
 import com.google.jetpackcamera.ui.components.capture.LocalDisableAnimations
+import com.google.jetpackcamera.ui.components.capture.LocalRestoreRequestedOrientation
 import com.google.jetpackcamera.ui.theme.JetpackCameraTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -93,6 +94,10 @@ private const val LARGE_SCREEN_MIN_WIDTH_DP = 600
  * gravity without triggering a system window rotation. Multi-window panes and large screens
  * (`smallestScreenWidthDp >= 600`) use [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED] so the OS
  * does not apply 1:1 portrait compatibility letterboxing.
+ *
+ * Note: Full-screen short compact displays (e.g. flip cover screens with `smallestScreenWidthDp <
+ * 600`) intentionally remain under [ActivityInfo.SCREEN_ORIENTATION_NOSENSOR] for now so their UI
+ * stays unrotated; this behavior should be aligned with UX/design and verified manually on device.
  */
 @VisibleForTesting
 internal fun resolveRequestedOrientation(
@@ -157,7 +162,15 @@ class MainActivity : ComponentActivity() {
         Log.d(TAG, "LocalDisableAnimations: $disableAnimations")
 
         setContent {
-            CompositionLocalProvider(LocalDisableAnimations provides disableAnimations) {
+            CompositionLocalProvider(
+                LocalDisableAnimations provides disableAnimations,
+                LocalRestoreRequestedOrientation provides {
+                    updateRequestedOrientation(
+                        configuration = resources.configuration,
+                        forceUnlock = true
+                    )
+                }
+            ) {
                 when (uiState) {
                     Loading -> {
                         Column(
@@ -227,13 +240,14 @@ class MainActivity : ComponentActivity() {
 
     private fun updateRequestedOrientation(
         configuration: Configuration,
-        multiWindowMode: Boolean = isInMultiWindowMode
+        multiWindowMode: Boolean = isInMultiWindowMode,
+        forceUnlock: Boolean = false
     ) {
         val targetOrientation = resolveRequestedOrientation(
             isInMultiWindowMode = multiWindowMode,
             smallestScreenWidthDp = configuration.smallestScreenWidthDp
         )
-        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED &&
+        if ((forceUnlock || requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED) &&
             requestedOrientation != targetOrientation
         ) {
             requestedOrientation = targetOrientation

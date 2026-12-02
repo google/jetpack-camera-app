@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -50,6 +51,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -61,7 +63,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -70,6 +76,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.AudioStreamState
 import com.google.jetpackcamera.core.camera.InitialRecordingSettings
 import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
@@ -99,6 +106,7 @@ import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
 import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomUiState
+import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 import java.util.LinkedList
 import org.junit.Rule
@@ -670,7 +678,7 @@ class CaptureScaffoldTest {
     }
 
     @Test
-    fun cameraSessionEffect_whileRecording_locksOrientation_restoresNoSensorOnCompactPhone() {
+    fun cameraSessionEffect_whileRecording_locksOrientation_andRestoresPreviousOrientation() {
         var isRecording by mutableStateOf(false)
         var hostActivity: Activity? = null
         val cameraController = FakeCameraController()
@@ -678,7 +686,7 @@ class CaptureScaffoldTest {
         composeTestRule.setContent {
             val activity = LocalActivity.current
             if (hostActivity == null && activity != null) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 hostActivity = activity
             }
             CameraSessionEffect(
@@ -691,23 +699,23 @@ class CaptureScaffoldTest {
 
         val activity = checkNotNull(hostActivity)
         assertThat(activity.requestedOrientation)
-            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
 
         composeTestRule.runOnIdle { isRecording = true }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
             .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_LOCKED)
 
-        // A full-screen compact phone (sw < 600dp) returns to its portrait-locked posture.
+        // External host activities retain their own requestedOrientation when recording ends.
         composeTestRule.runOnIdle { isRecording = false }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
-            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_NOSENSOR)
+            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
     }
 
     @Test
     @Config(qualifiers = "sw800dp-w800dp-h1280dp")
-    fun cameraSessionEffect_whileRecording_locksOrientation_restoresUnspecifiedOnLargeScreen() {
+    fun cameraSessionEffect_whileRecording_invokesHostUnlockCallbackWhenProvided() {
         var isRecording by mutableStateOf(false)
         var hostActivity: Activity? = null
         val cameraController = FakeCameraController()
@@ -715,27 +723,34 @@ class CaptureScaffoldTest {
         composeTestRule.setContent {
             val activity = LocalActivity.current
             if (hostActivity == null && activity != null) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
                 hostActivity = activity
             }
-            CameraSessionEffect(
-                cameraController = cameraController,
-                enabled = true,
-                isRecording = isRecording
-            )
+            CompositionLocalProvider(
+                LocalRestoreRequestedOrientation provides { targetActivity ->
+                    targetActivity.requestedOrientation =
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            ) {
+                CameraSessionEffect(
+                    cameraController = cameraController,
+                    enabled = true,
+                    isRecording = isRecording
+                )
+            }
         }
         composeTestRule.waitForIdle()
 
         val activity = checkNotNull(hostActivity)
         assertThat(activity.requestedOrientation)
-            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
+            .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_NOSENSOR)
 
         composeTestRule.runOnIdle { isRecording = true }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
             .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_LOCKED)
 
-        // Large screens (sw >= 600dp) follow the sensor again once recording ends.
+        // Host posture restore callback overrides the pre-recording orientation after unlocking.
         composeTestRule.runOnIdle { isRecording = false }
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
@@ -1490,6 +1505,66 @@ class CaptureScaffoldTest {
         scaffoldState = null
         restorationTester.emulateSavedInstanceStateRestore()
         assertThat(scaffoldState!!.isQuickSettingsOpen).isFalse()
+    }
+
+    @Config(qualifiers = "sw800dp-w1400dp-h1400dp-mdpi")
+    @Test
+    fun captureScaffold_centersPreviewDisplayVerticallyInSideRailPostures() {
+        var containerSize by mutableStateOf(DpSize(1280.dp, 800.dp))
+        val previewUiState = LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+            previewDisplayUiState = PreviewDisplayUiState(
+                lastBlinkTimeStamp = 0L,
+                aspectRatioUiState = AspectRatioUiState.Available(
+                    selectedAspectRatio = AspectRatio.NINE_SIXTEEN,
+                    availableAspectRatios = listOf(
+                        SingleSelectableUiState.SelectableUi(AspectRatio.NINE_SIXTEEN)
+                    )
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true
+                ) {
+                    CaptureScaffold(
+                        modifier = Modifier.size(containerSize),
+                        captureUiState = { previewUiState },
+                        surfaceRequest = null
+                    )
+                }
+            }
+        }
+
+        // Tablet landscape (1280x800, 16:9 -> 1280x720 centered at y = [40, 760]).
+        composeTestRule.waitForIdle()
+        val tabletBounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getBoundsInRoot()
+        assertThat(tabletBounds.width.value).isWithin(1f).of(1280f)
+        assertThat(tabletBounds.height.value).isWithin(1f).of(720f)
+        assertThat(tabletBounds.top.value).isWithin(1f).of(40f)
+        assertThat(tabletBounds.bottom.value).isWithin(1f).of(760f)
+
+        // Unfolded foldable (883x852, 16:9 -> 883x496.7 centered vertically).
+        containerSize = DpSize(883.dp, 852.dp)
+        composeTestRule.waitForIdle()
+        val foldableBounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getBoundsInRoot()
+        assertThat(foldableBounds.width.value).isWithin(1f).of(883f)
+        assertThat(foldableBounds.top.value)
+            .isWithin(1f)
+            .of((852f - foldableBounds.height.value) / 2f)
+
+        // Compact short (360x360, 9:16 portrait -> 202.5x360 or 16:9; verify centered on both axes).
+        containerSize = DpSize(360.dp, 360.dp)
+        composeTestRule.waitForIdle()
+        val shortBounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getBoundsInRoot()
+        assertThat(shortBounds.top.value)
+            .isWithin(1f)
+            .of((360f - shortBounds.height.value) / 2f)
+        assertThat(shortBounds.left.value)
+            .isWithin(1f)
+            .of((360f - shortBounds.width.value) / 2f)
     }
 
     private companion object {
