@@ -61,6 +61,27 @@ Pixel 8 (API 34) emulators which can be used to run instrumentation tests with:
 `$ ./gradlew pixel2Api28StableDebugAndroidTest` and
 `$ ./gradlew pixel8Api34StableDebugAndroidTest`
 
+# Versioning 🏷️
+
+The app version follows [Semantic Versioning](https://semver.org/) and has the form
+`<major>.<minor>.<revision>`, for example `1.0.393`. The major and minor version are set in
+[`version.properties`](version.properties). The revision is the number of commits in the history of
+the commit that was built (`git rev-list --count HEAD`), so every commit merged into `main` has a
+higher revision. The revision is computed during the build and requires the full git history.
+
+Some builds use a different form:
+
+* Pull request builds use `<major>.<minor>.0-pr.<number>`, for example `1.0.0-pr.662`, because they
+  are built from a merge commit that is not on `main`. Their version code is the commit count of
+  the `main` commit they merge into, so they install over earlier builds of `main`, and the build
+  of the merged change installs over them.
+* Builds from shallow clones or source archives, where the revision is unknown, use
+  `<major>.<minor>.0-unknown`.
+* Builds with uncommitted changes append `+modified`, for example `1.0.393+modified`.
+
+The version name of an installed build can be read with
+`adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
+
 # Features ✨🧰✨
 
 This section provides a detailed overview of the camera app's features, highlighting its
