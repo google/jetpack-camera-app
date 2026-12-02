@@ -24,6 +24,7 @@ import android.os.Build
 import android.view.Display
 import android.view.Surface
 import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -62,6 +63,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.jetpackcamera.model.DeviceRotation
+import java.util.WeakHashMap
 
 private const val UI_ROTATION_DURATION_MS = 250
 internal val DefaultGravityRotationState: State<Float> = mutableFloatStateOf(0f)
@@ -428,18 +430,22 @@ fun Modifier.counterRotateToPortrait(windowRotation: DeviceRotation): Modifier =
  * [windowRotation] coordinate frame into the canonical portrait (`0°`) coordinate frame used inside
  * [counterRotateToPortrait].
  *
+ * Intended for physical, layout-direction-independent system [WindowInsets] (such as status bars,
+ * navigation bars, system gestures, and display cutouts). In [DeviceRotation.Natural], horizontal
+ * lookups preserve the caller's [LayoutDirection].
+ *
  * @property baseInsets Underlying host [WindowInsets] in the OS window's coordinate frame.
  * @property windowRotation Effective [DeviceRotation] applied by the enclosing counter-rotated
  *   container.
  */
 @Immutable
-class PortraitWindowInsets(
+internal class PortraitWindowInsets(
     private val baseInsets: WindowInsets,
     private val windowRotation: DeviceRotation
 ) : WindowInsets {
     override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int =
         when (windowRotation) {
-            DeviceRotation.Natural -> baseInsets.getLeft(density, LayoutDirection.Ltr)
+            DeviceRotation.Natural -> baseInsets.getLeft(density, layoutDirection)
             DeviceRotation.Rotated270 -> baseInsets.getBottom(density)
             DeviceRotation.Rotated90 -> baseInsets.getTop(density)
             DeviceRotation.Rotated180 -> baseInsets.getRight(density, LayoutDirection.Ltr)
@@ -454,7 +460,7 @@ class PortraitWindowInsets(
 
     override fun getRight(density: Density, layoutDirection: LayoutDirection): Int =
         when (windowRotation) {
-            DeviceRotation.Natural -> baseInsets.getRight(density, LayoutDirection.Ltr)
+            DeviceRotation.Natural -> baseInsets.getRight(density, layoutDirection)
             DeviceRotation.Rotated270 -> baseInsets.getTop(density)
             DeviceRotation.Rotated90 -> baseInsets.getBottom(density)
             DeviceRotation.Rotated180 -> baseInsets.getLeft(density, LayoutDirection.Ltr)
@@ -491,14 +497,21 @@ class PortraitWindowInsets(
  *   container.
  * @return A [PortraitWindowInsets] remapping all four edges into portrait coordinates.
  */
-fun WindowInsets.toPortraitWindowInsets(windowRotation: DeviceRotation): WindowInsets =
+internal fun WindowInsets.toPortraitWindowInsets(windowRotation: DeviceRotation): WindowInsets =
     PortraitWindowInsets(this, windowRotation)
+
+private class SeamlessRotationWindowEntry(
+    val previousAnimation: Int,
+    var activeCount: Int = 0
+)
+
+private val seamlessRotationWindows = WeakHashMap<Window, SeamlessRotationWindowEntry>()
 
 /**
  * Requests [WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS] on the host [Activity] window
- * on API 26+ while [enabled] is `true`, restoring the previous window rotation animation on
- * disposal so counter-rotated compact camera chrome transitions across OS window rotations without
- * a crossfade jump.
+ * on API 26+ while [enabled] is `true`, restoring the previous window rotation animation once the
+ * last active owner for that [Window] disposes so counter-rotated compact camera chrome transitions
+ * across OS window rotations without a crossfade jump.
  */
 @Composable
 internal fun SeamlessRotationAnimationEffect(enabled: Boolean = true) {
@@ -507,15 +520,27 @@ internal fun SeamlessRotationAnimationEffect(enabled: Boolean = true) {
     DisposableEffect(activity, enabled) {
         val window = activity?.window
         if (enabled && window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val previousAnimation = window.attributes.rotationAnimation
-            if (previousAnimation != WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS) {
+            val entry = seamlessRotationWindows.getOrPut(window) {
+                SeamlessRotationWindowEntry(previousAnimation = window.attributes.rotationAnimation)
+            }
+            if (entry.activeCount == 0 &&
+                entry.previousAnimation != WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+            ) {
                 window.attributes = window.attributes.apply {
                     rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
                 }
             }
+            entry.activeCount++
             onDispose {
-                window.attributes = window.attributes.apply {
-                    rotationAnimation = previousAnimation
+                val activeEntry = seamlessRotationWindows[window]
+                if (activeEntry != null) {
+                    activeEntry.activeCount--
+                    if (activeEntry.activeCount <= 0) {
+                        seamlessRotationWindows.remove(window)
+                        window.attributes = window.attributes.apply {
+                            rotationAnimation = activeEntry.previousAnimation
+                        }
+                    }
                 }
             }
         } else {
