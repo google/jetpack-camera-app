@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -37,6 +38,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.controller.CameraController
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 /**
  * Optional host callback invoked by [CameraSessionEffect] when unlocking a recording orientation
@@ -132,6 +135,16 @@ fun CameraSessionEffect(
 
         LaunchedEffect(cameraController, context, lifecycleOwner) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    snapshotFlow { currentWindowRotation }
+                        .distinctUntilChanged()
+                        .collect { rotation ->
+                            if (rotation != lastDeliveredWindowRotation) {
+                                lastDeliveredWindowRotation = rotation
+                                cameraController.setWindowRotation(rotation)
+                            }
+                        }
+                }
                 debouncedOrientationFlow(context).collect { rotation ->
                     pendingRotation = rotation
                     if (!currentIsRecording) {
@@ -139,15 +152,6 @@ fun CameraSessionEffect(
                         cameraController.setDisplayRotation(rotation)
                         currentOnDeviceRotationChanged(rotation)
                     }
-                }
-            }
-        }
-
-        LaunchedEffect(cameraController, lifecycleOwner, windowRotation) {
-            lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                if (windowRotation != lastDeliveredWindowRotation) {
-                    lastDeliveredWindowRotation = windowRotation
-                    cameraController.setWindowRotation(windowRotation)
                 }
             }
         }

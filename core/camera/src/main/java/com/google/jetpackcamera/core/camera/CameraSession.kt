@@ -811,16 +811,20 @@ fun CameraSessionContext.applyDeviceRotation(
  * Updates [Preview.setTargetRotation] in place when [TransientSessionSettings.windowRotation]
  * changes, without rebinding the camera session.
  *
- * Depends on CameraX fixes `aosp/4408335`, `aosp/4408336`, and `aosp/4408337`, which dynamically
- * recalculate [ViewPort] and StreamSharing crop/rotation when [Preview.setTargetRotation] is
- * updated on a bound use case.
+ * Updating [Preview.setTargetRotation] refreshes the [androidx.camera.core.SurfaceRequest]
+ * transformation metadata consumed by `CameraXViewfinder` (CameraX `1.8.0-SNAPSHOT` handles
+ * display-rotation tracking and StreamSharing `preAppliedSourceRotation`), while the initial
+ * [ViewPort] crop rect remains in sensor coordinates for the active session and
+ * [updatePreviewOrientation] keeps [CameraState.isPreviewLandscape] synchronized.
  */
 @InternalCameraApi
 @MainThread
 fun applyWindowRotation(windowRotation: DeviceRotation, useCaseGroup: UseCaseGroup) {
     val targetRotation = windowRotation.toUiSurfaceRotation()
-    useCaseGroup.useCases.filterIsInstance<Preview>().forEach { preview ->
-        preview.targetRotation = targetRotation
+    for (useCase in useCaseGroup.useCases) {
+        if (useCase is Preview) {
+            useCase.targetRotation = targetRotation
+        }
     }
 }
 

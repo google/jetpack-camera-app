@@ -774,6 +774,77 @@ class CaptureScaffoldTest {
     }
 
     @Test
+    fun cameraSessionEffect_windowRotationUpdates_skipRestartAndPauseWhenStopped() {
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        val events = mutableListOf<String>()
+        val deliveredDisplayRotations = mutableListOf<DeviceRotation>()
+        val deliveredWindowRotations = mutableListOf<DeviceRotation>()
+        val cameraController = FakeCameraController(
+            startCameraAction = { events += "startCamera" },
+            setDisplayRotationAction = { deliveredDisplayRotations += it },
+            setWindowRotationAction = {
+                events += "setWindowRotation:$it"
+                deliveredWindowRotations += it
+            }
+        )
+        val lifecycleOwner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle = registry
+        }
+        lifecycleOwner.registry.currentState = Lifecycle.State.STARTED
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
+                CameraSessionEffect(
+                    cameraController = cameraController,
+                    enabled = true,
+                    windowRotation = windowRotation
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        val initialDisplayDeliveries = deliveredDisplayRotations.size
+        assertThat(initialDisplayDeliveries).isEqualTo(1)
+        assertThat(deliveredWindowRotations).containsExactly(DeviceRotation.Natural)
+
+        // Updating windowRotation while STARTED delivers via snapshotFlow without restarting
+        // repeatOnLifecycle or re-emitting debouncedOrientationFlow.
+        composeTestRule.runOnIdle { windowRotation = DeviceRotation.Rotated90 }
+        composeTestRule.waitForIdle()
+        assertThat(deliveredWindowRotations)
+            .containsExactly(DeviceRotation.Natural, DeviceRotation.Rotated90)
+            .inOrder()
+        assertThat(deliveredDisplayRotations).hasSize(initialDisplayDeliveries)
+
+        // While STOPPED, windowRotation updates are not delivered until ON_START, where the latest
+        // rotation is seeded before startCamera().
+        composeTestRule.runOnIdle {
+            lifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            windowRotation = DeviceRotation.Rotated270
+        }
+        composeTestRule.waitForIdle()
+        assertThat(deliveredWindowRotations)
+            .containsExactly(DeviceRotation.Natural, DeviceRotation.Rotated90)
+            .inOrder()
+
+        events.clear()
+        composeTestRule.runOnIdle {
+            lifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        }
+        composeTestRule.waitForIdle()
+        assertThat(events)
+            .containsExactly("setWindowRotation:Rotated270", "startCamera")
+            .inOrder()
+        assertThat(deliveredWindowRotations)
+            .containsExactly(
+                DeviceRotation.Natural,
+                DeviceRotation.Rotated90,
+                DeviceRotation.Rotated270
+            )
+            .inOrder()
+    }
+
+    @Test
     @Config(qualifiers = "sw800dp-w800dp-h1280dp")
     fun cameraSessionEffect_whileRecording_invokesHostUnlockCallbackWhenProvided() {
         var isRecording by mutableStateOf(false)

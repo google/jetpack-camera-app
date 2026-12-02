@@ -35,12 +35,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.testing.FakeCameraSystem
 import com.google.jetpackcamera.model.AspectRatio
+import com.google.jetpackcamera.model.DebugSettings
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.Illuminant
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.TestPattern
 import com.google.jetpackcamera.model.VideoQuality
+import com.google.jetpackcamera.settings.model.CameraAppSettings
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -365,6 +367,72 @@ class CameraSessionTest {
                 backCameraSensorRotation
             )
         ).isNull()
+    }
+
+    @Test
+    fun computeIsPreviewLandscape_landscapeNaturalDevice_updatesWithWindowRotation() {
+        val landscapeSensorRect = Rect(0, 0, 4000, 3000)
+        // Landscape-natural tablet camera mounted at 0 degrees relative to natural landscape.
+        val tabletSensorRotation: (Int) -> Int = { surfaceRotation ->
+            val targetDegrees = when (surfaceRotation) {
+                Surface.ROTATION_0 -> 0
+                Surface.ROTATION_90 -> 90
+                Surface.ROTATION_180 -> 180
+                Surface.ROTATION_270 -> 270
+                else -> 0
+            }
+            (360 - targetDegrees) % 360
+        }
+
+        val preview = Preview.Builder().applyWindowRotation(DeviceRotation.Natural).build()
+        val group = UseCaseGroup.Builder().addUseCase(preview).build()
+
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, tabletSensorRotation)
+        ).isTrue()
+
+        applyWindowRotation(DeviceRotation.Rotated270, group)
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, tabletSensorRotation)
+        ).isFalse()
+
+        applyWindowRotation(DeviceRotation.Rotated180, group)
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, tabletSensorRotation)
+        ).isTrue()
+
+        applyWindowRotation(DeviceRotation.Rotated90, group)
+        assertThat(
+            computeIsPreviewLandscape(group, landscapeSensorRect, tabletSensorRotation)
+        ).isFalse()
+    }
+
+    @Test
+    fun toTransientSessionSettings_mapsAllFieldsAndWindowRotation() {
+        val appSettings = CameraAppSettings(
+            cameraLensFacing = LensFacing.FRONT,
+            audioEnabled = false,
+            deviceRotation = DeviceRotation.Rotated90,
+            flashMode = FlashMode.ON,
+            defaultZoomRatios = mapOf(LensFacing.FRONT to 2.0f),
+            debugSettings = DebugSettings(testPattern = TestPattern.ColorBars)
+        )
+
+        val transientSettings = appSettings.toTransientSessionSettings(
+            windowRotation = DeviceRotation.Rotated270
+        )
+
+        assertThat(transientSettings).isEqualTo(
+            TransientSessionSettings(
+                isAudioEnabled = false,
+                deviceRotation = DeviceRotation.Rotated90,
+                flashMode = FlashMode.ON,
+                primaryLensFacing = LensFacing.FRONT,
+                zoomRatios = mapOf(LensFacing.FRONT to 2.0f),
+                testPattern = TestPattern.ColorBars,
+                windowRotation = DeviceRotation.Rotated270
+            )
+        )
     }
 
     @Test

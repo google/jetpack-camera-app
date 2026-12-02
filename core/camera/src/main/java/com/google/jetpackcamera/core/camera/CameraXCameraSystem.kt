@@ -98,6 +98,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Provider
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -105,7 +106,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -644,77 +644,84 @@ class CameraXCameraSystem(
 
         clearCameraError()
 
-        val transientSettings = MutableStateFlow<TransientSessionSettings?>(null)
-        combine(
-            currentSettings.filterNotNull(),
-            currentWindowRotation
-        ) { currentCameraSettings, windowRotation ->
-            transientSettings.value = TransientSessionSettings(
-                isAudioEnabled = currentCameraSettings.audioEnabled,
-                deviceRotation = currentCameraSettings.deviceRotation,
-                flashMode = currentCameraSettings.flashMode,
-                primaryLensFacing = currentCameraSettings.cameraLensFacing,
-                zoomRatios = currentCameraSettings.defaultZoomRatios,
-                testPattern = currentCameraSettings.debugSettings.testPattern,
-                windowRotation = windowRotation
-            )
-
-            val activeSubMode =
-                registeredSubModes[currentCameraSettings.activeCaptureSubModeId]
-            val activeSubModeBinding = activeSubMode?.provider?.sessionBinding
-            if (activeSubMode != null &&
-                activeSubModeBinding is CameraSessionBinding.Custom
-            ) {
-                PerpetualSessionSettings.CustomSession(
-                    subModeKey = activeSubMode.key,
-                    aspectRatio = currentCameraSettings.aspectRatio,
-                    captureMode = currentCameraSettings.captureMode,
-                    mirrorMode = currentCameraSettings.mirrorMode
-                )
-            } else {
-                val cameraConstraints =
-                    systemConstraints.forCurrentLens(currentCameraSettings)
-                if (cameraConstraints == null) {
-                    Log.e(
-                        TAG,
-                        "Could not retrieve constraints for " +
-                            "${currentCameraSettings.cameraLensFacing}"
-                    )
-                    currentCameraState.update { old ->
-                        old.copy(
-                            isCameraRunning = false,
-                            cameraError = CameraError.CameraRemoved
-                        )
-                    }
-                    return@combine null
+        val transientSettings = MutableStateFlow(
+            currentSettings.value?.toTransientSessionSettings(currentWindowRotation.value)
+        )
+        // Window rotation only updates TransientSessionSettings; keep it decoupled from the
+        // PerpetualSessionSettings pipeline so display rotations do not re-evaluate lens
+        // constraints, stabilization modes, or effect lookup.
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            currentWindowRotation.collect { windowRotation ->
+                transientSettings.update { current ->
+                    current?.copy(windowRotation = windowRotation)
                 }
-
-                val resolvedStabilizationMode = resolveStabilizationMode(
-                    requestedStabilizationMode = currentCameraSettings.stabilizationMode,
-                    captureMode = currentCameraSettings.captureMode,
-                    targetFrameRate = currentCameraSettings.targetFrameRate,
-                    cameraConstraints = cameraConstraints
-                )
-
-                val activeCameraEffect = cameraEffectProviders.keys.firstOrNull {
-                    it.id == currentCameraSettings.selectedCameraEffect
-                }
-
-                PerpetualSessionSettings.SingleCamera(
-                    aspectRatio = currentCameraSettings.aspectRatio,
-                    captureMode = currentCameraSettings.captureMode,
-                    activeCameraEffect = activeCameraEffect,
-                    targetFrameRate = currentCameraSettings.targetFrameRate,
-                    stabilizationMode = resolvedStabilizationMode,
-                    dynamicRange = currentCameraSettings.dynamicRange,
-                    videoQuality = currentCameraSettings.videoQuality,
-                    mirrorMode = currentCameraSettings.mirrorMode,
-                    imageFormat = currentCameraSettings.imageFormat,
-                    lowLightBoostPriority = currentCameraSettings.lowLightBoostPriority,
-                    activeCaptureSubMode = activeSubMode?.key
-                )
             }
         }
+        currentSettings
+            .filterNotNull()
+            .map { currentCameraSettings ->
+                transientSettings.update {
+                    currentCameraSettings.toTransientSessionSettings(
+                        windowRotation = currentWindowRotation.value
+                    )
+                }
+
+                val activeSubMode =
+                    registeredSubModes[currentCameraSettings.activeCaptureSubModeId]
+                val activeSubModeBinding = activeSubMode?.provider?.sessionBinding
+                if (activeSubMode != null &&
+                    activeSubModeBinding is CameraSessionBinding.Custom
+                ) {
+                    PerpetualSessionSettings.CustomSession(
+                        subModeKey = activeSubMode.key,
+                        aspectRatio = currentCameraSettings.aspectRatio,
+                        captureMode = currentCameraSettings.captureMode,
+                        mirrorMode = currentCameraSettings.mirrorMode
+                    )
+                } else {
+                    val cameraConstraints =
+                        systemConstraints.forCurrentLens(currentCameraSettings)
+                    if (cameraConstraints == null) {
+                        Log.e(
+                            TAG,
+                            "Could not retrieve constraints for " +
+                                "${currentCameraSettings.cameraLensFacing}"
+                        )
+                        currentCameraState.update { old ->
+                            old.copy(
+                                isCameraRunning = false,
+                                cameraError = CameraError.CameraRemoved
+                            )
+                        }
+                        return@map null
+                    }
+
+                    val resolvedStabilizationMode = resolveStabilizationMode(
+                        requestedStabilizationMode = currentCameraSettings.stabilizationMode,
+                        captureMode = currentCameraSettings.captureMode,
+                        targetFrameRate = currentCameraSettings.targetFrameRate,
+                        cameraConstraints = cameraConstraints
+                    )
+
+                    val activeCameraEffect = cameraEffectProviders.keys.firstOrNull {
+                        it.id == currentCameraSettings.selectedCameraEffect
+                    }
+
+                    PerpetualSessionSettings.SingleCamera(
+                        aspectRatio = currentCameraSettings.aspectRatio,
+                        captureMode = currentCameraSettings.captureMode,
+                        activeCameraEffect = activeCameraEffect,
+                        targetFrameRate = currentCameraSettings.targetFrameRate,
+                        stabilizationMode = resolvedStabilizationMode,
+                        dynamicRange = currentCameraSettings.dynamicRange,
+                        videoQuality = currentCameraSettings.videoQuality,
+                        mirrorMode = currentCameraSettings.mirrorMode,
+                        imageFormat = currentCameraSettings.imageFormat,
+                        lowLightBoostPriority = currentCameraSettings.lowLightBoostPriority,
+                        activeCaptureSubMode = activeSubMode?.key
+                    )
+                }
+            }
             .distinctUntilChanged()
             // collectLatest cancels the running session as soon as new settings arrive, and
             // stopping the camera aborts any still capture in flight. Wait for in-flight captures
@@ -1588,6 +1595,26 @@ private data class RegisteredSubMode(
     val provider: CaptureSubModeProvider
 )
 
+internal fun CameraAppSettings.toTransientSessionSettings(
+    windowRotation: DeviceRotation
+): TransientSessionSettings = TransientSessionSettings(
+    isAudioEnabled = audioEnabled,
+    deviceRotation = deviceRotation,
+    flashMode = flashMode,
+    primaryLensFacing = cameraLensFacing,
+    zoomRatios = defaultZoomRatios,
+    testPattern = debugSettings.testPattern,
+    windowRotation = windowRotation
+)
+
+/**
+ * Resolves an initial pre-attach window rotation from [Display.DEFAULT_DISPLAY] using the
+ * application [Context].
+ *
+ * This is a fallback used before any UI window is attached; on multi-display or secondary-display
+ * hosts, `CameraSessionEffect` supersedes it synchronously with the active window's display
+ * rotation via [CameraSystem.setWindowRotation] before starting the camera.
+ */
 internal fun resolveInitialWindowRotation(context: Context): DeviceRotation =
     context.getSystemService(DisplayManager::class.java)
         ?.getDisplay(Display.DEFAULT_DISPLAY)
