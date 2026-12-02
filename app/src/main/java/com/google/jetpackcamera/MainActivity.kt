@@ -93,6 +93,10 @@ private const val LARGE_SCREEN_MIN_WIDTH_DP = 600
  * gravity without triggering a system window rotation. Multi-window panes and large screens
  * (`smallestScreenWidthDp >= 600`) use [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED] so the OS
  * does not apply 1:1 portrait compatibility letterboxing.
+ *
+ * Note: Full-screen short compact displays (e.g. flip cover screens with `smallestScreenWidthDp <
+ * 600`) intentionally remain under [ActivityInfo.SCREEN_ORIENTATION_NOSENSOR] for now so their UI
+ * stays unrotated; this behavior should be aligned with UX/design and verified manually on device.
  */
 @VisibleForTesting
 internal fun resolveRequestedOrientation(

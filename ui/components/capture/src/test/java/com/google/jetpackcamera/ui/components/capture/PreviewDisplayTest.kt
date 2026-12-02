@@ -23,6 +23,7 @@ import android.util.Size
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.Surface
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.impl.CameraInfoInternal
 import androidx.camera.core.impl.CameraInternal
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -849,6 +850,26 @@ class PreviewDisplayTest {
 
     @SuppressLint("RestrictedApi")
     private fun createFakeSurfaceRequest(width: Int, height: Int): SurfaceRequest {
+        val fakeCameraInfo = Proxy.newProxyInstance(
+            CameraInfoInternal::class.java.classLoader,
+            arrayOf(CameraInfoInternal::class.java)
+        ) { proxy, method, args ->
+            when (method.name) {
+                "equals" -> proxy === args?.firstOrNull()
+                "hashCode" -> System.identityHashCode(proxy)
+                "toString" -> "FakeCameraInfoInternal"
+                "getSensorRotationDegrees" -> 0
+                else -> when (method.returnType) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType -> 0
+                    Long::class.javaPrimitiveType -> 0L
+                    Float::class.javaPrimitiveType -> 0f
+                    Double::class.javaPrimitiveType -> 0.0
+                    else -> null
+                }
+            }
+        } as CameraInfoInternal
+
         val fakeCamera = Proxy.newProxyInstance(
             CameraInternal::class.java.classLoader,
             arrayOf(CameraInternal::class.java)
@@ -860,6 +881,7 @@ class PreviewDisplayTest {
                 "getHasTransform" -> true
                 "isFrontFacing" -> false
                 "isRemoved" -> false
+                "getCameraInfoInternal", "getCameraInfo" -> fakeCameraInfo
                 else -> when (method.returnType) {
                     Boolean::class.javaPrimitiveType -> false
                     Int::class.javaPrimitiveType -> 0

@@ -17,11 +17,12 @@ package com.google.jetpackcamera.ui.components.capture
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Matrix
+import android.graphics.Matrix as AndroidMatrix
 import android.graphics.Rect as AndroidRect
 import android.util.Size
 import android.view.Surface
 import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.impl.CameraInfoInternal
 import androidx.camera.core.impl.CameraInternal
 import androidx.camera.viewfinder.compose.MutableCoordinateTransformer
 import androidx.compose.foundation.background
@@ -577,6 +578,26 @@ class CaptureScreenComponentsTest {
 
     @SuppressLint("RestrictedApi")
     private fun createFakeSurfaceRequest(width: Int, height: Int): SurfaceRequest {
+        val fakeCameraInfo = Proxy.newProxyInstance(
+            CameraInfoInternal::class.java.classLoader,
+            arrayOf(CameraInfoInternal::class.java)
+        ) { proxy, method, args ->
+            when (method.name) {
+                "equals" -> proxy === args?.firstOrNull()
+                "hashCode" -> System.identityHashCode(proxy)
+                "toString" -> "FakeCameraInfoInternal"
+                "getSensorRotationDegrees" -> 0
+                else -> when (method.returnType) {
+                    Boolean::class.javaPrimitiveType -> false
+                    Int::class.javaPrimitiveType -> 0
+                    Long::class.javaPrimitiveType -> 0L
+                    Float::class.javaPrimitiveType -> 0f
+                    Double::class.javaPrimitiveType -> 0.0
+                    else -> null
+                }
+            }
+        } as CameraInfoInternal
+
         val fakeCamera = Proxy.newProxyInstance(
             CameraInternal::class.java.classLoader,
             arrayOf(CameraInternal::class.java)
@@ -588,6 +609,7 @@ class CaptureScreenComponentsTest {
                 "getHasTransform" -> true
                 "isFrontFacing" -> false
                 "isRemoved" -> false
+                "getCameraInfoInternal", "getCameraInfo" -> fakeCameraInfo
                 else -> when (method.returnType) {
                     Boolean::class.javaPrimitiveType -> false
                     Int::class.javaPrimitiveType -> 0
@@ -606,7 +628,7 @@ class CaptureScreenComponentsTest {
                     0,
                     Surface.ROTATION_0,
                     true,
-                    Matrix(),
+                    AndroidMatrix(),
                     false
                 )
             )
