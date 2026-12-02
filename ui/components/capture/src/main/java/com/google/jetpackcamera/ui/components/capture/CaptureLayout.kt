@@ -207,11 +207,6 @@ internal fun CaptureScaffoldLayout(
             viewfinder(vfModifier)
         }
     }
-    val gravityRotationState = rememberGravityRotationState(
-        deviceRotation = deviceRotation,
-        windowRotation = windowRotation
-    )
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -223,6 +218,16 @@ internal fun CaptureScaffoldLayout(
             heightDp = maxHeight,
             isFullScreenCompactPhone = isFullScreenCompactPhone
         )
+        val isCompactPortraitBacked = layoutMode == CameraLayoutMode.COMPACT ||
+            layoutMode == CameraLayoutMode.COMPACT_SLIM
+        val gravityRotationState = if (isCompactPortraitBacked) {
+            rememberGravityRotationState(
+                deviceRotation = deviceRotation,
+                windowRotation = windowRotation
+            )
+        } else {
+            DefaultGravityRotationState
+        }
 
         CompositionLocalProvider(
             LocalCameraLayoutMode provides layoutMode,

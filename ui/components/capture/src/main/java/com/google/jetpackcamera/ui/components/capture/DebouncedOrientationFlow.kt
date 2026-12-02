@@ -16,10 +16,10 @@
 package com.google.jetpackcamera.ui.components.capture
 
 import android.content.Context
-import android.hardware.display.DisplayManager
-import android.view.Display
 import android.view.OrientationEventListener
 import android.view.OrientationEventListener.ORIENTATION_UNKNOWN
+import android.view.Surface
+import androidx.core.content.ContextCompat
 import com.google.jetpackcamera.model.DeviceRotation
 import kotlin.math.abs
 import kotlin.math.min
@@ -75,9 +75,8 @@ fun debouncedOrientationFlow(
     }.distinctUntilChanged()
 
 internal fun currentDeviceRotation(context: Context): DeviceRotation {
-    val surfaceRotation = context.getSystemService(DisplayManager::class.java)
-        ?.getDisplay(Display.DEFAULT_DISPLAY)
-        ?.rotation
-        ?: return DeviceRotation.Natural
+    val surfaceRotation = runCatching {
+        ContextCompat.getDisplayOrDefault(context).rotation
+    }.getOrDefault(Surface.ROTATION_0)
     return DeviceRotation.fromUiSurfaceRotation(surfaceRotation)
 }
