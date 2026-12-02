@@ -607,10 +607,13 @@ private fun ZoomBarItem(
 
     val density = LocalDensity.current
     val clampedDensity = remember(density) {
-        Density(
-            density = density.density,
-            fontScale = density.fontScale.coerceAtMost(ZoomBarDefaults.MAX_LABEL_FONT_SCALE)
-        )
+        val clampedFontScale =
+            density.fontScale.coerceAtMost(ZoomBarDefaults.MAX_LABEL_FONT_SCALE)
+        if (clampedFontScale == density.fontScale) {
+            density
+        } else {
+            Density(density = density.density, fontScale = clampedFontScale)
+        }
     }
 
     val baseLabelStyle = MaterialTheme.typography.labelLarge

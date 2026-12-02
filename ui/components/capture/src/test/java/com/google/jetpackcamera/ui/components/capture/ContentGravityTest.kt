@@ -28,6 +28,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,6 +50,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -961,6 +965,167 @@ class ContentGravityTest {
         val elapsedAt180 = clippedBoundsOf(ELAPSED_TIME_TAG)
         assertThat(elapsedAt180.left.value).isWithin(TOLERANCE).of(elapsedAt90.left.value)
         composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).assertIsDisplayed()
+    }
+
+    @Test
+    fun quickSettingsSheetContent_inLandscapeOn360dpPhone_scrollsToSettingsButton() {
+        var deviceRotation by mutableStateOf(DeviceRotation.Rotated270)
+        var settingsClicks = 0
+        val fakeController = FakeQuickSettingsController()
+
+        composeTestRule.setContent {
+            val state = remember { CaptureScaffoldState(isInitiallyExpanded = true) }
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density = 1f, fontScale = 1.25f),
+                    LocalDisableAnimations provides true
+                ) {
+                    Box(modifier = Modifier.size(width = 360.dp, height = 740.dp)) {
+                        CompactPortraitLayout(
+                            slots = CaptureSlots(
+                                topBar = { mod -> Box(mod.size(width = 120.dp, height = 36.dp)) },
+                                zoomControls = { mod ->
+                                    Box(mod.size(width = 160.dp, height = 48.dp))
+                                },
+                                quickSettingsButton = { mod -> Box(mod.size(48.dp)) },
+                                captureButton = { mod -> Box(mod.size(80.dp)) },
+                                flipCameraButton = { mod -> Box(mod.size(48.dp)) },
+                                imageWell = { mod -> Box(mod.size(48.dp)) },
+                                captureModeToggle = { mod ->
+                                    Box(mod.size(width = 96.dp, height = 48.dp))
+                                },
+                                quickSettingsOverlay = { mod ->
+                                    CaptureScaffoldDefaults.QuickSettings(
+                                        modifier = mod,
+                                        uiState = sampleQuickSettingsUiState(),
+                                        controller = fakeController,
+                                        onNavigateToSettings = { settingsClicks++ }
+                                    )
+                                }
+                            ),
+                            viewfinder = { mod -> Box(mod) },
+                            state = state,
+                            deviceRotation = deviceRotation,
+                            windowRotation = DeviceRotation.Natural
+                        )
+                    }
+                }
+            }
+        }
+
+        for (rotation in listOf(DeviceRotation.Rotated270, DeviceRotation.Rotated90)) {
+            // Reset through Natural so each landscape orientation starts with a fresh scroll state.
+            deviceRotation = DeviceRotation.Natural
+            composeTestRule.waitForIdle()
+            deviceRotation = rotation
+            composeTestRule.waitForIdle()
+
+            // In +90° CW (Rotated270), local +Y points left (-X), so scrolling down is a rightward
+            // swipe in root coordinates; in 270° CW (Rotated90), local +Y points right (+X), so
+            // scrolling down is a leftward swipe. Start inside the clipped bounds (not on x = 0/w)
+            // so the pointer-down hit-tests inside the rotated viewport.
+            repeat(3) {
+                composeTestRule.onNodeWithTag(QUICK_SETTINGS_BOTTOM_SHEET).performTouchInput {
+                    if (rotation == DeviceRotation.Rotated270) {
+                        swipeRight(startX = width * 0.2f, endX = width * 0.8f)
+                    } else {
+                        swipeLeft(startX = width * 0.8f, endX = width * 0.2f)
+                    }
+                }
+                composeTestRule.waitForIdle()
+            }
+
+            composeTestRule.onNodeWithTag(SETTINGS_BUTTON)
+                .assertIsDisplayed()
+                .performClick()
+        }
+        assertThat(settingsClicks).isEqualTo(2)
+    }
+
+    @Test
+    fun rememberQuickSettingsSheetGravityState_rapidCancellation_restoresFullAlpha() {
+        var targetGravityDegrees by mutableIntStateOf(0)
+        var observedState: QuickSettingsSheetGravityState? = null
+
+        composeTestRule.setContent {
+            observedState = rememberQuickSettingsSheetGravityState(
+                targetGravityDegrees = targetGravityDegrees,
+                isSheetVisible = true,
+                disableAnimations = false
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(observedState!!.displayedGravityDegrees).isEqualTo(0)
+        assertThat(observedState!!.contentAlpha.value).isEqualTo(1f)
+
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            // Start fading out for a 0° -> 90° turn, then cancel halfway through by returning to 0°.
+            composeTestRule.runOnIdle { targetGravityDegrees = 90 }
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(75L)
+            assertThat(observedState!!.displayedGravityDegrees).isEqualTo(0)
+            assertThat(observedState!!.contentAlpha.value).isLessThan(1f)
+
+            composeTestRule.runOnIdle { targetGravityDegrees = 0 }
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(400L)
+            assertThat(observedState!!.displayedGravityDegrees).isEqualTo(0)
+            assertThat(observedState!!.contentAlpha.value).isEqualTo(1f)
+
+            // A full uncancelled 0° -> 90° turn swaps displayed orientation and fades back to 1f.
+            composeTestRule.runOnIdle { targetGravityDegrees = 90 }
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(700L)
+            composeTestRule.waitForIdle()
+            assertThat(observedState!!.displayedGravityDegrees).isEqualTo(90)
+            assertThat(observedState!!.contentAlpha.value).isEqualTo(1f)
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun cameraErrorDialog_inLandscapeWithTallBody_scrollsToConfirmButton() {
+        var confirmed = false
+        val longBody = List(12) { idx ->
+            "Line ${idx + 1}: Camera hardware could not be initialized. Please restart."
+        }.joinToString(separator = "\n")
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density = 1f, fontScale = 1.5f),
+                    LocalDisableAnimations provides true,
+                    LocalTargetGravityDegrees provides 90,
+                    LocalGravityRotationState provides remember { mutableFloatStateOf(90f) }
+                ) {
+                    Box(modifier = Modifier.size(width = 360.dp, height = 740.dp)) {
+                        CameraErrorDialog(
+                            title = "Camera unavailable",
+                            body = longBody,
+                            confirmButtonText = "OK",
+                            onConfirm = { confirmed = true }
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // At +90° CW, local +Y points left (-X), so scrolling down to the confirm button is a
+        // rightward drag in portrait root coordinates.
+        repeat(3) {
+            composeTestRule.onNodeWithTag(CAMERA_ERROR_DIALOG_BODY_TAG).performTouchInput {
+                swipeRight()
+            }
+            composeTestRule.waitForIdle()
+        }
+
+        composeTestRule.onNodeWithTag(CAMERA_ERROR_DIALOG_CONFIRM_BUTTON_TAG)
+            .assertIsDisplayed()
+            .performClick()
+        assertThat(confirmed).isTrue()
     }
 
     private companion object {
