@@ -15,6 +15,8 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.app.Activity
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -59,6 +61,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.max
+import androidx.core.app.MultiWindowModeChangedInfo
+import androidx.core.util.Consumer
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.components.capture.quicksettings.QuickSettingsSideSheet
 
@@ -555,12 +559,30 @@ internal fun SideRailCaptureScaffold(
     }
 }
 
-/** Returns whether the host activity is in multi-window mode, updating on configuration changes. */
+/**
+ * Returns whether the host [activity] is currently in multi-window mode, staying synchronized
+ * across both [LocalConfiguration] updates and
+ * [ComponentActivity.addOnMultiWindowModeChangedListener] callbacks.
+ */
 @Composable
-private fun rememberIsInMultiWindowMode(): Boolean {
+internal fun rememberIsInMultiWindowMode(activity: Activity? = LocalActivity.current): Boolean {
     val configuration = LocalConfiguration.current
-    val activity = LocalActivity.current
-    return remember(configuration, activity) { activity?.isInMultiWindowMode == true }
+    var listenerState by remember(activity) { mutableStateOf<Boolean?>(null) }
+    DisposableEffect(activity) {
+        val componentActivity = activity as? ComponentActivity
+        if (componentActivity != null) {
+            val listener = Consumer<MultiWindowModeChangedInfo> { info ->
+                listenerState = info.isInMultiWindowMode
+            }
+            componentActivity.addOnMultiWindowModeChangedListener(listener)
+            onDispose { componentActivity.removeOnMultiWindowModeChangedListener(listener) }
+        } else {
+            onDispose {}
+        }
+    }
+    return listenerState ?: remember(configuration, activity) {
+        activity?.isInMultiWindowMode == true
+    }
 }
 
 /**
