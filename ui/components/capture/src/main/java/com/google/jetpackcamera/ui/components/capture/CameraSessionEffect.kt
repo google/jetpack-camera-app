@@ -59,12 +59,16 @@ val LocalRestoreRequestedOrientation: ProvidableCompositionLocal<((Activity) -> 
  * 2. Collects [debouncedOrientationFlow] and forwards device rotation changes to
  *    [CameraController.setDisplayRotation] and [onDeviceRotationChanged] while [isRecording] is
  *    `false`.
- * 3. While [isRecording] is `true`, freezes display rotation updates and locks the host
- *    [Activity]'s `requestedOrientation` to [ActivityInfo.SCREEN_ORIENTATION_LOCKED]. Once
- *    recording ends, it flushes any pending sensor rotation and unlocks the Activity via
- *    [onUnlockOrientation] when provided, or otherwise restores the `requestedOrientation`
- *    captured before locking (falling back to [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED] if the
- *    Activity was already locked).
+ * 3. While [isRecording] is `true`, freezes display rotation updates and, when not in multi-window
+ *    mode, locks the host [Activity]'s `requestedOrientation` to
+ *    [ActivityInfo.SCREEN_ORIENTATION_LOCKED]. In multi-window mode, locking orientation is
+ *    skipped (and any active lock is released if the Activity enters multi-window mode
+ *    mid-recording) because multi-window Activities cannot prevent display rotation and requesting
+ *    `LOCKED` triggers fixed-orientation letterboxing. Once recording ends (or multi-window mode
+ *    begins), it unlocks the Activity via [onUnlockOrientation] when provided, or otherwise
+ *    restores the `requestedOrientation` captured before locking (falling back to
+ *    [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED] if the Activity was already locked), and
+ *    flushes any pending sensor rotation once recording ends.
  *
  * [enabled] has no default value so that host screens make an explicit readiness or runtime
  * permission decision before starting the camera session.
@@ -142,8 +146,9 @@ fun CameraSessionEffect(
 
         val currentOnUnlockOrientation by rememberUpdatedState(onUnlockOrientation)
         val activity = LocalActivity.current ?: remember(context) { context.findSessionActivity() }
-        DisposableEffect(activity, isRecording) {
-            if (activity != null && isRecording) {
+        val isInMultiWindowMode = rememberIsInMultiWindowMode(activity)
+        DisposableEffect(activity, isRecording, isInMultiWindowMode) {
+            if (activity != null && isRecording && !isInMultiWindowMode) {
                 val previousOrientation = activity.requestedOrientation
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
                 onDispose {
