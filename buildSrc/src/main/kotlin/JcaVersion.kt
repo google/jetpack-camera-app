@@ -152,10 +152,13 @@ private fun parseKeyValues(text: String): Map<String, String> = text.lineSequenc
  * number, when the checkout is shallow.
  */
 abstract class GitRevisionValueSource : ValueSource<String, GitRevisionValueSource.Parameters> {
+    /** Parameters for [GitRevisionValueSource]. */
     interface Parameters : ValueSourceParameters {
+        /** The root directory of the git checkout. */
         val rootDirectory: DirectoryProperty
     }
 
+    /** Runs the git commands. Injected by Gradle. */
     @get:Inject
     abstract val execOperations: ExecOperations
 
