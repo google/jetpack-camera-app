@@ -72,14 +72,14 @@ class GridOverlayTest {
 
     @Test
     fun gridLineFractions_allTypes_areSymmetricAndInsideFrame() {
-        GridType.entries.forEach { gridType ->
+        for (gridType in GridType.entries) {
             val fractions = gridLineFractions(gridType)
-            fractions.forEach { fraction ->
+            for (fraction in fractions) {
                 assertThat(fraction).isGreaterThan(0f)
                 assertThat(fraction).isLessThan(1f)
             }
             assertThat(fractions).isInOrder()
-            fractions.zip(fractions.reversed()).forEach { (start, end) ->
+            for ((start, end) in fractions.zip(fractions.reversed())) {
                 assertThat(start + end).isWithin(TOLERANCE).of(1f)
             }
         }
@@ -97,12 +97,15 @@ class GridOverlayTest {
         }
         composeTestRule.onNodeWithTag(GRID_OVERLAY).assertDoesNotExist()
 
-        listOf(GridType.THREE_BY_THREE, GridType.FOUR_BY_FOUR, GridType.GOLDEN_RATIO)
-            .forEach { visibleGridType ->
-                composeTestRule.runOnIdle { gridType = visibleGridType }
-                composeTestRule.waitForIdle()
-                composeTestRule.onNodeWithTag(GRID_OVERLAY).assertExists()
-            }
+        for (visibleGridType in listOf(
+            GridType.THREE_BY_THREE,
+            GridType.FOUR_BY_FOUR,
+            GridType.GOLDEN_RATIO
+        )) {
+            composeTestRule.runOnIdle { gridType = visibleGridType }
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag(GRID_OVERLAY).assertExists()
+        }
 
         composeTestRule.runOnIdle { gridType = GridType.NONE }
         composeTestRule.waitForIdle()

@@ -213,7 +213,7 @@ fun GridTypeSetting(
         description = gridTypeLabel(currentGridType),
         popupContents = {
             Column(Modifier.selectableGroup()) {
-                GridType.entries.forEach { gridType ->
+                for (gridType in GridType.entries) {
                     SingleChoiceSelector(
                         modifier = Modifier.testTag(gridType.optionTestTag()),
                         text = gridTypeLabel(gridType),

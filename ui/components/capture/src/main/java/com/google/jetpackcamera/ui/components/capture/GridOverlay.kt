@@ -89,7 +89,7 @@ internal fun gridLineFractions(gridType: GridType): List<Float> = when (gridType
 
 private fun DrawScope.drawGridLines(lineFractions: List<Float>) {
     val strokeWidth = GridLineStrokeWidth.toPx()
-    lineFractions.forEach { fraction ->
+    for (fraction in lineFractions) {
         val x = size.width * fraction
         drawLine(
             color = GridLineColor,
