@@ -20,6 +20,7 @@ import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.ExternalCaptureMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
@@ -166,7 +167,12 @@ fun captureUiState(
             previewDisplayUiState = PreviewDisplayUiState(
                 lastBlinkTimeStamp = trackedUiState.lastBlinkTimeStamp,
                 aspectRatioUiState = previewAspectRatioUiState,
-                isPreviewLandscape = roundedCameraState.isPreviewLandscape
+                isPreviewLandscape = roundedCameraState.isPreviewLandscape,
+                gridType = if (trackedUiState.debugHidingComponents) {
+                    GridType.NONE
+                } else {
+                    trackedUiState.gridType
+                }
             ),
             // TODO: add updateFrom() for all ui states to prevent re-updating if
             // values are the same

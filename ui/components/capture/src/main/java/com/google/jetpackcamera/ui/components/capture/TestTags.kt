@@ -34,6 +34,7 @@ const val SNACKBAR_NODE_TAG = "SnackbarNodeTag"
 const val IMAGE_WELL_TAG = "ImageWellTag"
 
 const val PREVIEW_DISPLAY = "PreviewDisplay"
+const val GRID_OVERLAY = "GridOverlay"
 const val SCREEN_FLASH_OVERLAY = "ScreenFlashOverlay"
 const val AUDIO_INPUT_TOGGLE = "AudioInputToggle"
 const val FOCUS_METERING_INDICATOR_TAG = "FocusMeteringIndicatorTag"

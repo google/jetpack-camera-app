@@ -20,6 +20,7 @@ import com.google.jetpackcamera.model.proto.AspectRatio
 import com.google.jetpackcamera.model.proto.DarkMode
 import com.google.jetpackcamera.model.proto.DynamicRange
 import com.google.jetpackcamera.model.proto.FlashMode
+import com.google.jetpackcamera.model.proto.GridType
 import com.google.jetpackcamera.model.proto.ImageOutputFormat
 import com.google.jetpackcamera.model.proto.LensFacing
 import com.google.jetpackcamera.model.proto.LowLightBoostPriority
@@ -60,4 +61,5 @@ val DEFAULT_CAMERA_APP_SETTINGS_PROTO: CameraAppSettingsProto = cameraAppSetting
     audioEnabled = true
     lowLightBoostPriority = LowLightBoostPriority.LOW_LIGHT_BOOST_PRIORITY_UNSPECIFIED
     locationEnabled = false
+    gridType = GridType.GRID_TYPE_NONE
 }

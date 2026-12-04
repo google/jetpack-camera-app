@@ -1029,6 +1029,10 @@ fun PreviewDisplay(
                     color = Color.White
                 )
             }
+            GridOverlay(
+                gridType = previewDisplayUiState.gridType,
+                modifier = Modifier.matchParentSize()
+            )
         }
     }
 }
