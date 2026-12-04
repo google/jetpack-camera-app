@@ -40,6 +40,11 @@ private val GridLineStrokeWidth = 1.dp
 /** The golden ratio, (1 + √5) / 2. */
 private val GOLDEN_RATIO = ((1.0 + sqrt(5.0)) / 2.0).toFloat()
 
+// Line positions are allocated once so that drawing the grid does not allocate on recomposition.
+private val THREE_BY_THREE_FRACTIONS = listOf(1f / 3f, 2f / 3f)
+private val FOUR_BY_FOUR_FRACTIONS = listOf(1f / 4f, 2f / 4f, 3f / 4f)
+private val GOLDEN_RATIO_FRACTIONS = listOf(1f - 1f / GOLDEN_RATIO, 1f / GOLDEN_RATIO)
+
 /**
  * Draws the composition grid selected by [gridType] over the camera preview.
  *
@@ -82,9 +87,9 @@ fun GridOverlay(gridType: GridType, modifier: Modifier = Modifier) {
  */
 internal fun gridLineFractions(gridType: GridType): List<Float> = when (gridType) {
     GridType.NONE -> emptyList()
-    GridType.THREE_BY_THREE -> listOf(1f / 3f, 2f / 3f)
-    GridType.FOUR_BY_FOUR -> listOf(1f / 4f, 2f / 4f, 3f / 4f)
-    GridType.GOLDEN_RATIO -> listOf(1f - 1f / GOLDEN_RATIO, 1f / GOLDEN_RATIO)
+    GridType.THREE_BY_THREE -> THREE_BY_THREE_FRACTIONS
+    GridType.FOUR_BY_FOUR -> FOUR_BY_FOUR_FRACTIONS
+    GridType.GOLDEN_RATIO -> GOLDEN_RATIO_FRACTIONS
 }
 
 private fun DrawScope.drawGridLines(lineFractions: List<Float>) {
