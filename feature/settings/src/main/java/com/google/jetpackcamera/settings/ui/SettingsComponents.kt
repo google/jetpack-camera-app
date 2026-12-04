@@ -912,7 +912,7 @@ fun VersionInfo(versionName: String, modifier: Modifier = Modifier, buildType: S
     ) {
         val versionString = versionName +
             if (buildType.isNotEmpty()) {
-                "/${buildType.toUpperCase(LocalLocale.current)}"
+                "/${buildType.uppercase(LocalLocale.current)}"
             } else {
                 ""
             }
