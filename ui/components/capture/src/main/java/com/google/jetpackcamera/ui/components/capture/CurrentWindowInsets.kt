@@ -252,5 +252,6 @@ private fun Context.currentWindowMetricsInsets(): CurrentWindowInsets? {
     )
 }
 
+@RequiresApi(Build.VERSION_CODES.Q)
 private fun android.graphics.Insets.toWindowInsets(): WindowInsets =
     WindowInsets(left = left, top = top, right = right, bottom = bottom)
