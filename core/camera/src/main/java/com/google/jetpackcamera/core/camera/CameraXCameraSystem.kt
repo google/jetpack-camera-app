@@ -21,11 +21,13 @@ import android.app.Application
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.location.Location
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import android.util.Range
+import android.view.Display
 import androidx.annotation.OptIn
 import androidx.camera.camera2.Camera2Config
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
@@ -96,6 +98,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Provider
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -186,6 +189,7 @@ class CameraXCameraSystem(
     private val videoCaptureControlEvents = Channel<VideoCaptureControlEvent>()
 
     private val currentSettings = MutableStateFlow<CameraAppSettings?>(null)
+    private val currentWindowRotation = MutableStateFlow(resolveInitialWindowRotation(application))
     private var externalCaptureMode: ExternalCaptureMode = ExternalCaptureMode.Standard
 
     // Per-lens default sub-modes that failed to bind during the current initialization cycle.
@@ -640,18 +644,27 @@ class CameraXCameraSystem(
 
         clearCameraError()
 
-        val transientSettings = MutableStateFlow<TransientSessionSettings?>(null)
+        val transientSettings = MutableStateFlow(
+            currentSettings.value?.toTransientSessionSettings(currentWindowRotation.value)
+        )
+        // Window rotation only updates TransientSessionSettings; keep it decoupled from the
+        // PerpetualSessionSettings pipeline so display rotations do not re-evaluate lens
+        // constraints, stabilization modes, or effect lookup.
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            currentWindowRotation.collect { windowRotation ->
+                transientSettings.update { current ->
+                    current?.copy(windowRotation = windowRotation)
+                }
+            }
+        }
         currentSettings
             .filterNotNull()
             .map { currentCameraSettings ->
-                transientSettings.value = TransientSessionSettings(
-                    isAudioEnabled = currentCameraSettings.audioEnabled,
-                    deviceRotation = currentCameraSettings.deviceRotation,
-                    flashMode = currentCameraSettings.flashMode,
-                    primaryLensFacing = currentCameraSettings.cameraLensFacing,
-                    zoomRatios = currentCameraSettings.defaultZoomRatios,
-                    testPattern = currentCameraSettings.debugSettings.testPattern
-                )
+                transientSettings.update {
+                    currentCameraSettings.toTransientSessionSettings(
+                        windowRotation = currentWindowRotation.value
+                    )
+                }
 
                 val activeSubMode =
                     registeredSubModes[currentCameraSettings.activeCaptureSubModeId]
@@ -1097,7 +1110,8 @@ class CameraXCameraSystem(
                 ) {
                     imageFormat
                 } else {
-                    // TODO: Consider preserving user preference for HDR instead of permanently resetting to JPEG here when switching lenses.
+                    // TODO: Consider preserving user preference for HDR instead of permanently
+                    //  resetting to JPEG here when switching lenses.
                     ImageOutputFormat.JPEG
                 }
 
@@ -1457,6 +1471,10 @@ class CameraXCameraSystem(
         }
     }
 
+    override fun setWindowRotation(windowRotation: DeviceRotation) {
+        currentWindowRotation.value = windowRotation
+    }
+
     override suspend fun setImageFormat(imageFormat: ImageOutputFormat) {
         currentSettings.update { old ->
             old?.withUserChange { copy(imageFormat = imageFormat) }
@@ -1576,3 +1594,30 @@ private data class RegisteredSubMode(
     val key: CaptureSubModeFeatureKey,
     val provider: CaptureSubModeProvider
 )
+
+internal fun CameraAppSettings.toTransientSessionSettings(
+    windowRotation: DeviceRotation
+): TransientSessionSettings = TransientSessionSettings(
+    isAudioEnabled = audioEnabled,
+    deviceRotation = deviceRotation,
+    flashMode = flashMode,
+    primaryLensFacing = cameraLensFacing,
+    zoomRatios = defaultZoomRatios,
+    testPattern = debugSettings.testPattern,
+    windowRotation = windowRotation
+)
+
+/**
+ * Resolves an initial pre-attach window rotation from [Display.DEFAULT_DISPLAY] using the
+ * application [Context].
+ *
+ * This is a fallback used before any UI window is attached; on multi-display or secondary-display
+ * hosts, `CameraSessionEffect` supersedes it synchronously with the active window's display
+ * rotation via [CameraSystem.setWindowRotation] before starting the camera.
+ */
+internal fun resolveInitialWindowRotation(context: Context): DeviceRotation =
+    context.getSystemService(DisplayManager::class.java)
+        ?.getDisplay(Display.DEFAULT_DISPLAY)
+        ?.rotation
+        ?.let(DeviceRotation::fromUiSurfaceRotation)
+        ?: DeviceRotation.Natural

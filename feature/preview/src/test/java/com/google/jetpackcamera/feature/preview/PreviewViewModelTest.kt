@@ -34,6 +34,7 @@ import com.google.jetpackcamera.data.media.testing.FakeMediaRepository
 import com.google.jetpackcamera.feature.preview.navigation.PreviewRoute
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.LensFacing
@@ -750,6 +751,44 @@ class PreviewViewModelTest {
             vm.startLocationUpdates()
             advanceUntilIdle()
             assertThat(countingLocation.runCount).isEqualTo(2)
+        }
+
+    @Test
+    fun setWindowRotation_forwardsToCameraSystem() = runTest(StandardTestDispatcher()) {
+        startCameraUntilRunning()
+        assertThat(cameraSystem.windowRotation).isEqualTo(DeviceRotation.Natural)
+
+        previewViewModel.cameraController.setWindowRotation(DeviceRotation.Rotated270)
+        advanceUntilIdle()
+        assertThat(cameraSystem.windowRotation).isEqualTo(DeviceRotation.Rotated270)
+
+        previewViewModel.cameraController.setWindowRotation(DeviceRotation.Rotated90)
+        advanceUntilIdle()
+        assertThat(cameraSystem.windowRotation).isEqualTo(DeviceRotation.Rotated90)
+    }
+
+    @Test
+    fun isPreviewLandscape_propagatesFromCameraStateToCaptureUiState() =
+        runTest(StandardTestDispatcher()) {
+            startCameraUntilRunning()
+            assertThat(
+                assertIsReady(previewViewModel.captureUiState.value)
+                    .previewDisplayUiState.isPreviewLandscape
+            ).isNull()
+
+            cameraSystem.setCurrentCameraState(CameraState(isPreviewLandscape = true))
+            advanceUntilIdle()
+            assertThat(
+                assertIsReady(previewViewModel.captureUiState.value)
+                    .previewDisplayUiState.isPreviewLandscape
+            ).isTrue()
+
+            cameraSystem.setCurrentCameraState(CameraState(isPreviewLandscape = false))
+            advanceUntilIdle()
+            assertThat(
+                assertIsReady(previewViewModel.captureUiState.value)
+                    .previewDisplayUiState.isPreviewLandscape
+            ).isFalse()
         }
 
     private fun TestScope.startCameraUntilRunning(viewModel: PreviewViewModel? = null) {

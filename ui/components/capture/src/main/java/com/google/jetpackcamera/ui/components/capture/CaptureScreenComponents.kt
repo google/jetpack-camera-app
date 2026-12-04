@@ -875,16 +875,20 @@ private fun DetectWindowColorModeChanges(
  * Calculates the fitted viewfinder dimensions inside the available container bounds while
  * preserving the target [aspectRatio] without cropping.
  *
- * When [useLandscapeAspectRatio] is `true` and [maxWidth] strictly exceeds [maxHeight], the
- * landscape orientation of [aspectRatio] (e.g., 4:3 instead of 3:4) is used so wide containers
- * frame horizontal camera output naturally. Otherwise, the portrait [AspectRatio.toFloat] ratio is
- * preserved.
+ * When [isPreviewLandscape] is non-null, it directly selects the landscape (`true`) or portrait
+ * (`false`) orientation of [aspectRatio] so the viewfinder container matches the active camera
+ * preview stream orientation. Otherwise, when [useLandscapeAspectRatio] is `true` and [maxWidth]
+ * strictly exceeds [maxHeight], the landscape orientation of [aspectRatio] (e.g., 4:3 instead of
+ * 3:4) is used so wide containers frame horizontal camera output naturally; else the portrait
+ * [AspectRatio.toFloat] ratio is preserved.
  *
  * @param maxWidth the maximum available container width.
  * @param maxHeight the maximum available container height.
  * @param aspectRatio the target [AspectRatio] for the preview.
  * @param useLandscapeAspectRatio whether to orient [aspectRatio] horizontally when [maxWidth]
- * exceeds [maxHeight].
+ * exceeds [maxHeight] and [isPreviewLandscape] is `null`.
+ * @param isPreviewLandscape explicit orientation of the active camera preview stream (`true` for
+ * landscape, `false` for portrait), or `null` before the camera session reports it.
  * @return the fitted [DpSize], or [DpSize.Zero] if either bound is non-positive.
  */
 @VisibleForTesting
