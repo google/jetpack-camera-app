@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.max
 import androidx.core.app.MultiWindowModeChangedInfo
 import androidx.core.util.Consumer
+import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.components.capture.quicksettings.QuickSettingsSideSheet
 
 /**
@@ -336,7 +337,9 @@ internal fun SideRailCaptureScaffold(
 
     CompositionLocalProvider(
         LocalOverlapTargetBounds provides overlapTargetBounds,
-        LocalActiveCaptureLayout provides config.activeLayoutName
+        LocalActiveCaptureLayout provides config.activeLayoutName,
+        LocalWindowRotation provides DeviceRotation.Natural,
+        LocalGravityRotationState provides DefaultGravityRotationState
     ) {
         Box(
             modifier = modifier

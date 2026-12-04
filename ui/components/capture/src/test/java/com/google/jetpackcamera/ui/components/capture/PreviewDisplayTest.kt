@@ -17,11 +17,13 @@ package com.google.jetpackcamera.ui.components.capture
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.graphics.Matrix
 import android.graphics.Rect as AndroidRect
 import android.util.Size
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.Surface
+import androidx.camera.core.DynamicRange as CXDynamicRange
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.impl.CameraInfoInternal
 import androidx.camera.core.impl.CameraInternal
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.AspectRatio
+import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutDefaults
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolution
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolver
@@ -708,6 +711,59 @@ class PreviewDisplayTest {
     }
 
     @Test
+    fun previewDisplay_withHdrSurfaceRequest_requestsColorModeHdrAcrossAllPostures() {
+        val hdrSurfaceRequest = createFakeSurfaceRequest(
+            width = 1920,
+            height = 1080,
+            dynamicRange = CXDynamicRange.HLG_10_BIT
+        )
+        var containerSize by mutableStateOf(DpSize(412.dp, 915.dp))
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        val requestedColorModes = mutableListOf<Int>()
+
+        composeTestRule.setContent {
+            CaptureScaffoldLayout(
+                modifier = Modifier.size(containerSize),
+                deviceRotation = windowRotation,
+                windowRotation = windowRotation,
+                viewfinder = { vfModifier ->
+                    PreviewDisplay(
+                        modifier = vfModifier,
+                        previewDisplayUiState = createUiState(AspectRatio.THREE_FOUR),
+                        onTapToFocus = { _, _ -> },
+                        onFlipCamera = {},
+                        onScaleZoom = {},
+                        onRequestWindowColorMode = { requestedColorModes += it },
+                        surfaceRequest = hdrSurfaceRequest,
+                        focusMeteringUiState = FocusMeteringUiState.Unspecified,
+                        useLandscapeAspectRatio = true
+                    )
+                }
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(requestedColorModes.last()).isEqualTo(ActivityInfo.COLOR_MODE_HDR)
+
+        // Counter-rotated horizontal compact split-screen (800x400dp) preserves EXTERNAL + HDR.
+        containerSize = DpSize(800.dp, 400.dp)
+        windowRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+        assertThat(requestedColorModes.last()).isEqualTo(ActivityInfo.COLOR_MODE_HDR)
+
+        // Side-rail tablet landscape (1280x800dp) and round-trip back to compact portrait
+        // (412x915dp) preserve EXTERNAL + HDR without resetting to COLOR_MODE_DEFAULT.
+        containerSize = DpSize(1280.dp, 800.dp)
+        windowRotation = DeviceRotation.Natural
+        composeTestRule.waitForIdle()
+        assertThat(requestedColorModes.last()).isEqualTo(ActivityInfo.COLOR_MODE_HDR)
+
+        containerSize = DpSize(412.dp, 915.dp)
+        composeTestRule.waitForIdle()
+        assertThat(requestedColorModes.last()).isEqualTo(ActivityInfo.COLOR_MODE_HDR)
+        assertThat(requestedColorModes).doesNotContain(ActivityInfo.COLOR_MODE_DEFAULT)
+    }
+
+    @Test
     @Config(qualifiers = "w360dp-h800dp")
     fun previewDisplay_portraitWindow_usesPortraitAspectRatio() {
         var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
@@ -803,6 +859,73 @@ class PreviewDisplayTest {
         assertThat(bounds.height.value).isWithin(0.5f).of(360f)
     }
 
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun previewDisplay_horizontalCompactWindow_respectsSolvedBandAndPortraitPreviewGuard() {
+        var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
+        var isPreviewLandscape by mutableStateOf<Boolean?>(true)
+        var compactCounterRotation by mutableStateOf(DeviceRotation.Rotated270)
+        val solution = CameraLayoutSolver.solve(
+            CameraLayoutDefaults.spec(),
+            CameraWindow(width = 360.dp, height = 800.dp, topInset = 48.dp, navInset = 24.dp)
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalDisableAnimations provides true,
+                LocalOverlapTargetBounds provides remember { mutableStateOf(Rect.Zero) },
+                LocalCameraLayoutSolution provides solution,
+                LocalCompactCounterRotation provides compactCounterRotation
+            ) {
+                PreviewDisplay(
+                    previewDisplayUiState = createUiState(
+                        aspectRatio = aspectRatio,
+                        isPreviewLandscape = isPreviewLandscape
+                    ),
+                    onTapToFocus = { _, _ -> },
+                    onFlipCamera = {},
+                    onScaleZoom = {},
+                    onRequestWindowColorMode = {},
+                    surfaceRequest = null,
+                    focusMeteringUiState = FocusMeteringUiState.Unspecified
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val expectedBandTop = solution.viewfinderBandFor(AspectRatio.THREE_FOUR.toFloat())!!.top
+        var bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(480f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.left.value).isWithin(0.5f).of(expectedBandTop.value)
+
+        // Flipping counter-rotation to Rotated90 mirrors the solved band to the opposite edge.
+        composeTestRule.runOnIdle { compactCounterRotation = DeviceRotation.Rotated90 }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(480f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+        assertThat(bounds.left.value).isWithin(0.5f).of(800f - expectedBandTop.value - 480f)
+
+        // Switching to 9:16 updates the solved horizontal band cleanly.
+        composeTestRule.runOnIdle { aspectRatio = AspectRatio.NINE_SIXTEEN }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(640f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+
+        // When the camera reports a portrait stream (isPreviewLandscape = false), fall back to
+        // portrait framing rather than stretching into the horizontal solved band.
+        composeTestRule.runOnIdle {
+            aspectRatio = AspectRatio.THREE_FOUR
+            isPreviewLandscape = false
+        }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(270f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(360f)
+    }
+
     private fun setPreviewContent(
         isPreviewLandscape: Boolean? = null,
         layoutSolution: CameraLayoutSolution? = null,
@@ -849,7 +972,11 @@ class PreviewDisplayTest {
     )
 
     @SuppressLint("RestrictedApi")
-    private fun createFakeSurfaceRequest(width: Int, height: Int): SurfaceRequest {
+    private fun createFakeSurfaceRequest(
+        width: Int,
+        height: Int,
+        dynamicRange: CXDynamicRange = CXDynamicRange.SDR
+    ): SurfaceRequest {
         val fakeCameraInfo = Proxy.newProxyInstance(
             CameraInfoInternal::class.java.classLoader,
             arrayOf(CameraInfoInternal::class.java)
@@ -869,7 +996,6 @@ class PreviewDisplayTest {
                 }
             }
         } as CameraInfoInternal
-
         val fakeCamera = Proxy.newProxyInstance(
             CameraInternal::class.java.classLoader,
             arrayOf(CameraInternal::class.java)
@@ -893,7 +1019,12 @@ class PreviewDisplayTest {
             }
         } as CameraInternal
 
-        return SurfaceRequest(Size(width, height), fakeCamera) {}.also { request ->
+        return SurfaceRequest(
+            Size(width, height),
+            fakeCamera,
+            dynamicRange,
+            SurfaceRequest.FRAME_RATE_RANGE_UNSPECIFIED
+        ) {}.also { request ->
             request.updateTransformationInfo(
                 SurfaceRequest.TransformationInfo.of(
                     AndroidRect(0, 0, width, height),

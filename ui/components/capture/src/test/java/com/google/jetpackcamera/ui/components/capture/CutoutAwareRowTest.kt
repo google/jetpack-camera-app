@@ -47,6 +47,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.google.jetpackcamera.model.DEFAULT_HDR_DYNAMIC_RANGE
 import com.google.jetpackcamera.model.DEFAULT_HDR_IMAGE_OUTPUT
+import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.VideoQuality
@@ -324,6 +325,22 @@ class CutoutAwareRowTest {
                 rtlReferenceWidth = 360
             )
         ).containsExactly(IntRect(left = 310, top = 0, right = 350, bottom = 40))
+
+        // Rotated rows, like natural ones, report no cutouts until the first placement resolves
+        // a window anchor, so offset rows are never treated as sitting at the window origin.
+        val landscapeLeftCutout = listOf(android.graphics.Rect(0, 300, 48, 340))
+        for (rotation in listOf(DeviceRotation.Rotated90, DeviceRotation.Rotated270)) {
+            assertThat(
+                resolveLocalCutoutRects(
+                    cutoutRectsOverride = null,
+                    windowCutoutRects = landscapeLeftCutout,
+                    windowAnchor = null,
+                    isRtl = false,
+                    rtlReferenceWidth = 360,
+                    windowRotation = rotation
+                )
+            ).isEmpty()
+        }
     }
 
     @Test
@@ -514,5 +531,141 @@ class CutoutAwareRowTest {
             .isEqualTo(114.dp)
         assertThat(composeTestRule.onNodeWithTag("stab").getUnclippedBoundsInRoot().left)
             .isEqualTo(150.dp)
+    }
+
+    @Test
+    fun windowAnchorFromPreviousFlip_projectsToCurrentRotation() {
+        // An asymmetric row at (100, 10)-(900, 150) in the portrait frame of a 1080x2404 window.
+        val windowWidth = 2404
+        val windowHeight = 1080
+        val anchorInRotated90 = WindowAnchor(
+            left = 2254,
+            top = 100,
+            width = 140,
+            height = 800,
+            windowRotation = DeviceRotation.Rotated90,
+            windowWidth = windowWidth,
+            windowHeight = windowHeight
+        )
+        val expectedInRotated270 = WindowAnchor(
+            left = 10,
+            top = 180,
+            width = 140,
+            height = 800,
+            windowRotation = DeviceRotation.Rotated270,
+            windowWidth = windowWidth,
+            windowHeight = windowHeight
+        )
+
+        assertThat(
+            anchorInRotated90.projectTo(DeviceRotation.Rotated270, windowWidth, windowHeight)
+        ).isEqualTo(expectedInRotated270)
+    }
+
+    @Test
+    fun windowAnchorForCurrentRotation_isUnchanged() {
+        val anchor = WindowAnchor(
+            left = 100,
+            top = 10,
+            width = 800,
+            height = 0,
+            windowRotation = DeviceRotation.Natural,
+            windowWidth = 1080,
+            windowHeight = 2404
+        )
+
+        assertThat(anchor.projectTo(DeviceRotation.Natural, 1080, 2404)).isEqualTo(anchor)
+    }
+
+    @Test
+    fun cutoutAfterFlip_asymmetricRow_resolvesToSameLocalRectInLtrAndRtl() {
+        // Asymmetric row at portrait (100, 10)-(900, 150) and cutout at portrait (250, 20)-(330, 100)
+        // inside a 1080x2404 portrait / 2404x1080 landscape window.
+        val windowWidth = 2404
+        val windowHeight = 1080
+        val rotated90Anchor = WindowAnchor(
+            left = 2254,
+            top = 100,
+            width = 140,
+            height = 800,
+            windowRotation = DeviceRotation.Rotated90,
+            windowWidth = windowWidth,
+            windowHeight = windowHeight
+        )
+        val cutoutInRotated90 = android.graphics.Rect(2304, 250, 2384, 330)
+        val cutoutInRotated270 = android.graphics.Rect(20, 750, 100, 830)
+
+        for (isRtl in listOf(false, true)) {
+            val expected = if (isRtl) {
+                IntRect(left = 570, top = 10, right = 650, bottom = 90)
+            } else {
+                IntRect(left = 150, top = 10, right = 230, bottom = 90)
+            }
+            val before = resolveLocalCutoutRects(
+                cutoutRectsOverride = null,
+                windowCutoutRects = listOf(cutoutInRotated90),
+                windowAnchor = rotated90Anchor,
+                isRtl = isRtl,
+                rtlReferenceWidth = 0,
+                windowRotation = DeviceRotation.Rotated90
+            )
+            val after = resolveLocalCutoutRects(
+                cutoutRectsOverride = null,
+                windowCutoutRects = listOf(cutoutInRotated270),
+                windowAnchor = rotated90Anchor.projectTo(
+                    DeviceRotation.Rotated270,
+                    windowWidth,
+                    windowHeight
+                ),
+                isRtl = isRtl,
+                rtlReferenceWidth = 0,
+                windowRotation = DeviceRotation.Rotated270
+            )
+            assertThat(before).containsExactly(expected)
+            assertThat(after).isEqualTo(before)
+        }
+    }
+
+    @Test
+    fun cutoutAfterNaturalToLandscapeRotation_projectsZeroHeightNaturalAnchorInLtrAndRtl() {
+        // Natural anchor omits height (height = 0) so vertical height animations do not invalidate
+        // cutout resolution; projecting it to Rotated90/Rotated270 must still align cutouts.
+        val naturalAnchor = WindowAnchor(
+            left = 100,
+            top = 10,
+            width = 800,
+            height = 0,
+            windowRotation = DeviceRotation.Natural,
+            windowWidth = 1080,
+            windowHeight = 2404
+        )
+        val cutoutInRotated90 = android.graphics.Rect(2304, 250, 2384, 330)
+        val cutoutInRotated270 = android.graphics.Rect(20, 750, 100, 830)
+
+        for (isRtl in listOf(false, true)) {
+            val expected = if (isRtl) {
+                IntRect(left = 570, top = 10, right = 650, bottom = 90)
+            } else {
+                IntRect(left = 150, top = 10, right = 230, bottom = 90)
+            }
+            val inRotated90 = resolveLocalCutoutRects(
+                cutoutRectsOverride = null,
+                windowCutoutRects = listOf(cutoutInRotated90),
+                windowAnchor = naturalAnchor.projectTo(DeviceRotation.Rotated90, 2404, 1080),
+                isRtl = isRtl,
+                rtlReferenceWidth = 0,
+                windowRotation = DeviceRotation.Rotated90
+            )
+            val inRotated270 = resolveLocalCutoutRects(
+                cutoutRectsOverride = null,
+                windowCutoutRects = listOf(cutoutInRotated270),
+                windowAnchor = naturalAnchor.projectTo(DeviceRotation.Rotated270, 2404, 1080),
+                isRtl = isRtl,
+                rtlReferenceWidth = 0,
+                windowRotation = DeviceRotation.Rotated270
+            )
+            assertThat(inRotated90).containsExactly(expected)
+            assertThat(inRotated270).containsExactly(expected)
+        }
     }
 }
