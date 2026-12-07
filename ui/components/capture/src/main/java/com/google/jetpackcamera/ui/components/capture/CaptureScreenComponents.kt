@@ -1053,6 +1053,11 @@ fun PreviewDisplay(
  * @param onLockVideoRecording callback to lock the video recording for hands-free operation.
  * @param diameter the diameter of the capture button ring; see [CaptureButtonDefaults] for the
  *   standard, medium, and mini sizes.
+ * @param useLockSwitch whether to show and enable the drag-to-lock switch UI and gesture during
+ *   press-and-hold video recording. When `false`, the button renders only the capture ring and
+ *   nucleus without the drag-to-lock track; [CaptureMode.VIDEO_ONLY] tap-to-record and
+ *   accessibility long-click actions continue to use hands-free locked recording so recording can
+ *   still be stopped with a tap.
  */
 @Composable
 fun CaptureButton(
@@ -1063,23 +1068,26 @@ fun CaptureButton(
     onStartVideoRecording: () -> Unit = {},
     onStopVideoRecording: () -> Unit = {},
     onLockVideoRecording: (Boolean) -> Unit = {},
-    diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current)
+    diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current),
+    useLockSwitch: Boolean = true
 ) {
     val context = LocalContext.current
+    // Gestures can outlive a recomposition; check the latest state, not the one at press time.
+    val currentUiState by rememberUpdatedState(captureButtonUiState)
 
     CaptureButton(
         modifier = modifier.testTag(CAPTURE_BUTTON),
         onIncrementZoom = onIncrementZoom,
         onImageCapture = {
-            if (captureButtonUiState is CaptureButtonUiState.Enabled &&
-                captureButtonUiState.isEnabled
+            if (currentUiState is CaptureButtonUiState.Enabled &&
+                currentUiState.isEnabled
             ) {
                 onCaptureImage(context.contentResolver)
             }
         },
         onStartRecording = {
-            if (captureButtonUiState is CaptureButtonUiState.Enabled &&
-                captureButtonUiState.isEnabled
+            if (currentUiState is CaptureButtonUiState.Enabled &&
+                currentUiState.isEnabled
             ) {
                 onStartVideoRecording()
             }
@@ -1089,6 +1097,7 @@ fun CaptureButton(
         },
         captureButtonUiState = captureButtonUiState,
         captureButtonSize = diameter.value,
+        useLockSwitch = useLockSwitch,
         onLockVideoRecording = onLockVideoRecording
     )
 }
