@@ -145,11 +145,17 @@ private fun parseKeyValues(text: String): Map<String, String> = text.lineSequenc
     .toMap()
 
 /**
- * Reads the commit, revision number, and local modification state of the git checkout.
+ * Reads the commit, revision number, first-parent revision number, and local modification state of
+ * the git checkout.
+ *
+ * The first-parent revision number is the commit count of `HEAD^1`. For a pull request build, which
+ * is built from a merge commit, that is the `main` commit the pull request merges into, and it is
+ * used as the versionCode.
  *
  * The result is a list of `key=value` lines. Values that cannot be determined are omitted, which
- * happens when git is unavailable, when the directory is not a git checkout, or, for the revision
- * number, when the checkout is shallow.
+ * happens when git is unavailable, when the root directory is not the top level of a git checkout
+ * (for example, a source archive unpacked inside another repository), or, for the revision numbers,
+ * when the checkout is shallow.
  */
 abstract class GitRevisionValueSource : ValueSource<String, GitRevisionValueSource.Parameters> {
     /** Parameters for [GitRevisionValueSource]. */
@@ -164,6 +170,9 @@ abstract class GitRevisionValueSource : ValueSource<String, GitRevisionValueSour
 
     override fun obtain(): String {
         val values = mutableMapOf<String, String>()
+        val rootDirectory = parameters.rootDirectory.get().asFile.canonicalFile
+        val topLevel = git("rev-parse", "--show-toplevel")?.let { java.io.File(it).canonicalFile }
+        if (topLevel != rootDirectory) return ""
         git("rev-parse", "HEAD")?.let { values[KEY_COMMIT] = it }
         if (git("rev-parse", "--is-shallow-repository") == "false") {
             git("rev-list", "--count", "HEAD")?.let { values[KEY_REVISION_NUMBER] = it }
@@ -171,7 +180,9 @@ abstract class GitRevisionValueSource : ValueSource<String, GitRevisionValueSour
                 values[KEY_FIRST_PARENT_REVISION_NUMBER] = it
             }
         }
-        git("status", "--porcelain", "--untracked-files=no")?.let {
+        // --no-optional-locks keeps git status from refreshing the index, so that it doesn't hold
+        // the index lock while a commit or rebase runs at the same time.
+        git("--no-optional-locks", "status", "--porcelain", "--untracked-files=no")?.let {
             values[KEY_HAS_LOCAL_CHANGES] = it.isNotEmpty().toString()
         }
         return values.entries.joinToString(separator = "\n") { "${it.key}=${it.value}" }

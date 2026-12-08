@@ -71,12 +71,12 @@ higher revision. The revision is computed during the build and requires the full
 
 Some builds use a different form:
 
-* Pull request builds use `<major>.<minor>.0-pr.<number>`, for example `1.0.0-pr.662`, because they
-  are built from a merge commit that is not on `main`. Their version code is the commit count of
-  the `main` commit they merge into, so they install over earlier builds of `main`, and the build
-  of the merged change installs over them.
+* Pull request builds on GitHub Actions use `<major>.<minor>.0-pr.<number>`, for example
+  `1.0.0-pr.662`, because they are built from a merge commit that is not on `main`. Their version
+  code is the commit count of the `main` commit they merge into, so they install over earlier
+  builds of `main`, and the build of the merged change installs over them.
 * Builds from shallow clones or source archives, where the revision is unknown, use
-  `<major>.<minor>.0-unknown`.
+  `<major>.<minor>.0-unknown` and version code 1.
 * Builds with uncommitted changes append `+modified`, for example `1.0.393+modified`.
 
 The version name of an installed build can be read with
