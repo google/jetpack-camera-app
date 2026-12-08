@@ -235,9 +235,10 @@ fun LockedRecordingBlack60ScreenshotPreview() {
     }
 }
 
+/** Screenshot preview of the capture button lock switch fully dragged into the locked state. */
 @PreviewTest
 @Preview
 @Composable
-fun LockSwitchLockedPressedRecordingScreenshotPreview() {
+internal fun LockSwitchLockedPressedRecordingScreenshotPreview() {
     LockSwitchLockedPressedRecordingPreview()
 }

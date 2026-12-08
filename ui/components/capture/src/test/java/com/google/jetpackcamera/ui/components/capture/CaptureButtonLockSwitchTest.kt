@@ -41,13 +41,20 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+/**
+ * Tests for the [CaptureButton] drag-to-lock switch layout and alignment.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h891dp")
-class CaptureButtonLockSwitchTest {
+internal class CaptureButtonLockSwitchTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
 
+    /**
+     * Verifies that the lock icon stays centered on the fully dragged nucleus position with a
+     * 48dp touch target across button diameters and layout directions.
+     */
     @Test
     fun lockSwitchIcon_isCenteredAtDraggedNucleusPositionAcrossDiametersAndLayoutDirections() {
         var diameter by mutableStateOf(CaptureButtonDefaults.StandardDiameter)
