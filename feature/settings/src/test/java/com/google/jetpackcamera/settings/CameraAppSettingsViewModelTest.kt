@@ -997,14 +997,23 @@ internal class CameraAppSettingsViewModelTest {
     @Test
     fun settingsScreen_defaultSlots_rendersDefaultSections() {
         Dispatchers.resetMain()
+        // Create the view model after resetting the main dispatcher so that its coroutines run on
+        // the main looper that the compose test rule drives.
+        val viewModel = SettingsViewModel(
+            settingsRepository,
+            constraintsRepository,
+            Optional.of(FakeLocationProvider())
+        )
         composeTestRule.setContent {
             SettingsScreen(
                 versionInfo = VersionInfoHolder(versionName = "1.0.0", buildType = "debug"),
                 onNavigateBack = {},
-                viewModel = settingsViewModel
+                viewModel = viewModel
             )
         }
-        composeTestRule.onNodeWithTag(BTN_OPEN_DIALOG_SETTING_FLASH_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(BTN_OPEN_DIALOG_SETTING_FLASH_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
