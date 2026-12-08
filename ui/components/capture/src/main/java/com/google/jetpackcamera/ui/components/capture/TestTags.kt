@@ -34,7 +34,6 @@ const val SNACKBAR_NODE_TAG = "SnackbarNodeTag"
 const val IMAGE_WELL_TAG = "ImageWellTag"
 
 const val PREVIEW_DISPLAY = "PreviewDisplay"
-const val GRID_OVERLAY = "GridOverlay"
 const val SCREEN_FLASH_OVERLAY = "ScreenFlashOverlay"
 const val AUDIO_INPUT_TOGGLE = "AudioInputToggle"
 const val FOCUS_METERING_INDICATOR_TAG = "FocusMeteringIndicatorTag"
@@ -116,3 +115,6 @@ const val COMPACT_CONTROLS_TAG = "container_capture_controls_compact"
 
 /** Test tag for the adaptive Quick Settings side sheet surface on medium and expanded layouts. */
 const val QUICK_SETTINGS_SIDE_SHEET_TAG = "sheet_quick_settings_side"
+
+/** Test tag for the composition grid drawn over the camera preview. */
+const val GRID_OVERLAY_TAG = "overlay_grid"

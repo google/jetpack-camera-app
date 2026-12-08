@@ -299,16 +299,25 @@ class PreviewViewModel @Inject constructor(
                 var oldCameraAppSettings: CameraAppSettings =
                     cameraSystemRepository.getInitialDefaultCameraAppSettings()
                 isLocationEnabled.value = oldCameraAppSettings.locationEnabled
-                trackedCaptureUiState.update { it.copy(gridType = oldCameraAppSettings.gridType) }
                 settingsRepository.defaultCameraAppSettings
                     .collect { new ->
                         isLocationEnabled.value = new.locationEnabled
-                        trackedCaptureUiState.update { it.copy(gridType = new.gridType) }
                         oldCameraAppSettings.applyDiffs(
                             new,
                             cameraSystemRepository.getCameraSystem()
                         )
                         oldCameraAppSettings = new
+                    }
+            }
+
+            launch {
+                // Collected separately so that the grid does not wait for camera initialization
+                // and is not updated when unrelated settings change.
+                settingsRepository.defaultCameraAppSettings
+                    .map { it.gridType }
+                    .distinctUntilChanged()
+                    .collect { gridType ->
+                        trackedCaptureUiState.update { it.copy(gridType = gridType) }
                     }
             }
 

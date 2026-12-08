@@ -17,7 +17,6 @@ package com.google.jetpackcamera.ui.components.capture
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -45,16 +44,16 @@ class GridOverlayTest {
 
     @Test
     fun gridLineFractions_threeByThree_dividesIntoThirds() {
-        val fractions = gridLineFractions(GridType.THREE_BY_THREE)
-
-        assertThat(fractions).hasSize(2)
-        assertThat(fractions[0]).isWithin(TOLERANCE).of(1f / 3f)
-        assertThat(fractions[1]).isWithin(TOLERANCE).of(2f / 3f)
+        assertThat(gridLineFractions(GridType.THREE_BY_THREE))
+            .usingTolerance(TOLERANCE.toDouble())
+            .containsExactly(1f / 3f, 2f / 3f)
+            .inOrder()
     }
 
     @Test
     fun gridLineFractions_fourByFour_dividesIntoQuarters() {
         assertThat(gridLineFractions(GridType.FOUR_BY_FOUR))
+            .usingExactEquality()
             .containsExactly(0.25f, 0.5f, 0.75f)
             .inOrder()
     }
@@ -63,9 +62,10 @@ class GridOverlayTest {
     fun gridLineFractions_goldenRatio_placesLinesAtGoldenSections() {
         val fractions = gridLineFractions(GridType.GOLDEN_RATIO)
 
-        assertThat(fractions).hasSize(2)
-        assertThat(fractions[0]).isWithin(TOLERANCE).of(0.381966f)
-        assertThat(fractions[1]).isWithin(TOLERANCE).of(0.618034f)
+        assertThat(fractions)
+            .usingTolerance(TOLERANCE.toDouble())
+            .containsExactly(0.381966f, 0.618034f)
+            .inOrder()
         // The larger section is to the whole as the smaller section is to the larger.
         assertThat(fractions[1]).isWithin(TOLERANCE).of(fractions[0] / fractions[1])
     }
@@ -78,7 +78,7 @@ class GridOverlayTest {
                 assertThat(fraction).isGreaterThan(0f)
                 assertThat(fraction).isLessThan(1f)
             }
-            assertThat(fractions).isInOrder()
+            assertThat(fractions.toList()).isInOrder()
             for ((start, end) in fractions.zip(fractions.reversed())) {
                 assertThat(start + end).isWithin(TOLERANCE).of(1f)
             }
@@ -86,16 +86,29 @@ class GridOverlayTest {
     }
 
     @Test
+    fun visibleGridType_controlsVisible_returnsSelectedGridType() {
+        for (gridType in GridType.entries) {
+            assertThat(visibleGridType(gridType, controlsVisible = true)).isEqualTo(gridType)
+        }
+    }
+
+    @Test
+    fun visibleGridType_controlsHidden_returnsNone() {
+        for (gridType in GridType.entries) {
+            assertThat(visibleGridType(gridType, controlsVisible = false))
+                .isEqualTo(GridType.NONE)
+        }
+    }
+
+    @Test
     fun gridOverlay_changingGridType_showsAndHidesGrid() {
         var gridType by mutableStateOf(GridType.NONE)
         composeTestRule.setContent {
-            CompositionLocalProvider(LocalDisableAnimations provides true) {
-                Box(modifier = Modifier.size(200.dp)) {
-                    GridOverlay(gridType = gridType)
-                }
+            Box(modifier = Modifier.size(200.dp)) {
+                GridOverlay(gridType = gridType)
             }
         }
-        composeTestRule.onNodeWithTag(GRID_OVERLAY).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(GRID_OVERLAY_TAG).assertDoesNotExist()
 
         for (visibleGridType in listOf(
             GridType.THREE_BY_THREE,
@@ -104,12 +117,12 @@ class GridOverlayTest {
         )) {
             composeTestRule.runOnIdle { gridType = visibleGridType }
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag(GRID_OVERLAY).assertExists()
+            composeTestRule.onNodeWithTag(GRID_OVERLAY_TAG).assertExists()
         }
 
         composeTestRule.runOnIdle { gridType = GridType.NONE }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(GRID_OVERLAY).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(GRID_OVERLAY_TAG).assertDoesNotExist()
     }
 
     private companion object {

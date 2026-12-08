@@ -16,12 +16,15 @@
 package com.google.jetpackcamera.settings
 
 import android.Manifest
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -61,6 +64,7 @@ import com.google.jetpackcamera.settings.testing.FakeSettingsDataSource
 import com.google.jetpackcamera.settings.testing.FakeSettingsRepository
 import com.google.jetpackcamera.settings.ui.AspectRatioSetting
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
+import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FLASH_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG
@@ -76,6 +80,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -154,6 +159,11 @@ internal class CameraAppSettingsViewModelTest {
             Optional.of(FakeLocationProvider())
         )
         advanceUntilIdle()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
     }
 
     @Test
@@ -1065,8 +1075,13 @@ internal class CameraAppSettingsViewModelTest {
         }
         composeTestRule.onNodeWithTag(BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG)
             .performScrollTo()
+            .assert(hasText("No Grid"))
             .performClick()
 
+        // Grid sizes are shown as "3 x 3" but announced by screen readers as "3 by 3".
+        composeTestRule.onNodeWithText("3 x 3").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG)
+            .assert(hasContentDescription("3 by 3"))
         composeTestRule.onNodeWithTag(BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG).performClick()
 
         composeTestRule.waitUntil(5_000) {

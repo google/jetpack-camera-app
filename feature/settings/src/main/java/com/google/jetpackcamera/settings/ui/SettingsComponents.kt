@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -211,11 +212,21 @@ fun GridTypeSetting(
         leadingIcon = null,
         enabled = true,
         description = gridTypeLabel(currentGridType),
+        descriptionContentDescription = gridTypeAccessibilityLabel(currentGridType),
         popupContents = {
             Column(Modifier.selectableGroup()) {
                 for (gridType in GridType.entries) {
+                    val accessibilityLabel = gridTypeAccessibilityLabel(gridType)
                     SingleChoiceSelector(
-                        modifier = Modifier.testTag(gridType.optionTestTag()),
+                        modifier = Modifier
+                            .testTag(gridType.optionTestTag())
+                            .then(
+                                if (accessibilityLabel != null) {
+                                    Modifier.semantics { contentDescription = accessibilityLabel }
+                                } else {
+                                    Modifier
+                                }
+                            ),
                         text = gridTypeLabel(gridType),
                         selected = currentGridType == gridType,
                         enabled = true,
@@ -235,6 +246,19 @@ private fun gridTypeLabel(gridType: GridType): String = when (gridType) {
     GridType.FOUR_BY_FOUR ->
         stringResource(id = R.string.grid_type_selector_columns_by_rows, 4, 4)
     GridType.GOLDEN_RATIO -> stringResource(id = R.string.grid_type_selector_golden_ratio)
+}
+
+/**
+ * Returns the label that screen readers announce for [gridType], or `null` when the visible label
+ * reads correctly. Grid sizes are shown as "3 x 3" but announced as "3 by 3".
+ */
+@Composable
+private fun gridTypeAccessibilityLabel(gridType: GridType): String? = when (gridType) {
+    GridType.THREE_BY_THREE ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows_accessibility, 3, 3)
+    GridType.FOUR_BY_FOUR ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows_accessibility, 4, 4)
+    GridType.NONE, GridType.GOLDEN_RATIO -> null
 }
 
 private fun GridType.optionTestTag(): String = when (this) {
@@ -983,7 +1007,12 @@ fun VersionInfo(versionName: String, modifier: Modifier = Modifier, buildType: S
  * don't use these directly, use them to build the ready-to-use setting components
  */
 
-/** a composable for creating a simple popup setting **/
+/**
+ * a composable for creating a simple popup setting
+ *
+ * @param descriptionContentDescription Optional label that screen readers announce for
+ * [description] instead of its visible text.
+ */
 
 @Composable
 fun BasicPopupSetting(
@@ -993,10 +1022,18 @@ fun BasicPopupSetting(
     popupContents: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean,
-    popupStatus: MutableState<Boolean> = remember { mutableStateOf(false) }
+    popupStatus: MutableState<Boolean> = remember { mutableStateOf(false) },
+    descriptionContentDescription: String? = null
 ) {
+    val accessibilityModifier = if (descriptionContentDescription != null) {
+        Modifier.semantics { contentDescription = "$title, $descriptionContentDescription" }
+    } else {
+        Modifier
+    }
     SettingUI(
-        modifier = modifier.clickable(enabled = enabled) { popupStatus.value = true },
+        modifier = modifier
+            .clickable(enabled = enabled) { popupStatus.value = true }
+            .then(accessibilityModifier),
         title = title,
         enabled = enabled,
         description = description,

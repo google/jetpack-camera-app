@@ -28,6 +28,7 @@ import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.Illuminant
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
@@ -54,6 +55,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -136,6 +138,25 @@ internal class CaptureUiStateAdapterTest {
 
         val firstState = uiStateFlow.first()
         assertThat(firstState).isInstanceOf(CaptureUiState.Ready::class.java)
+    }
+
+    @Test
+    fun captureUiState_gridTypeUpdate_emitsGridTypeInPreviewDisplayUiState() = runTest {
+        val uiStateFlow = createCaptureUiStateFlow()
+        val states = mutableListOf<CaptureUiState>()
+        backgroundScope.launch {
+            uiStateFlow.collect { states.add(it) }
+        }
+
+        runCurrent()
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.gridType)
+            .isEqualTo(GridType.NONE)
+
+        trackedCaptureUiState.update { it.copy(gridType = GridType.FOUR_BY_FOUR) }
+        runCurrent()
+
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.gridType)
+            .isEqualTo(GridType.FOUR_BY_FOUR)
     }
 
     @Test

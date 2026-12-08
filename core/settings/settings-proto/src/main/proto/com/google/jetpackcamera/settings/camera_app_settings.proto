@@ -48,6 +48,7 @@ message CameraAppSettings {
   bool audio_enabled = 13;
   com.google.jetpackcamera.model.proto.LowLightBoostPriority low_light_boost_priority = 14;
   com.google.jetpackcamera.model.proto.MirrorMode mirror_mode = 18;
+  com.google.jetpackcamera.model.proto.GridType grid_type = 19;
 
   // Non-camera app settings
   com.google.jetpackcamera.model.proto.DarkMode dark_mode = 9;
@@ -56,5 +57,4 @@ message CameraAppSettings {
   reserved "concurrent_camera_mode";
   string selected_camera_effect = 16;
   bool location_enabled = 17;
-  com.google.jetpackcamera.model.proto.GridType grid_type = 19;
 }

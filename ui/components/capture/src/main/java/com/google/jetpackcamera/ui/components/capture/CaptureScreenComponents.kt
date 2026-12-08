@@ -870,6 +870,8 @@ private fun DetectWindowColorModeChanges(
  * @param surfaceRequest the [SurfaceRequest] for the preview.
  * @param focusMeteringUiState the [FocusMeteringUiState] for this component.
  * @param modifier the modifier for this component.
+ * @param showGrid whether to draw the composition grid selected in
+ * [PreviewDisplayUiState.gridType]. The grid is drawn only once the preview surface is available.
  */
 @Composable
 fun PreviewDisplay(
@@ -880,7 +882,8 @@ fun PreviewDisplay(
     onRequestWindowColorMode: (Int) -> Unit,
     surfaceRequest: SurfaceRequest?,
     focusMeteringUiState: FocusMeteringUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showGrid: Boolean = true
 ) {
     val aspectRatio =
         (previewDisplayUiState.aspectRatioUiState as? AspectRatioUiState.Available)
@@ -1019,6 +1022,10 @@ fun PreviewDisplay(
                     implementationMode = implementationMode,
                     coordinateTransformer = coordinateTransformer
                 )
+                GridOverlay(
+                    gridType = visibleGridType(previewDisplayUiState.gridType, showGrid),
+                    modifier = Modifier.matchParentSize()
+                )
                 FocusMeteringIndicator(
                     focusMeteringUiState = focusMeteringUiState,
                     coordinateTransformer = coordinateTransformer
@@ -1029,10 +1036,6 @@ fun PreviewDisplay(
                     color = Color.White
                 )
             }
-            GridOverlay(
-                gridType = previewDisplayUiState.gridType,
-                modifier = Modifier.matchParentSize()
-            )
         }
     }
 }

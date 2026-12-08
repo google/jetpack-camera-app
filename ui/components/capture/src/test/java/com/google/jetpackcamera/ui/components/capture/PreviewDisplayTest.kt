@@ -150,25 +150,11 @@ class PreviewDisplayTest {
 
     @Test
     @Config(qualifiers = "w360dp-h800dp")
-    fun previewDisplay_gridType_showsGridOverlayMatchingPreviewBounds() {
-        var gridType by mutableStateOf(GridType.NONE)
-        setPreviewContent(gridTypeProvider = { gridType }) { AspectRatio.THREE_FOUR }
+    fun previewDisplay_withoutSurfaceRequest_doesNotDrawGridOverLoadingIndicator() {
+        setPreviewContent(gridTypeProvider = { GridType.THREE_BY_THREE }) { AspectRatio.THREE_FOUR }
 
-        composeTestRule.onNodeWithTag(GRID_OVERLAY).assertDoesNotExist()
-
-        composeTestRule.runOnIdle { gridType = GridType.THREE_BY_THREE }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag(GRID_OVERLAY).assertIsDisplayed()
-        val gridBounds = composeTestRule.onNodeWithTag(GRID_OVERLAY).getUnclippedBoundsInRoot()
-        val previewBounds =
-            composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
-        assertThat(gridBounds).isEqualTo(previewBounds)
-
-        composeTestRule.runOnIdle { gridType = GridType.NONE }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag(GRID_OVERLAY).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(GRID_OVERLAY_TAG).assertDoesNotExist()
     }
 
     private fun setPreviewContent(
