@@ -1076,7 +1076,7 @@ internal class CameraAppSettingsViewModelTest {
             .assert(hasText("No Grid"))
             .performClick()
 
-        composeTestRule.onNodeWithText("3 x 3").assertIsDisplayed()
+        composeTestRule.onNodeWithText("3 × 3").assertIsDisplayed()
         composeTestRule.onNodeWithTag(BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG).performClick()
 
         composeTestRule.waitUntil(5_000) {
