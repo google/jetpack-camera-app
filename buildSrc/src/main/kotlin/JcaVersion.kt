@@ -15,11 +15,15 @@
  */
 
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.Serializable
 import java.io.StringReader
 import java.util.Properties
 import javax.inject.Inject
 import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.Property
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
@@ -73,17 +77,10 @@ private val PULL_REQUEST_REF = Regex("refs/pull/(\\d+)/merge")
 fun Project.jcaVersion(): JcaVersion {
     val rootDirectory = isolated.rootProject.projectDirectory
 
-    val gitValues: Provider<Map<String, String>> =
-        providers.of(GitRevisionValueSource::class.java) {
-            parameters.rootDirectory.set(rootDirectory)
-        }.map { parseKeyValues(it) }
-
     val baseVersion: Provider<String> =
         providers.fileContents(rootDirectory.file("version.properties")).asText.map { text ->
             val properties = Properties().apply { load(StringReader(text)) }
-            val major = properties.getProperty("major", "0").trim()
-            val minor = properties.getProperty("minor", "0").trim()
-            "$major.$minor"
+            "${versionNumber(properties, "major")}.${versionNumber(properties, "minor")}"
         }
 
     // GitHub Actions sets GITHUB_REF to refs/pull/<number>/merge for pull request events.
@@ -91,101 +88,120 @@ fun Project.jcaVersion(): JcaVersion {
         .map { PULL_REQUEST_REF.matchEntire(it)?.groupValues?.get(1).orEmpty() }
         .orElse("")
 
-    val commitCount: Provider<Long> =
-        gitValues.map { it[KEY_REVISION_NUMBER]?.toLongOrNull()?.takeIf { n -> n > 0 } ?: -1L }
-    val firstParentCommitCount: Provider<Long> = gitValues.map {
-        it[KEY_FIRST_PARENT_REVISION_NUMBER]?.toLongOrNull()?.takeIf { n -> n > 0 } ?: -1L
+    val git: Provider<GitRevision> = providers.of(GitRevisionValueSource::class.java) {
+        parameters.rootDirectory.set(rootDirectory)
+        parameters.pullRequestBuild.set(pullRequestNumber.map { it.isNotEmpty() })
     }
-    val hasLocalChanges: Provider<Boolean> =
-        gitValues.map { it[KEY_HAS_LOCAL_CHANGES] == "true" }
 
     return JcaVersion(
-        versionName = baseVersion.zip(commitCount) { base, count -> base to count }
-            .zip(pullRequestNumber) { (base, count), pullRequest ->
-                when {
+        versionName = baseVersion.zip(git) { base, revision -> base to revision }
+            .zip(pullRequestNumber) { (base, revision), pullRequest ->
+                val version = when {
                     pullRequest.isNotEmpty() -> "$base.0-pr.$pullRequest"
-                    count > 0 -> "$base.$count"
+                    revision.commitCount > 0 -> "$base.${revision.commitCount}"
                     else -> "$base.0-unknown"
                 }
-            }.zip(hasLocalChanges) { version, dirty ->
-                if (dirty) "$version$MODIFIED_VERSION_SUFFIX" else version
+                if (revision.hasLocalChanges) "$version$MODIFIED_VERSION_SUFFIX" else version
             },
-        versionCode = commitCount.zip(firstParentCommitCount) { count, baseCount -> count to baseCount }
-            .zip(pullRequestNumber) { (count, baseCount), pullRequest ->
-                // The first parent of a pull request merge commit is the base branch commit.
-                val code = if (pullRequest.isNotEmpty() && baseCount > 0) baseCount else count
-                if (code > 0) code.toInt() else 1
-            },
-        revisionNumber = commitCount.zip(pullRequestNumber) { count, pullRequest ->
-            if (pullRequest.isEmpty()) count else -1L
+        // For pull request builds, the commit count is that of the base branch commit.
+        versionCode = git.map { if (it.commitCount > 0) it.commitCount.toInt() else 1 },
+        revisionNumber = git.zip(pullRequestNumber) { revision, pullRequest ->
+            if (pullRequest.isEmpty() && revision.commitCount > 0) revision.commitCount else -1L
         },
-        commit = gitValues.map { it[KEY_COMMIT].orEmpty() },
-        hasLocalChanges = hasLocalChanges
+        commit = git.map { it.commit },
+        hasLocalChanges = git.map { it.hasLocalChanges }
     )
 }
 
-private const val KEY_COMMIT = "commit"
-private const val KEY_REVISION_NUMBER = "revisionNumber"
-private const val KEY_FIRST_PARENT_REVISION_NUMBER = "firstParentRevisionNumber"
-private const val KEY_HAS_LOCAL_CHANGES = "hasLocalChanges"
-
-/**
- * Returns the value as a quoted and escaped Java string literal, for use in generated `BuildConfig`
- * fields.
- */
-fun Provider<String>.asJavaStringLiteral(): Provider<String> = map { value ->
-    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+/** Returns the non-negative integer [key] of `version.properties`, or fails the build. */
+private fun versionNumber(properties: Properties, key: String): Int {
+    val value = properties.getProperty(key)?.trim()
+    return value?.toIntOrNull()?.takeIf { it >= 0 }
+        ?: error("version.properties must set $key to a non-negative integer, but it is \"$value\".")
 }
 
-private fun parseKeyValues(text: String): Map<String, String> = text.lineSequence()
-    .mapNotNull { line ->
-        val separator = line.indexOf('=')
-        if (separator <= 0) null else line.substring(0, separator) to line.substring(separator + 1)
+/**
+ * Revision values of the git checkout.
+ *
+ * @property commit The full hash of `HEAD`, or an empty string if it is unknown.
+ * @property commitCount The number of commits in the history of `HEAD`, or of its first parent for
+ * pull request builds. `-1` if it is unknown.
+ * @property hasLocalChanges Whether tracked files contain uncommitted changes.
+ */
+data class GitRevision(
+    val commit: String,
+    val commitCount: Long,
+    val hasLocalChanges: Boolean
+) : Serializable {
+    companion object {
+        private const val serialVersionUID = 1L
+
+        /** The revision of a source tree without usable git metadata. */
+        val UNKNOWN = GitRevision(commit = "", commitCount = -1L, hasLocalChanges = false)
     }
-    .toMap()
+}
 
 /**
- * Reads the commit, revision number, first-parent revision number, and local modification state of
- * the git checkout.
+ * Reads the [GitRevision] of the git checkout.
  *
- * The first-parent revision number is the commit count of `HEAD^1`. For a pull request build, which
- * is built from a merge commit, that is the `main` commit the pull request merges into, and it is
- * used as the versionCode.
+ * For a pull request build, which is built from a merge commit, the commit count is that of the
+ * first parent (`HEAD^1`), the base branch commit that the pull request merges into. If the first
+ * parent is unavailable, the commit count of `HEAD` is used.
  *
- * The result is a list of `key=value` lines. Values that cannot be determined are omitted, which
- * happens when git is unavailable, when the root directory is not the top level of a git checkout
- * (for example, a source archive unpacked inside another repository), or, for the revision numbers,
- * when the checkout is shallow.
+ * Values that cannot be determined are unknown. That happens when git is unavailable, when the root
+ * directory is not the top level of a git checkout (for example, a source archive unpacked inside
+ * another repository), or, for the commit count, when the checkout is shallow.
  */
-abstract class GitRevisionValueSource : ValueSource<String, GitRevisionValueSource.Parameters> {
+abstract class GitRevisionValueSource :
+    ValueSource<GitRevision, GitRevisionValueSource.Parameters> {
     /** Parameters for [GitRevisionValueSource]. */
     interface Parameters : ValueSourceParameters {
         /** The root directory of the git checkout. */
         val rootDirectory: DirectoryProperty
+
+        /** Whether the build is a pull request build, which counts the commits of `HEAD^1`. */
+        val pullRequestBuild: Property<Boolean>
     }
 
     /** Runs the git commands. Injected by Gradle. */
     @get:Inject
     abstract val execOperations: ExecOperations
 
-    override fun obtain(): String {
-        val values = mutableMapOf<String, String>()
-        val rootDirectory = parameters.rootDirectory.get().asFile.canonicalFile
-        val topLevel = git("rev-parse", "--show-toplevel")?.let { java.io.File(it).canonicalFile }
-        if (topLevel != rootDirectory) return ""
-        git("rev-parse", "HEAD")?.let { values[KEY_COMMIT] = it }
-        if (git("rev-parse", "--is-shallow-repository") == "false") {
-            git("rev-list", "--count", "HEAD")?.let { values[KEY_REVISION_NUMBER] = it }
-            git("rev-list", "--count", "HEAD^1")?.let {
-                values[KEY_FIRST_PARENT_REVISION_NUMBER] = it
+    override fun obtain(): GitRevision {
+        val rootDirectory = parameters.rootDirectory.get().asFile
+        // One process reports the top level, the commit, and whether the checkout is shallow, in
+        // the order of the arguments.
+        val (topLevel, commit, isShallow) =
+            git("rev-parse", "--show-toplevel", "HEAD", "--is-shallow-repository")
+                ?.lines()
+                ?.takeIf { it.size == 3 }
+                ?: return GitRevision.UNKNOWN
+        if (!isSameDirectory(File(topLevel), rootDirectory)) return GitRevision.UNKNOWN
+
+        val commitCount = if (isShallow == "false") {
+            val count = if (parameters.pullRequestBuild.getOrElse(false)) {
+                git("rev-list", "--count", "HEAD^1") ?: git("rev-list", "--count", "HEAD")
+            } else {
+                git("rev-list", "--count", "HEAD")
             }
+            count?.toLongOrNull()?.takeIf { it > 0 } ?: -1L
+        } else {
+            -1L
         }
         // --no-optional-locks keeps git status from refreshing the index, so that it doesn't hold
         // the index lock while a commit or rebase runs at the same time.
-        git("--no-optional-locks", "status", "--porcelain", "--untracked-files=no")?.let {
-            values[KEY_HAS_LOCAL_CHANGES] = it.isNotEmpty().toString()
-        }
-        return values.entries.joinToString(separator = "\n") { "${it.key}=${it.value}" }
+        val status = git("--no-optional-locks", "status", "--porcelain", "--untracked-files=no")
+        return GitRevision(
+            commit = commit,
+            commitCount = commitCount,
+            hasLocalChanges = !status.isNullOrEmpty()
+        )
+    }
+
+    private fun isSameDirectory(a: File, b: File): Boolean = try {
+        a.canonicalFile == b.canonicalFile
+    } catch (e: IOException) {
+        false
     }
 
     private fun git(vararg args: String): String? = try {
