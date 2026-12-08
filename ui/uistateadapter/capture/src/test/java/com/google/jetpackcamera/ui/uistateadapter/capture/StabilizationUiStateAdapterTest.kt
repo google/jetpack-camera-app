@@ -53,6 +53,37 @@ class StabilizationUiStateAdapterTest {
     }
 
     @Test
+    fun off_policyAllowsNoSupportedStabilization_returnsDisabled() {
+        val state = stabilizationUiState(
+            selected = StabilizationMode.OFF,
+            inUse = StabilizationMode.OFF,
+            optionVisibility = OptionVisibility.Only(
+                StabilizationMode.OFF,
+                StabilizationMode.HIGH_QUALITY
+            ),
+            cameraConstraints = lensConstraints(
+                setOf(StabilizationMode.OFF, StabilizationMode.ON)
+            )
+        )
+
+        assertThat(state).isEqualTo(StabilizationUiState.Disabled)
+    }
+
+    @Test
+    fun off_policyAllowsAutoWithSupportedStabilization_returnsOff() {
+        val state = stabilizationUiState(
+            selected = StabilizationMode.OFF,
+            inUse = StabilizationMode.OFF,
+            optionVisibility = OptionVisibility.Only(StabilizationMode.OFF, StabilizationMode.AUTO),
+            cameraConstraints = lensConstraints(
+                setOf(StabilizationMode.OFF, StabilizationMode.ON)
+            )
+        )
+
+        assertThat(state).isEqualTo(StabilizationUiState.Off)
+    }
+
+    @Test
     fun off_settingHidden_returnsDisabled() {
         val state = stabilizationUiState(
             selected = StabilizationMode.OFF,

@@ -42,7 +42,8 @@ import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
  *
  * @return A [StabilizationUiState] representing the current stabilization status.
  * - [StabilizationUiState.Off] if the user setting is `OFF`, the camera reports `OFF`, the user
- *   can change the setting, and the current lens can stabilize at the target frame rate.
+ *   can change the setting, and the user can select a mode that stabilizes on the current lens
+ *   at the target frame rate.
  * - [StabilizationUiState.Disabled] if the setting is `OFF` in any other case, or if `AUTO` is
  *   selected but the camera is not actively using `ON` or `OPTICAL` stabilization.
  * - [StabilizationUiState.Auto] if the user setting is `AUTO` and the camera has resolved it
@@ -70,7 +71,10 @@ fun StabilizationUiState.Companion.from(
         StabilizationMode.OFF ->
             if (optionVisibility !is OptionVisibility.Hidden &&
                 actualMode == StabilizationMode.OFF &&
-                cameraConstraints?.canStabilize(cameraAppSettings.targetFrameRate) != false
+                cameraConstraints?.canStabilize(
+                    cameraAppSettings.targetFrameRate,
+                    optionVisibility
+                ) != false
             ) {
                 StabilizationUiState.Off
             } else {
@@ -96,11 +100,25 @@ fun StabilizationUiState.Companion.from(
 }
 
 /**
- * Returns whether this lens supports a stabilization mode other than `OFF` at [targetFrameRate].
+ * Returns whether the user can select a stabilization mode other than `OFF` that this lens
+ * supports at [targetFrameRate].
  */
-private fun CameraConstraints.canStabilize(targetFrameRate: Int): Boolean =
-    supportedStabilizationModes.any { mode ->
-        mode != StabilizationMode.OFF &&
-            mode != StabilizationMode.AUTO &&
-            targetFrameRate !in mode.unsupportedFpsSet
-    }
+private fun CameraConstraints.canStabilize(
+    targetFrameRate: Int,
+    optionVisibility: OptionVisibility<StabilizationMode>?
+): Boolean = supportedStabilizationModes.any { mode ->
+    mode != StabilizationMode.OFF &&
+        mode != StabilizationMode.AUTO &&
+        targetFrameRate !in mode.unsupportedFpsSet &&
+        optionVisibility.allowsStabilizingWith(mode)
+}
+
+/** Returns whether this policy lets the user select [mode], directly or through `AUTO`. */
+private fun OptionVisibility<StabilizationMode>?.allowsStabilizingWith(
+    mode: StabilizationMode
+): Boolean = this !is OptionVisibility.Only ||
+    mode in enabledOptions ||
+    (
+        StabilizationMode.AUTO in enabledOptions &&
+            mode in setOf(StabilizationMode.ON, StabilizationMode.OPTICAL)
+        )
