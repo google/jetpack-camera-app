@@ -54,28 +54,45 @@ internal enum class CaptureLock {
 }
 
 /**
- * Returns a [Flow] of the [CaptureLock] for [cameraState].
+ * Returns the [CaptureLock] for [cameraState].
  *
- * The controls are disabled as soon as the capture queue is full, and hidden if it is still full
- * after [inProgressDelayMillis]. A queue that drains sooner, such as during a quick burst of
- * photos, never hides them.
+ * The controls are disabled as soon as the capture queue is full. They are hidden only while
+ * [isLongCaptureInProgress] is also `true`, so they are shown again as soon as the queue drains.
+ *
+ * @param cameraState The current camera state.
+ * @param isLongCaptureInProgress The latest value of [longCaptureInProgress] for the flow that
+ * [cameraState] comes from.
+ */
+internal fun captureLock(cameraState: CameraState, isLongCaptureInProgress: Boolean): CaptureLock =
+    when {
+        !cameraState.isCaptureAtCapacity -> CaptureLock.NONE
+        isLongCaptureInProgress -> CaptureLock.IN_PROGRESS
+        else -> CaptureLock.CONTROLS_DISABLED
+    }
+
+/**
+ * Returns a [Flow] that is `true` once the capture queue in [cameraState] has stayed full for
+ * [inProgressDelayMillis], and `false` otherwise. A queue that drains sooner, such as during a
+ * quick burst of photos, never makes it `true`.
+ *
+ * The value turns `false` one dispatch after the queue drains, so combine it with the same camera
+ * state through [captureLock], which unlocks as soon as the queue drains.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
-internal fun captureLock(
+internal fun longCaptureInProgress(
     cameraState: Flow<CameraState>,
     inProgressDelayMillis: Long = CAPTURE_IN_PROGRESS_DELAY_MILLIS
-): Flow<CaptureLock> = cameraState
+): Flow<Boolean> = cameraState
     .map { it.isCaptureAtCapacity }
     .distinctUntilChanged()
     .transformLatest { isQueueFull ->
+        emit(false)
         if (isQueueFull) {
-            emit(CaptureLock.CONTROLS_DISABLED)
             delay(inProgressDelayMillis)
-            emit(CaptureLock.IN_PROGRESS)
-        } else {
-            emit(CaptureLock.NONE)
+            emit(true)
         }
     }
+    .distinctUntilChanged()
 
 /**
  * Returns a copy of this state with the controls that [lock] locks disabled or hidden.
