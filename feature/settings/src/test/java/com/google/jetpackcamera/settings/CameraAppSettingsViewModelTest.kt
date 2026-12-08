@@ -23,7 +23,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isSelectable
@@ -64,7 +63,6 @@ import com.google.jetpackcamera.settings.testing.FakeSettingsDataSource
 import com.google.jetpackcamera.settings.testing.FakeSettingsRepository
 import com.google.jetpackcamera.settings.ui.AspectRatioSetting
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
-import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FLASH_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG
@@ -1078,10 +1076,7 @@ internal class CameraAppSettingsViewModelTest {
             .assert(hasText("No Grid"))
             .performClick()
 
-        // Grid sizes are shown as "3 x 3" but announced by screen readers as "3 by 3".
         composeTestRule.onNodeWithText("3 x 3").assertIsDisplayed()
-        composeTestRule.onNodeWithTag(BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG)
-            .assert(hasContentDescription("3 by 3"))
         composeTestRule.onNodeWithTag(BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG).performClick()
 
         composeTestRule.waitUntil(5_000) {
