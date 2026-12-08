@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+@file:kotlin.OptIn(InternalCameraApi::class)
+
 package com.google.jetpackcamera.core.camera
 
 import android.Manifest
@@ -36,6 +38,7 @@ import android.util.Rational
 import android.util.Size
 import androidx.annotation.MainThread
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
@@ -47,7 +50,6 @@ import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraState as CXCameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
-import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.TorchState
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.ViewPort
@@ -73,6 +75,7 @@ import androidx.core.net.toFile
 import androidx.lifecycle.asFlow
 import com.google.jetpackcamera.core.camera.submode.CameraSessionBinding
 import com.google.jetpackcamera.core.common.FilePathGenerator
+import com.google.jetpackcamera.core.common.ignoreResult
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CaptureMode
@@ -118,6 +121,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
@@ -136,22 +140,27 @@ private val QUALITY_RANGE_MAP = mapOf(
     SD to Range.create(241, 719)
 )
 
-context(CameraSessionContext)
 @ExperimentalCamera2Interop
-internal suspend fun runSingleCameraSession(
+internal suspend fun CameraSessionContext.runSingleCameraSession(
     sessionSettings: PerpetualSessionSettings.SingleCamera,
-    cameraConstraints: CameraConstraints?,
     // TODO(tm): ImageCapture should go through an event channel like VideoCapture
-    onImageCaptureCreated: (ImageCapture, LensFacing) -> Unit = { _, _ -> }
+    // Called before the session unbinds its use cases to restart (for example, when the lens
+    // changes). Suspends until it is safe to stop the session, such as when no still captures are
+    // in flight, and returns the restart to pass to onImageCaptureBound.
+    awaitCapturesBeforeRestart: suspend () -> CaptureSessionGate.Restart,
+    // Called from the session's coroutine once the camera is bound after the given restart, with
+    // the session's ImageCapture. The ImageCapture is null if the session cannot take still
+    // captures, for example in video-only capture mode or because the session failed to start.
+    onImageCaptureBound: suspend (CaptureSessionGate.Restart, ImageCapture?, LensFacing) -> Unit
 ) = coroutineScope {
     Log.d(TAG, "Starting new single camera session")
-    val initialCameraSelector = transientSettings.filterNotNull().first()
-        .primaryLensFacing.toCameraSelector()
+    val initialLensFacing = transientSettings.filterNotNull().first().primaryLensFacing
+    val initialCameraSelector = initialLensFacing.toCameraSelector()
 
     // only create video use case in standard or video_only
     val videoCaptureUseCase = try {
         when (sessionSettings.captureMode) {
-            CaptureMode.STANDARD, CaptureMode.VIDEO_ONLY -> withContext(backgroundDispatcher) {
+            CaptureMode.STANDARD, CaptureMode.VIDEO_ONLY -> withContext(backgroundContext) {
                 createVideoUseCase(
                     cameraProvider.getCameraInfo(initialCameraSelector),
                     sessionSettings.aspectRatio,
@@ -159,8 +168,7 @@ internal suspend fun runSingleCameraSession(
                     sessionSettings.stabilizationMode,
                     sessionSettings.dynamicRange,
                     sessionSettings.videoQuality,
-                    sessionSettings.mirrorMode,
-                    backgroundDispatcher
+                    sessionSettings.mirrorMode
                 )
             }
 
@@ -180,6 +188,8 @@ internal suspend fun runSingleCameraSession(
                 }
             )
         }
+        // The session cannot start. Fail still captures instead of leaving them to wait for it.
+        onImageCaptureBound(awaitCapturesBeforeRestart(), null, initialLensFacing)
         kotlinx.coroutines.awaitCancellation()
     }
 
@@ -205,7 +215,10 @@ internal suspend fun runSingleCameraSession(
                         )
                 )
         }
-        .collectLatest { currentTransientSettings ->
+        // Rebinding below stops the camera, which aborts any still capture in flight, so wait for
+        // in-flight captures to finish before each rebind.
+        .map { it to awaitCapturesBeforeRestart() }
+        .collectLatest { (currentTransientSettings, restart) ->
             coroutineScope sessionScope@{
                 cameraProvider.unbindAll()
                 val baseSelector = currentTransientSettings.primaryLensFacing
@@ -218,10 +231,10 @@ internal suspend fun runSingleCameraSession(
                     // Resolving the selector (e.g. querying extension availability) and its
                     // CameraInfo can issue blocking camera metadata queries, so this is kept off
                     // the calling (typically main) thread.
-                    val (currentCameraSelector, cameraInfo) = withContext(backgroundDispatcher) {
+                    val (currentCameraSelector, cameraInfo) = withContext(backgroundContext) {
                         val activeSubModeKey = sessionSettings.activeCaptureSubMode
-                        val activeBinding = activeSubModeKey
-                            ?.let { captureSubModeProviders[it]?.sessionBinding }
+                        val activeProvider = activeSubModeKey?.let { captureSubModeProviders[it] }
+                        val activeBinding = activeProvider?.sessionBinding
                             as? CameraSessionBinding.SingleCamera
                         if (activeBinding != null) {
                             try {
@@ -231,6 +244,14 @@ internal suspend fun runSingleCameraSession(
                                 )
                                 val resolvedInfo = cameraProvider.getCameraInfo(selector)
                                 boundSubModeId = activeSubModeKey.id
+                                currentCameraState.update { old ->
+                                    old.copy(
+                                        maxInFlightCaptures = minOf(
+                                            maxInFlightCaptures,
+                                            activeProvider.maxInFlightCaptures
+                                        )
+                                    )
+                                }
                                 selector to resolvedInfo
                             } catch (e: CancellationException) {
                                 throw e
@@ -245,11 +266,16 @@ internal suspend fun runSingleCameraSession(
                                 kotlinx.coroutines.awaitCancellation()
                             }
                         } else {
+                            currentCameraState.update { old ->
+                                old.copy(maxInFlightCaptures = maxInFlightCaptures)
+                            }
                             baseSelector to cameraProvider.getCameraInfo(baseSelector)
                         }
                     }
                     val camera2Info = Camera2CameraInfo.from(cameraInfo)
                     val cameraId = camera2Info.cameraId
+                    val cameraConstraints =
+                        perLensConstraints[currentTransientSettings.primaryLensFacing]
 
                     var cameraEffect: CameraEffect? = null
                     val captureResults = MutableStateFlow<TotalCaptureResult?>(null)
@@ -290,7 +316,7 @@ internal suspend fun runSingleCameraSession(
                         }
                     }
                     val effect = cameraEffect
-                    val useCaseGroup = withContext(backgroundDispatcher) {
+                    val useCaseGroup = withContext(backgroundContext) {
                         createUseCaseGroup(
                             cameraInfo = cameraInfo,
                             videoCaptureUseCase = videoCaptureUseCase,
@@ -303,10 +329,7 @@ internal suspend fun runSingleCameraSession(
                             captureResults = captureResults
                         )
                     }.apply {
-                        attachPreviewSurfaceProvider(surfaceRequests)
-                        getImageCapture()?.let { imageCapture ->
-                            onImageCaptureCreated(imageCapture, cameraInfo.appLensFacing)
-                        }
+                        attachPreviewSurfaceProvider(useCaseGroup = this)
                     }
 
                     cameraProvider.runWith(
@@ -314,6 +337,15 @@ internal suspend fun runSingleCameraSession(
                         useCaseGroup
                     ) { camera ->
                         Log.d(TAG, "Camera session started")
+                        updatePreviewOrientation(camera.cameraInfo, useCaseGroup)
+
+                        // The use cases are bound now, so captures can be sent to this session.
+                        onImageCaptureBound(
+                            restart,
+                            useCaseGroup.getImageCapture(),
+                            cameraInfo.appLensFacing
+                        )
+
                         launch {
                             processFocusMeteringEvents(
                                 camera.cameraInfo,
@@ -496,6 +528,9 @@ internal suspend fun runSingleCameraSession(
                             }
                         )
                     }
+                    // The session cannot start. Fail still captures instead of leaving them to
+                    // wait for it.
+                    onImageCaptureBound(restart, null, currentTransientSettings.primaryLensFacing)
                     kotlinx.coroutines.awaitCancellation()
                 }
             }
@@ -513,14 +548,15 @@ private fun CameraSessionContext.reportCaptureSubModeBindFailure(
     currentCameraState.update { old ->
         old.copy(
             isCameraRunning = false,
+            maxInFlightCaptures = maxInFlightCaptures,
             captureSubModeState = CaptureSubModeState.Error(subModeId = subModeId, error = error)
         )
     }
 }
 
-context(CameraSessionContext)
+@InternalCameraApi
 @OptIn(ExperimentalCamera2Interop::class)
-internal suspend fun processTransientSettingEvents(
+suspend fun CameraSessionContext.processTransientSettingEvents(
     camera: Camera,
     cameraConstraints: CameraConstraints?,
     useCaseGroup: UseCaseGroup,
@@ -531,7 +567,7 @@ internal suspend fun processTransientSettingEvents(
     // Immediately Apply camera zoom from current settings when opening a new camera
     camera.cameraControl.setZoomRatio(
         initialTransientSettings.zoomRatios[camera.cameraInfo.appLensFacing] ?: 1f
-    )
+    ).ignoreResult()
 
     val camera2OptionsBuilder = CaptureRequestOptions.Builder()
     updateCamera2RequestOptions(
@@ -548,7 +584,7 @@ internal suspend fun processTransientSettingEvents(
     var torchOn = false
     fun setTorch(newTorchOn: Boolean) {
         if (newTorchOn != torchOn) {
-            camera.cameraControl.enableTorch(newTorchOn)
+            camera.cameraControl.enableTorch(newTorchOn).ignoreResult()
             torchOn = newTorchOn
         }
     }
@@ -617,6 +653,7 @@ internal suspend fun processTransientSettingEvents(
         ) {
             newTransientSettings.primaryLensFacing.let {
                 camera.cameraControl.setZoomRatio(newTransientSettings.zoomRatios[it] ?: 1f)
+                    .ignoreResult()
             }
         }
 
@@ -633,7 +670,6 @@ internal suspend fun processTransientSettingEvents(
     }
 }
 
-context(CameraSessionContext)
 @ExperimentalCamera2Interop
 private suspend fun updateCamera2RequestOptions(
     camera: Camera,
@@ -648,33 +684,13 @@ private suspend fun updateCamera2RequestOptions(
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
         prevTransientSettings?.flashMode != newTransientSettings.flashMode
     ) {
-        when (newTransientSettings.flashMode) {
-            FlashMode.LOW_LIGHT_BOOST -> {
-                if (cameraConstraints?.supportedIlluminants?.contains(
-                        Illuminant.LOW_LIGHT_BOOST_AE_MODE
-                    ) == true
-                ) {
-                    Log.d(
-                        TAG,
-                        "Setting LLB with " +
-                            "CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY"
-                    )
-                    val captureRequestOptions = CaptureRequestOptions.Builder()
-                        .setCaptureRequestOption(
-                            CaptureRequest.CONTROL_AE_MODE,
-                            CameraMetadata.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
-                        )
-                        .build()
-
-                    Camera2CameraControl.from(camera.cameraControl)
-                        .addCaptureRequestOptions(captureRequestOptions)
-                }
-            }
-
-            else -> {
-                optionsBuilder.clearCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE)
-            }
-        }
+        // The AE mode is set on the shared builder rather than through a separate
+        // addCaptureRequestOptions() call, since setCaptureRequestOptions() below replaces all
+        // options previously applied through Camera2CameraControl.
+        optionsBuilder.updateLowLightBoostAeMode(
+            flashMode = newTransientSettings.flashMode,
+            supportedIlluminants = cameraConstraints?.supportedIlluminants.orEmpty()
+        )
         needsUpdate = true
     }
 
@@ -725,10 +741,42 @@ private suspend fun updateCamera2RequestOptions(
     if (needsUpdate) {
         Camera2CameraControl.from(camera.cameraControl)
             .setCaptureRequestOptions(optionsBuilder.build())
+            .ignoreResult()
     }
 }
 
-internal fun applyDeviceRotation(deviceRotation: DeviceRotation, useCaseGroup: UseCaseGroup) {
+/**
+ * Updates the low light boost AE mode in this builder for [flashMode].
+ *
+ * For [FlashMode.LOW_LIGHT_BOOST], when [supportedIlluminants] contains
+ * [Illuminant.LOW_LIGHT_BOOST_AE_MODE], this sets [CaptureRequest.CONTROL_AE_MODE] to
+ * [CameraMetadata.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY]. Otherwise, this clears
+ * [CaptureRequest.CONTROL_AE_MODE] so that CameraX controls the AE mode.
+ */
+@RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+@ExperimentalCamera2Interop
+internal fun CaptureRequestOptions.Builder.updateLowLightBoostAeMode(
+    flashMode: FlashMode,
+    supportedIlluminants: Set<Illuminant>
+) {
+    if (flashMode == FlashMode.LOW_LIGHT_BOOST &&
+        Illuminant.LOW_LIGHT_BOOST_AE_MODE in supportedIlluminants
+    ) {
+        Log.d(TAG, "Setting LLB with CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY")
+        setCaptureRequestOption(
+            CaptureRequest.CONTROL_AE_MODE,
+            CameraMetadata.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
+        )
+    } else {
+        clearCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE)
+    }
+}
+
+@InternalCameraApi
+fun CameraSessionContext.applyDeviceRotation(
+    deviceRotation: DeviceRotation,
+    useCaseGroup: UseCaseGroup
+) {
     val targetRotation = deviceRotation.toUiSurfaceRotation()
     useCaseGroup.useCases.forEach {
         when (it) {
@@ -751,8 +799,8 @@ internal fun applyDeviceRotation(deviceRotation: DeviceRotation, useCaseGroup: U
     }
 }
 
-context(CameraSessionContext)
-internal fun createUseCaseGroup(
+@InternalCameraApi
+fun CameraSessionContext.createUseCaseGroup(
     cameraInfo: CameraInfo,
     initialTransientSettings: TransientSessionSettings,
     stabilizationMode: StabilizationMode,
@@ -793,9 +841,15 @@ internal fun createUseCaseGroup(
             TAG,
             "Setting initial device rotation to ${initialTransientSettings.deviceRotation}"
         )
+        val viewPortAspectRatio = getViewPortAspectRatio(
+            sensorRotationDegrees =
+            cameraInfo.getSensorRotationDegrees(previewUseCase.targetRotation),
+            sensorRect = cameraInfo.sensorRect,
+            aspectRatio = aspectRatio
+        )
         setViewPort(
             ViewPort.Builder(
-                Rational(aspectRatio.numerator, aspectRatio.denominator),
+                viewPortAspectRatio,
                 // Initialize rotation to Preview's rotation, which comes from Display rotation
                 previewUseCase.targetRotation
             ).build()
@@ -808,6 +862,53 @@ internal fun createUseCaseGroup(
 
         effect?.let { addEffect(it) }
     }.build()
+}
+
+/**
+ * Updates [CameraState.isPreviewLandscape] to match the [Preview] output orientation of
+ * [cameraInfo] in [useCaseGroup].
+ */
+@InternalCameraApi
+fun CameraSessionContext.updatePreviewOrientation(
+    cameraInfo: CameraInfo,
+    useCaseGroup: UseCaseGroup
+) {
+    val isPreviewLandscape = useCaseGroup.getPreview()?.let { preview ->
+        isSensorOutputLandscape(
+            sensorRotationDegrees = cameraInfo.getSensorRotationDegrees(preview.targetRotation),
+            sensorRect = cameraInfo.sensorRect
+        )
+    }
+    currentCameraState.update { old ->
+        old.copy(isPreviewLandscape = isPreviewLandscape)
+    }
+}
+
+/**
+ * Returns whether the camera sensor output is landscape after applying the target rotation
+ * ([sensorRotationDegrees]).
+ */
+internal fun isSensorOutputLandscape(sensorRotationDegrees: Int, sensorRect: Rect): Boolean {
+    // If the relative rotation is 0 or 180, the orientation matches the sensor's natural
+    // orientation. If the relative rotation is 90 or 270, the orientation is rotated
+    // (landscape becomes portrait, and vice versa).
+    return (sensorRotationDegrees % 180 == 0) == (sensorRect.width() >= sensorRect.height())
+}
+
+/**
+ * Computes the [ViewPort] aspect ratio oriented to match the camera sensor output after applying
+ * the target rotation ([sensorRotationDegrees]).
+ */
+internal fun getViewPortAspectRatio(
+    sensorRotationDegrees: Int,
+    sensorRect: Rect,
+    aspectRatio: AspectRatio
+): Rational {
+    return if (isSensorOutputLandscape(sensorRotationDegrees, sensorRect)) {
+        Rational(aspectRatio.denominator, aspectRatio.numerator)
+    } else {
+        Rational(aspectRatio.numerator, aspectRatio.denominator)
+    }
 }
 
 /**
@@ -869,23 +970,24 @@ private fun createImageUseCase(
     return builder.build()
 }
 
-internal fun createVideoUseCase(
+@InternalCameraApi
+fun CameraSessionContext.createVideoUseCase(
     cameraInfo: CameraInfo,
     aspectRatio: AspectRatio,
     targetFrameRate: Int,
     stabilizationMode: StabilizationMode,
     dynamicRange: DynamicRange,
     videoQuality: VideoQuality,
-    mirrorMode: MirrorMode,
-    backgroundDispatcher: CoroutineDispatcher
+    mirrorMode: MirrorMode
 ): VideoCapture<Recorder> {
     val sensorLandscapeRatio = cameraInfo.sensorLandscapeRatio
     val recorder = Recorder.Builder()
         .setAspectRatio(
             getAspectRatioForUseCase(sensorLandscapeRatio, aspectRatio)
         )
-        .setExecutor(backgroundDispatcher.asExecutor())
         .apply {
+            (backgroundContext[ContinuationInterceptor] as? CoroutineDispatcher)
+                ?.let { setExecutor(it.asExecutor()).ignoreResult() }
             videoQuality.toQuality()?.let { quality ->
                 // Allow falling back to a lower or higher supported quality rather than crashing
                 // if the requested quality cannot be satisfied by the active stream combination.
@@ -931,8 +1033,7 @@ private fun getAspectRatioForUseCase(sensorLandscapeRatio: Float, aspectRatio: A
         }
     }
 
-context(CameraSessionContext)
-private fun createPreviewUseCase(
+private fun CameraSessionContext.createPreviewUseCase(
     cameraInfo: CameraInfo,
     aspectRatio: AspectRatio,
     stabilizationMode: StabilizationMode,
@@ -941,6 +1042,8 @@ private fun createPreviewUseCase(
 ): Preview = Preview.Builder().apply {
     updateCameraStateWithCaptureResults(
         targetCameraInfo = cameraInfo,
+        currentCameraState = currentCameraState,
+        transientSettings = transientSettings,
         captureResults = captureResults
     )
 
@@ -962,7 +1065,13 @@ private fun createPreviewUseCase(
     }
     when (effectiveStabilizationMode) {
         StabilizationMode.ON -> setPreviewStabilizationEnabled(true)
-        StabilizationMode.OPTICAL -> setOpticalStabilizationModeEnabled(true)
+        StabilizationMode.OPTICAL -> {
+            setOpticalStabilizationModeEnabled(true).ignoreResult()
+            // Explicitly disable preview and video stabilization. If left unset, the camera's
+            //  default applies, which can turn on video stabilization when there isn't a video
+            //  capture use case attached, such as in IMAGE_ONLY mode
+            setPreviewStabilizationEnabled(false)
+        }
         StabilizationMode.OFF -> {
             setOpticalStabilizationModeEnabled(false)
             // Setting this to false in Preview use case will disable video stabilization, even in
@@ -984,16 +1093,15 @@ private fun createPreviewUseCase(
 }.build()
 
 /**
- * Routes surface requests from this group's [Preview] use case to [surfaceRequests].
+ * Routes surface requests from the [Preview] use case in [useCaseGroup] to [surfaceRequests].
  *
  * Use cases may be constructed off the main thread, but [Preview.setSurfaceProvider] must be
  * called on the main thread, so this is applied separately before the group is bound.
  */
+@InternalCameraApi
 @MainThread
-internal fun UseCaseGroup.attachPreviewSurfaceProvider(
-    surfaceRequests: MutableStateFlow<SurfaceRequest?>
-) {
-    useCases.filterIsInstance<Preview>().forEach { preview ->
+fun CameraSessionContext.attachPreviewSurfaceProvider(useCaseGroup: UseCaseGroup) {
+    useCaseGroup.useCases.filterIsInstance<Preview>().forEach { preview ->
         preview.surfaceProvider = Preview.SurfaceProvider { surfaceRequest ->
             surfaceRequests.update { surfaceRequest }
         }
@@ -1037,8 +1145,7 @@ private fun getResolutionSelector(
     return ResolutionSelector.Builder().setAspectRatioStrategy(aspectRatioStrategy).build()
 }
 
-context(CameraSessionContext)
-private fun setFlashModeInternal(
+private fun CameraSessionContext.setFlashModeInternal(
     imageCapture: ImageCapture,
     flashMode: FlashMode,
     isFrontFacing: Boolean
@@ -1234,9 +1341,8 @@ private fun getPendingRecording(
     }
 }
 
-context(CameraSessionContext)
 @OptIn(ExperimentalPersistentRecording::class)
-private suspend fun startVideoRecordingInternal(
+private suspend fun CameraSessionContext.startVideoRecordingInternal(
     context: Context,
     pendingRecord: PendingRecording,
     maxDurationMillis: Long,
@@ -1402,8 +1508,7 @@ private suspend fun startVideoRecordingInternal(
     }
 }
 
-context(CameraSessionContext)
-private suspend fun runVideoRecording(
+private suspend fun CameraSessionContext.runVideoRecording(
     videoCapture: VideoCapture<Recorder>,
     captureTypeSuffix: String,
     context: Context,
@@ -1472,11 +1577,11 @@ private suspend fun runVideoRecording(
     }
 }
 
-context(CameraSessionContext)
-internal suspend fun processVideoControlEvents(
+@InternalCameraApi
+suspend fun CameraSessionContext.processVideoControlEvents(
     videoCapture: VideoCapture<Recorder>?,
     captureTypeSuffix: String
-) = coroutineScope {
+): Unit = coroutineScope {
     for (event in videoCaptureControlEvents) {
         when (event) {
             is VideoCaptureControlEvent.StartRecordingEvent -> {
@@ -1507,12 +1612,13 @@ internal suspend fun processVideoControlEvents(
 /**
  * Applies a CaptureCallback to the provided image capture builder
  */
-context(CameraSessionContext)
 @OptIn(ExperimentalCamera2Interop::class)
 private fun Preview.Builder.updateCameraStateWithCaptureResults(
     targetCameraInfo: CameraInfo,
+    currentCameraState: MutableStateFlow<CameraState>,
+    transientSettings: StateFlow<TransientSessionSettings?>,
     captureResults: MutableStateFlow<TotalCaptureResult?>? = null
-): Preview.Builder {
+) {
     val isFirstFrameTimestampUpdated = atomic(false)
     val targetCameraLogicalId = Camera2CameraInfo.from(targetCameraInfo).cameraId
     // Read once per bound camera, since reading zoomState can be expensive for camera extensions.
@@ -1621,17 +1727,15 @@ private fun Preview.Builder.updateCameraStateWithCaptureResults(
                         isFirstFrameTimestampUpdated.value = true
                     }
                     // Publish stabilization state
-                    publishStabilizationMode(result)
+                    currentCameraState.publishStabilizationMode(result)
                 } catch (_: Exception) {
                 }
             }
         }
     )
-    return this
 }
 
-context(CameraSessionContext)
-private fun publishStabilizationMode(result: TotalCaptureResult) {
+private fun MutableStateFlow<CameraState>.publishStabilizationMode(result: TotalCaptureResult) {
     val nativeVideoStabilizationMode = result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE)
     val stabilizationMode = when (nativeVideoStabilizationMode) {
         CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE_PREVIEW_STABILIZATION ->
@@ -1649,7 +1753,7 @@ private fun publishStabilizationMode(result: TotalCaptureResult) {
         }
     }
 
-    currentCameraState.update { old ->
+    update { old ->
         if (old.stabilizationMode != stabilizationMode) {
             old.copy(stabilizationMode = stabilizationMode)
         } else {
@@ -1696,3 +1800,11 @@ internal fun CXCameraState.StateError.toCameraError(context: Context): CameraErr
         CXCameraState.ERROR_CAMERA_REMOVED -> CameraError.CameraRemoved
         else -> CameraError.FatalCameraError
     }
+
+/**
+ * Maps a CameraX [CXCameraState.StateError] to a domain-specific [CameraError] using this
+ * session's [Context].
+ */
+@InternalCameraApi
+fun CameraSessionContext.mapCameraStateError(error: CXCameraState.StateError): CameraError =
+    error.toCameraError(context)

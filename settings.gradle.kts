@@ -26,7 +26,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         maven {
-            setUrl("https://androidx.dev/snapshots/builds/16438909/artifacts/repository")
+            setUrl("https://androidx.dev/snapshots/builds/16971139/artifacts/repository")
             mavenContent {
                 snapshotsOnly()
             }
@@ -85,5 +85,7 @@ include(":core:location:testing")
 include(":core:settings:datastore-proto")
 include(":core:model-proto")
 include(":core:settings:settings-proto")
+include(":core:camera:concurrent")
+include(":core:camera:concurrent:concurrent-di")
 include(":core:camera:night")
 include(":core:camera:night:night-di")
