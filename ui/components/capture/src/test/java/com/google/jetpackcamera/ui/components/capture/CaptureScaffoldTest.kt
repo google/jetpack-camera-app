@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -484,7 +485,7 @@ class CaptureScaffoldTest {
         }
         composeTestRule.waitForIdle()
 
-        // Hidden controls leave the semantics tree at once, so they can't be focused or clicked.
+        // Hidden controls leave the semantics tree at once.
         composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertDoesNotExist()
         composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertDoesNotExist()
         composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertIsDisplayed()
@@ -496,6 +497,76 @@ class CaptureScaffoldTest {
 
         composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertIsDisplayed()
         composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun captureScaffold_hostContentKeptVisible_hidesOnlyOtherControls() {
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = {
+                        LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                            quickSettingsUiState = availableQuickSettingsUiState,
+                            chromeVisibility = CaptureChromeVisibility.Hidden.copy(
+                                isHostContentVisible = true
+                            )
+                        )
+                    },
+                    surfaceRequest = null,
+                    topStartContent = { slotModifier ->
+                        Box(slotModifier.size(40.dp).testTag(TOP_START_BUTTON_TAG))
+                    }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertDoesNotExist()
+    }
+
+    @Test
+    fun captureScaffold_hiddenChrome_releasesAndBlocksKeyboardFocus() {
+        var captureUiState by mutableStateOf(LOADING_CAPTURE_UI_STATE_SKELETON)
+        val hostRequester = FocusRequester()
+        var isHostContentFocused = false
+        lateinit var focusManager: FocusManager
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                focusManager = LocalFocusManager.current
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    topStartContent = { slotModifier ->
+                        Box(
+                            slotModifier
+                                .size(40.dp)
+                                .testTag(TOP_START_BUTTON_TAG)
+                                .onFocusChanged { isHostContentFocused = it.isFocused }
+                                .focusRequester(hostRequester)
+                                .focusable()
+                        )
+                    }
+                )
+            }
+        }
+        composeTestRule.runOnIdle { hostRequester.requestFocus() }
+        composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertIsFocused()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(chromeVisibility = CaptureChromeVisibility.Hidden)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            assertThat(isHostContentFocused).isFalse()
+            assertThat(hostRequester.requestFocus()).isFalse()
+        }
+        repeat(4) {
+            composeTestRule.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
+            composeTestRule.runOnIdle { assertThat(isHostContentFocused).isFalse() }
+        }
     }
 
     @Test

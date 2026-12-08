@@ -222,8 +222,8 @@ fun CaptureModeCarousel(
     // While the carousel is disabled as a whole, every item is disabled and the row cannot be
     // dragged, so the row stays on the selected item.
     val isCarouselEnabled = uiState.isEnabled
-    fun isEnabled(index: Int) =
-        isCarouselEnabled && items[index] is SingleSelectableUiState.SelectableUi
+    fun isSelectable(index: Int) = items[index] is SingleSelectableUiState.SelectableUi
+    fun isEnabled(index: Int) = isCarouselEnabled && isSelectable(index)
 
     // Each item is anchored at the offset that centers it. Disabled items are laid out but are not
     // anchors, so the row never comes to rest on them. The selected item is always an anchor so
@@ -417,6 +417,8 @@ fun CaptureModeCarousel(
         modifier = modifier
             .fillMaxWidth()
             .height(CaptureModeCarouselHeight)
+            // Dims both layers together, so that the pill stays opaque over the base layer.
+            .alpha(if (isCarouselEnabled) 1f else DISABLED_CONTENT_ALPHA)
             .testTag(CAPTURE_MODE_CAROUSEL)
             .selectableGroup()
             // In right-to-left layouts, the drag direction is reversed to match the mirrored row.
@@ -434,8 +436,10 @@ fun CaptureModeCarousel(
             geometry = geometry,
             position = position,
             textStyle = unselectedDrawStyle,
+            // Items that cannot be selected are dimmed on their own. The whole carousel is
+            // already dimmed while it is disabled, so they are not dimmed twice.
             contentColor = { index ->
-                if (isEnabled(index)) {
+                if (isSelectable(index)) {
                     unselectedContentColor
                 } else {
                     unselectedContentColor.copy(alpha = DISABLED_CONTENT_ALPHA)
@@ -475,7 +479,6 @@ fun CaptureModeCarousel(
             modifier = Modifier
                 .fillMaxSize()
                 .clearAndSetSemantics {}
-                .alpha(if (isCarouselEnabled) 1f else DISABLED_CONTENT_ALPHA)
                 .drawWithContent {
                     val pillWidth = geometry.pillWidth(position())
                     val pillHeight = PillHeight.toPx()

@@ -18,21 +18,35 @@ package com.google.jetpackcamera.ui.uistate.capture
 /**
  * Which groups of capture screen controls are shown.
  *
- * A group that is not visible fades out and stops accepting input as soon as it is hidden, then
- * fades back in when it is visible again. Its space in the layout is kept, so the remaining
- * controls do not move.
+ * A group that is not visible fades out and stops accepting input, including keyboard focus, as
+ * soon as it is hidden, then fades back in when it is visible again. Its space in the layout is
+ * kept, so the remaining controls do not move.
+ *
+ * The capture UI state adapter hides every group during a long capture. A host app can keep any
+ * group visible by changing this value before it passes the state to `CaptureScaffold`. For
+ * example, to keep its own content visible:
+ * ```
+ * CaptureScaffold(
+ *     captureUiState = {
+ *         val state = captureUiState()
+ *         state.copy(chromeVisibility = state.chromeVisibility.copy(isHostContentVisible = true))
+ *     },
+ *     ...
+ * )
+ * ```
  *
  * @param isTopBarVisible Whether the top status indicator bar is shown.
  * @param isQuickSettingsButtonVisible Whether the Quick Settings toggle button is shown.
  * @param isZoomControlsVisible Whether the zoom controls are shown.
- * @param isViewfinderOverlayVisible Whether host-provided content drawn over the viewfinder is
- * shown, such as a close button or a chip in the top corners.
+ * @param isHostContentVisible Whether the content that the host app provides through
+ * `CaptureScaffold`'s `topStartContent`, `viewfinderTopEndContent`, and `topBarLeadingContent`
+ * slots is shown, such as a close button or a chip.
  */
 data class CaptureChromeVisibility(
     val isTopBarVisible: Boolean = true,
     val isQuickSettingsButtonVisible: Boolean = true,
     val isZoomControlsVisible: Boolean = true,
-    val isViewfinderOverlayVisible: Boolean = true
+    val isHostContentVisible: Boolean = true
 ) {
     companion object {
         /** All groups hidden. */
@@ -40,7 +54,7 @@ data class CaptureChromeVisibility(
             isTopBarVisible = false,
             isQuickSettingsButtonVisible = false,
             isZoomControlsVisible = false,
-            isViewfinderOverlayVisible = false
+            isHostContentVisible = false
         )
     }
 }

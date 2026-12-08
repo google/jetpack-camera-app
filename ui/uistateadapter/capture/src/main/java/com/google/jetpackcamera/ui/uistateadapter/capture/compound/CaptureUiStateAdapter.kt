@@ -90,8 +90,8 @@ fun captureUiState(
         systemConstraints.filterNotNull(),
         currentCameraState,
         trackedCaptureUiState,
-        captureLock(currentCameraState)
-    ) { cameraAppSettings, systemConstraints, cameraState, trackedUiState, captureLock ->
+        longCaptureInProgress(currentCameraState)
+    ) { cameraAppSettings, systemConstraints, cameraState, trackedUiState, isLongCapture ->
         val videoRecordingState = cameraState.videoRecordingState
         val roundedVideoRecordingState =
             roundVideoRecordingState(videoRecordingState, timePrecision)
@@ -233,7 +233,10 @@ fun captureUiState(
             ),
             screenFlashUiState = ScreenFlashUiState.from(trackedUiState),
             cameraErrorUiState = CameraErrorUiState.from(roundedCameraState)
-        ).withCaptureLock(captureLock, cameraState.stillCaptureProgress)
+        ).withCaptureLock(
+            captureLock(cameraState, isLongCapture),
+            cameraState.stillCaptureProgress
+        )
     }
 }
 

@@ -31,6 +31,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,10 +59,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -1485,7 +1489,7 @@ fun CaptureScaffold(
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
                 val chromeModifier = rememberChromeVisibilityModifier(
-                    chromeVisibility.isViewfinderOverlayVisible
+                    chromeVisibility.isHostContentVisible
                 )
                 slotScope.topStartContent(slotModifier.then(chromeModifier))
             }
@@ -1503,7 +1507,7 @@ fun CaptureScaffold(
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
                 val chromeModifier = rememberChromeVisibilityModifier(
-                    chromeVisibility.isViewfinderOverlayVisible
+                    chromeVisibility.isHostContentVisible
                 )
                 slotScope.viewfinderTopEndContent(slotModifier.then(chromeModifier))
             }
@@ -1521,7 +1525,7 @@ fun CaptureScaffold(
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
                 val chromeModifier = rememberChromeVisibilityModifier(
-                    chromeVisibility.isViewfinderOverlayVisible
+                    chromeVisibility.isHostContentVisible
                 )
                 slotScope.leadingContent(slotModifier.then(chromeModifier))
             }
@@ -1543,14 +1547,16 @@ fun CaptureScaffold(
  * Returns a [Modifier] that fades a group of controls out while [visible] is `false` and back in
  * when it is `true`, keeping their space in the layout.
  *
- * Hidden controls are removed from the semantics tree and stop receiving touch input as soon as
- * [visible] turns `false`, rather than when the fade ends. When [visible] turns `true`, the
- * controls wait [CHROME_FADE_IN_DELAY_MS] before they fade in and accept input again. The fades
- * snap, without the delay, when [LocalDisableAnimations] is set.
+ * Hidden controls are removed from the semantics tree, stop receiving touch input, and cannot be
+ * reached with keyboard focus as soon as [visible] turns `false`, rather than when the fade ends.
+ * A hidden control that has keyboard focus loses it. When [visible] turns `true`, the controls wait
+ * [CHROME_FADE_IN_DELAY_MS] before they fade in and accept input again. The fades snap, without
+ * the delay, when [LocalDisableAnimations] is set.
  */
 @Composable
 private fun rememberChromeVisibilityModifier(visible: Boolean): Modifier {
     val disableAnimations = LocalDisableAnimations.current
+    val focusManager = LocalFocusManager.current
     var isShown by remember { mutableStateOf(visible) }
     LaunchedEffect(visible, disableAnimations) {
         if (visible && !disableAnimations) delay(CHROME_FADE_IN_DELAY_MS)
@@ -1566,13 +1572,23 @@ private fun rememberChromeVisibilityModifier(visible: Boolean): Modifier {
         },
         label = "CaptureChromeAlpha"
     )
-    val fade = Modifier.graphicsLayer { this.alpha = alpha.value }
-    return if (visible && isShown) {
+    val isHidden = !visible || !isShown
+    var hasFocus by remember { mutableStateOf(false) }
+    // Hiding only keeps focus from entering the controls, so release focus they already have.
+    LaunchedEffect(isHidden) {
+        if (isHidden && hasFocus) focusManager.clearFocus(force = true)
+    }
+    val fade = Modifier
+        .graphicsLayer { this.alpha = alpha.value }
+        .onFocusChanged { hasFocus = it.hasFocus }
+    return if (isHidden) {
         fade
-    } else {
-        fade
+            .focusProperties { onEnter = { cancelFocusChange() } }
+            .focusGroup()
             .clearAndSetSemantics {}
             .blockPointerInput()
+    } else {
+        fade
     }
 }
 

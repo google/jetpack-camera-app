@@ -64,49 +64,43 @@ internal class CaptureLockTest {
     private fun queueEmpty() = cameraState.value.copy(inFlightCapturesCount = 0)
 
     @Test
-    fun captureLock_whenQueueNotFull_isNone() = runTest {
-        val locks = mutableListOf<CaptureLock>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            captureLock(cameraState).toList(locks)
-        }
-
-        assertThat(locks).containsExactly(CaptureLock.NONE)
+    fun captureLock_whenQueueNotFull_isNone() {
+        assertThat(captureLock(queueEmpty(), isLongCaptureInProgress = true))
+            .isEqualTo(CaptureLock.NONE)
     }
 
     @Test
-    fun captureLock_whenQueueFills_disablesControlsAtOnceAndHidesThemAfterDelay() = runTest {
-        val locks = mutableListOf<CaptureLock>()
+    fun captureLock_whenQueueFull_disablesControlsAndHidesThemOnlyForLongCapture() {
+        assertThat(captureLock(queueFull(), isLongCaptureInProgress = false))
+            .isEqualTo(CaptureLock.CONTROLS_DISABLED)
+        assertThat(captureLock(queueFull(), isLongCaptureInProgress = true))
+            .isEqualTo(CaptureLock.IN_PROGRESS)
+    }
+
+    @Test
+    fun longCaptureInProgress_whenQueueStaysFull_turnsTrueAfterDelay() = runTest {
+        val values = mutableListOf<Boolean>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            captureLock(cameraState).toList(locks)
+            longCaptureInProgress(cameraState).toList(values)
         }
 
         cameraState.value = queueFull()
-        runCurrent()
-        assertThat(locks.last()).isEqualTo(CaptureLock.CONTROLS_DISABLED)
-
         advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS - 1)
         runCurrent()
-        assertThat(locks.last()).isEqualTo(CaptureLock.CONTROLS_DISABLED)
+        assertThat(values).containsExactly(false)
 
         advanceTimeBy(1)
         runCurrent()
-        assertThat(locks.last()).isEqualTo(CaptureLock.IN_PROGRESS)
-
         cameraState.value = queueEmpty()
         runCurrent()
-        assertThat(locks).containsExactly(
-            CaptureLock.NONE,
-            CaptureLock.CONTROLS_DISABLED,
-            CaptureLock.IN_PROGRESS,
-            CaptureLock.NONE
-        ).inOrder()
+        assertThat(values).containsExactly(false, true, false).inOrder()
     }
 
     @Test
-    fun captureLock_whenQueueDrainsBeforeDelay_neverHidesControls() = runTest {
-        val locks = mutableListOf<CaptureLock>()
+    fun longCaptureInProgress_whenQueueDrainsBeforeDelay_staysFalse() = runTest {
+        val values = mutableListOf<Boolean>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            captureLock(cameraState).toList(locks)
+            longCaptureInProgress(cameraState).toList(values)
         }
 
         cameraState.value = queueFull()
@@ -116,18 +110,14 @@ internal class CaptureLockTest {
         advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS * 2)
         runCurrent()
 
-        assertThat(locks).containsExactly(
-            CaptureLock.NONE,
-            CaptureLock.CONTROLS_DISABLED,
-            CaptureLock.NONE
-        ).inOrder()
+        assertThat(values).containsExactly(false)
     }
 
     @Test
-    fun captureLock_whenUnrelatedStateChanges_doesNotRestartDelay() = runTest {
-        val locks = mutableListOf<CaptureLock>()
+    fun longCaptureInProgress_whenUnrelatedStateChanges_doesNotRestartDelay() = runTest {
+        val values = mutableListOf<Boolean>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            captureLock(cameraState).toList(locks)
+            longCaptureInProgress(cameraState).toList(values)
         }
 
         cameraState.value = queueFull()
@@ -136,14 +126,14 @@ internal class CaptureLockTest {
         advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS / 2)
         runCurrent()
 
-        assertThat(locks.last()).isEqualTo(CaptureLock.IN_PROGRESS)
+        assertThat(values.last()).isTrue()
     }
 
     @Test
-    fun captureLock_whenLongCaptureStarts_hidesControlsWithoutWaitingForDelay() = runTest {
-        val locks = mutableListOf<CaptureLock>()
+    fun longCaptureInProgress_whenLongCaptureStarts_turnsTrueWithoutWaitingForDelay() = runTest {
+        val values = mutableListOf<Boolean>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            captureLock(cameraState).toList(locks)
+            longCaptureInProgress(cameraState).toList(values)
         }
 
         cameraState.value = queueFull()
@@ -156,18 +146,14 @@ internal class CaptureLockTest {
         )
         runCurrent()
 
-        assertThat(locks).containsExactly(
-            CaptureLock.NONE,
-            CaptureLock.CONTROLS_DISABLED,
-            CaptureLock.IN_PROGRESS
-        ).inOrder()
+        assertThat(values).containsExactly(false, true).inOrder()
     }
 
     @Test
-    fun captureLock_whenEstimatedCaptureIsShorterThanDelay_waitsForDelay() = runTest {
-        val locks = mutableListOf<CaptureLock>()
+    fun longCaptureInProgress_whenEstimatedCaptureIsShorterThanDelay_waitsForDelay() = runTest {
+        val values = mutableListOf<Boolean>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            captureLock(cameraState).toList(locks)
+            longCaptureInProgress(cameraState).toList(values)
         }
 
         cameraState.value = queueFull().copy(
@@ -177,18 +163,18 @@ internal class CaptureLockTest {
             )
         )
         runCurrent()
-        assertThat(locks.last()).isEqualTo(CaptureLock.CONTROLS_DISABLED)
+        assertThat(values.last()).isFalse()
 
         advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS)
         runCurrent()
-        assertThat(locks.last()).isEqualTo(CaptureLock.IN_PROGRESS)
+        assertThat(values.last()).isTrue()
     }
 
     @Test
-    fun captureLock_whenProgressClearsWhileQueueStaysFull_staysInProgress() = runTest {
-        val locks = mutableListOf<CaptureLock>()
+    fun longCaptureInProgress_whenProgressClearsWhileQueueStaysFull_staysTrue() = runTest {
+        val values = mutableListOf<Boolean>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-            captureLock(cameraState).toList(locks)
+            longCaptureInProgress(cameraState).toList(values)
         }
 
         cameraState.value = queueFull().copy(
@@ -202,11 +188,7 @@ internal class CaptureLockTest {
         advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS * 2)
         runCurrent()
 
-        assertThat(locks).containsExactly(
-            CaptureLock.NONE,
-            CaptureLock.CONTROLS_DISABLED,
-            CaptureLock.IN_PROGRESS
-        ).inOrder()
+        assertThat(values).containsExactly(false, true).inOrder()
     }
 
     @Test
@@ -301,31 +283,38 @@ internal class CaptureLockTest {
     }
 
     @Test
-    fun captureUiState_whenCaptureQueueFull_disablesControls() = runTest {
+    fun captureUiState_whenCaptureQueueFillsAndDrains_locksControlsWithCaptureButton() = runTest {
         val cameraSystem = FakeCameraSystem().apply {
             setSystemConstraints(TYPICAL_SYSTEM_CONSTRAINTS)
+            setCurrentCameraState(CameraState(isCameraRunning = true))
         }
-        val uiStates = captureUiState(
-            currentSettings = cameraSystem.getCurrentSettings(),
-            systemConstraints = cameraSystem.getSystemConstraints(),
-            currentCameraState = cameraSystem.getCurrentCameraState(),
-            trackedCaptureUiState = MutableStateFlow(TrackedCaptureUiState()),
-            externalCaptureMode = ExternalCaptureMode.Standard
-        )
-        val unlocked = uiStates.first() as CaptureUiState.Ready
-        assertThat(unlocked.isQuickSettingsButtonEnabled).isTrue()
+        val uiStates = mutableListOf<CaptureUiState.Ready>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            captureUiState(
+                currentSettings = cameraSystem.getCurrentSettings(),
+                systemConstraints = cameraSystem.getSystemConstraints(),
+                currentCameraState = cameraSystem.getCurrentCameraState(),
+                trackedCaptureUiState = MutableStateFlow(TrackedCaptureUiState()),
+                externalCaptureMode = ExternalCaptureMode.Standard
+            ).collect { if (it is CaptureUiState.Ready) uiStates += it }
+        }
+        runCurrent()
 
         cameraSystem.setCurrentCameraState(
             CameraState(isCameraRunning = true, inFlightCapturesCount = 1, maxInFlightCaptures = 1)
         )
+        runCurrent()
+        cameraSystem.setCurrentCameraState(CameraState(isCameraRunning = true))
+        runCurrent()
 
-        val locked = uiStates.first {
-            it is CaptureUiState.Ready && !it.isQuickSettingsButtonEnabled
-        } as CaptureUiState.Ready
-        assertThat(locked.chromeVisibility).isEqualTo(CaptureChromeVisibility())
-        (locked.flipLensUiState as? FlipLensUiState.Available)?.let {
-            assertThat(it.isEnabled).isFalse()
+        // Every state locks the other controls exactly when the capture button is disabled, so no
+        // state shows the capture button and the other controls out of step.
+        assertThat(uiStates.map { it.isQuickSettingsButtonEnabled }).containsAtLeast(true, false)
+        uiStates.forEach { state ->
+            assertThat(state.isQuickSettingsButtonEnabled)
+                .isEqualTo(state.captureButtonUiState.isEnabled)
         }
+        assertThat(uiStates.last().isQuickSettingsButtonEnabled).isTrue()
     }
 
     @Test
