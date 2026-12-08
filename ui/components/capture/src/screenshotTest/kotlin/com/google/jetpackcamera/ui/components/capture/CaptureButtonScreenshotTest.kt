@@ -234,3 +234,10 @@ fun LockedRecordingBlack60ScreenshotPreview() {
         )
     }
 }
+
+@PreviewTest
+@Preview
+@Composable
+fun LockSwitchLockedPressedRecordingScreenshotPreview() {
+    LockSwitchLockedPressedRecordingPreview()
+}
