@@ -18,6 +18,7 @@ package com.google.jetpackcamera.ui.components.capture
 import android.content.Context
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewConfiguration
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
@@ -734,5 +735,202 @@ class CaptureButtonGestureTest {
 
         assertThat(lockCalls).doesNotContain(true)
         assertThat(stopCount).isEqualTo(1)
+    }
+
+    @Test
+    fun touchReleaseJustAfterLongPressTimeout_beforeStartingArrives_stopsRecording() {
+        assertReleaseRaceStopsRecording(useVolumeKey = false, useLockSwitch = true)
+    }
+
+    @Test
+    fun touchReleaseJustAfterLongPressTimeout_withoutLockSwitch_stopsRecording() {
+        assertReleaseRaceStopsRecording(useVolumeKey = false, useLockSwitch = false)
+    }
+
+    @Test
+    fun volumeKeyReleaseJustAfterLongPressTimeout_beforeStartingArrives_stopsRecording() {
+        assertReleaseRaceStopsRecording(useVolumeKey = true, useLockSwitch = true)
+    }
+
+    @Test
+    fun volumeKeyReleaseJustAfterLongPressTimeout_withoutLockSwitch_stopsRecording() {
+        assertReleaseRaceStopsRecording(useVolumeKey = true, useLockSwitch = false)
+    }
+
+    @Test
+    fun disposedJustAfterLongPressTimeout_beforeStartingArrives_stopsRecording() {
+        var showButton by mutableStateOf(true)
+        var startCount = 0
+        var stopCount = 0
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (showButton) {
+                        CaptureButton(
+                            // UI state intentionally stays Idle: Starting hasn't arrived yet.
+                            captureButtonUiState =
+                            CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD),
+                            onStartVideoRecording = { startCount++ },
+                            onStopVideoRecording = { stopCount++ }
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + FRAME_MILLIS)
+            moveBy(Offset(1f, 0f))
+        }
+        composeTestRule.waitForIdle()
+        assertThat(startCount).isEqualTo(1)
+
+        composeTestRule.runOnIdle { showButton = false }
+        composeTestRule.waitForIdle()
+        assertThat(stopCount).isEqualTo(1)
+        composeTestRule.onRoot().performTouchInput { cancel() }
+    }
+
+    @Test
+    fun tapInStrandedPressedRecording_stopsRecording() {
+        var stopCount = 0
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CaptureButton(
+                        captureButtonUiState =
+                        CaptureButtonUiState.Enabled.Recording.PressedRecording,
+                        useLockSwitch = false,
+                        onStopVideoRecording = { stopCount++ }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput { click() }
+        composeTestRule.waitForIdle()
+        assertThat(stopCount).isEqualTo(1)
+
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertThat(stopCount).isEqualTo(2)
+    }
+
+    @Test
+    fun imageOnlyLongPressRelease_doesNotStopRecording() {
+        var startCount = 0
+        var stopCount = 0
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CaptureButton(
+                        captureButtonUiState =
+                        CaptureButtonUiState.Enabled.Idle(CaptureMode.IMAGE_ONLY),
+                        onStartVideoRecording = { startCount++ },
+                        onStopVideoRecording = { stopCount++ }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + FRAME_MILLIS)
+            moveBy(Offset(1f, 0f))
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput { up() }
+        composeTestRule.waitForIdle()
+
+        assertThat(startCount).isEqualTo(0)
+        assertThat(stopCount).isEqualTo(0)
+    }
+
+    /**
+     * Long-presses past the timeout and releases while the UI state is still Idle, i.e. before
+     * Starting has propagated from the camera, then delivers the late PressedRecording state.
+     */
+    private fun assertReleaseRaceStopsRecording(useVolumeKey: Boolean, useLockSwitch: Boolean) {
+        var uiState: CaptureButtonUiState by mutableStateOf(
+            CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+        )
+        var startCount = 0
+        var stopCount = 0
+        lateinit var hostView: View
+
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CaptureButton(
+                        captureButtonUiState = uiState,
+                        useLockSwitch = useLockSwitch,
+                        // Intentionally doesn't update uiState, to model camera latency.
+                        onStartVideoRecording = { startCount++ },
+                        onStopVideoRecording = { stopCount++ }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        if (useVolumeKey) {
+            dispatchUnhandledVolumeKey(hostView, KeyEvent.ACTION_DOWN)
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(
+                ViewConfiguration.getLongPressTimeout().toLong() + FRAME_MILLIS
+            )
+            composeTestRule.waitForIdle()
+        } else {
+            composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput {
+                down(center)
+                advanceEventTime(viewConfiguration.longPressTimeoutMillis + FRAME_MILLIS)
+                moveBy(Offset(1f, 0f))
+            }
+            composeTestRule.waitForIdle()
+        }
+        assertThat(startCount).isEqualTo(1)
+
+        if (useVolumeKey) {
+            dispatchUnhandledVolumeKey(hostView, KeyEvent.ACTION_UP)
+        } else {
+            composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput { up() }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(stopCount).isEqualTo(1)
+
+        // The late Starting/PressedRecording state must not re-trigger or swallow the stop.
+        composeTestRule.runOnIdle {
+            uiState = CaptureButtonUiState.Enabled.Recording.PressedRecording
+        }
+        composeTestRule.waitForIdle()
+        assertThat(stopCount).isEqualTo(1)
+    }
+
+    private fun dispatchUnhandledVolumeKey(hostView: View, action: Int) {
+        composeTestRule.runOnUiThread {
+            // Robolectric's ShadowUiAutomation skips ViewRootImpl's unhandled-key pass;
+            // invoke AOSP View.dispatchUnhandledKeyEvent directly to test CaptureKeyHandler.
+            ReflectionHelpers.callInstanceMethod<View?>(
+                hostView.rootView,
+                "dispatchUnhandledKeyEvent",
+                ClassParameter.from(
+                    KeyEvent::class.java,
+                    KeyEvent(action, KeyEvent.KEYCODE_VOLUME_DOWN)
+                )
+            )
+        }
+    }
+
+    private companion object {
+        const val FRAME_MILLIS = 16L
     }
 }

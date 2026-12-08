@@ -252,6 +252,9 @@ internal fun CaptureButton(
 
     val firstKeyPressed = remember { mutableStateOf<CaptureSource?>(null) }
     val isLongPressing = remember { mutableStateOf(false) }
+    // Set when this press's long-press started a recording. Release and cancel stop based on this,
+    // not on UI state, which may still read Idle until Starting arrives from the camera.
+    var startRequestedByLongPress by remember { mutableStateOf(false) }
     var longPressJob by remember { mutableStateOf<Job?>(null) }
     var wasRecording by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -273,6 +276,7 @@ internal fun CaptureButton(
                     longPressJob?.cancel()
                     longPressJob = null
                     isLongPressing.value = false
+                    startRequestedByLongPress = false
                     firstKeyPressed.value = null
                 }
             }
@@ -300,6 +304,7 @@ internal fun CaptureButton(
                         CaptureMode.STANDARD,
                         CaptureMode.VIDEO_ONLY -> {
                             isLongPressing.value = true
+                            startRequestedByLongPress = true
                             currentOnStartRecording()
                         }
 
@@ -357,14 +362,9 @@ internal fun CaptureButton(
             }
 
             if (isLongPressing.value) {
-                if (!isLocked &&
-                    (
-                        currentUiState.value is
-                            CaptureButtonUiState.Enabled.Recording.PressedRecording ||
-                            currentUiState.value is
-                                CaptureButtonUiState.Enabled.Recording.Starting
-                        )
-                ) {
+                // Locking (drag-to-lock) keeps recording; otherwise stop whatever this press
+                // started, even if the UI hasn't reached Starting/PressedRecording yet.
+                if (!isLocked && startRequestedByLongPress) {
                     currentOnStopRecording()
                 }
             }
@@ -383,10 +383,13 @@ internal fun CaptureButton(
                         }
                     }
 
-                    CaptureButtonUiState.Enabled.Recording.LockedRecording ->
+                    CaptureButtonUiState.Enabled.Recording.LockedRecording,
+                    // No press is holding this recording (e.g. its release raced ahead of
+                    // Starting, or the button was remounted), so a tap must be able to stop it.
+                    CaptureButtonUiState.Enabled.Recording.PressedRecording ->
                         currentOnStopRecording()
+
                     CaptureButtonUiState.Enabled.Recording.Starting,
-                    CaptureButtonUiState.Enabled.Recording.PressedRecording,
                     CaptureButtonUiState.Unavailable -> {
                     }
                 }
@@ -394,6 +397,7 @@ internal fun CaptureButton(
             longPressJob?.cancel()
             longPressJob = null
             isLongPressing.value = false
+            startRequestedByLongPress = false
             firstKeyPressed.value = null
         }
     }
@@ -409,22 +413,16 @@ internal fun CaptureButton(
                 }
             }
 
-            // Only stop an active press-and-hold recording; intentionally omit the click branch so
+            // Only stop a recording this press started; intentionally omit the click branch so
             // cancellation or disposal never fires a tap action or stops a locked recording.
-            if (isLongPressing.value &&
-                (
-                    currentUiState.value is
-                        CaptureButtonUiState.Enabled.Recording.PressedRecording ||
-                        currentUiState.value is
-                            CaptureButtonUiState.Enabled.Recording.Starting
-                    )
-            ) {
+            if (isLongPressing.value && startRequestedByLongPress) {
                 currentOnStopRecording()
             }
 
             longPressJob?.cancel()
             longPressJob = null
             isLongPressing.value = false
+            startRequestedByLongPress = false
             firstKeyPressed.value = null
         }
     }
