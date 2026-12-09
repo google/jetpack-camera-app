@@ -110,7 +110,7 @@ object BuildInfoFormatter {
                 add("Source status: modified")
             }
             add("CameraX: ${buildInfo.cameraX?.let { libraryVersionText(it) } ?: UNKNOWN_VALUE}")
-            add("Device: ${buildInfo.device.displayName}")
+            add("Device: ${buildInfo.device.displayName.ifBlank { UNKNOWN_VALUE }}")
             add("Android: ${androidVersionText(buildInfo.device)}")
             add("Fingerprint: ${buildInfo.device.fingerprint.ifBlank { UNKNOWN_VALUE }}")
         }

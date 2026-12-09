@@ -112,10 +112,11 @@ object BuildTypeCodes {
     const val RELEASE = "rel"
 
     /** Returns the code for a build type name such as `debug` or `release`. */
-    fun fromBuildType(buildType: String): String = when (buildType.trim().lowercase()) {
-        "debug" -> DEBUG
-        "release", "benchmark" -> RELEASE
-        "" -> BuildInfoFormatter.UNKNOWN_VALUE
-        else -> buildType.trim().lowercase()
-    }
+    fun fromBuildType(buildType: String): String =
+        when (val normalized = buildType.trim().lowercase()) {
+            "debug" -> DEBUG
+            "release", "benchmark" -> RELEASE
+            "" -> BuildInfoFormatter.UNKNOWN_VALUE
+            else -> normalized
+        }
 }

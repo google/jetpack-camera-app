@@ -141,12 +141,13 @@ class BuildInfoFormatterTest {
                 identity = identity,
                 canonicalId = BuildInfoFormatter.canonicalId(identity),
                 cameraX = null,
-                device = device
+                device = device.copy(manufacturer = "", model = "", device = "")
             )
         )
 
         assertThat(report).contains("Revision: unknown\nCommit: unknown\nSource status: modified")
         assertThat(report).contains("CameraX: unknown")
+        assertThat(report).contains("Device: unknown")
         assertThat(report).doesNotContain("Origin:")
     }
 
