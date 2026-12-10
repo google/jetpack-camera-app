@@ -312,9 +312,15 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                                     }
                                 },
                                 onLowLightBoostError = { e ->
-                                    Log.w(TAG, "Emitting LLB Error", e)
-                                    currentCameraState.update { old ->
-                                        old.copy(lowLightBoostState = LowLightBoostState.Error(e))
+                                    if (transientSettings.value?.flashMode ==
+                                        FlashMode.LOW_LIGHT_BOOST
+                                    ) {
+                                        Log.w(TAG, "Emitting LLB Error", e)
+                                        currentCameraState.update { old ->
+                                            old.copy(
+                                                lowLightBoostState = LowLightBoostState.Error(e)
+                                            )
+                                        }
                                     }
                                 }
                             )
