@@ -16,6 +16,7 @@
 package com.google.jetpackcamera.ui.uistateadapter.capture.compound
 
 import com.google.jetpackcamera.core.camera.CameraState
+import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
@@ -53,11 +54,15 @@ internal enum class CaptureLock {
     IN_PROGRESS
 }
 
+private val CameraState.isCaptureLocked: Boolean
+    get() = isCaptureAtCapacity || videoRecordingState is VideoRecordingState.Finalizing
+
 /**
  * Returns the [CaptureLock] for [cameraState].
  *
- * The controls are disabled as soon as the capture queue is full. They are hidden only while
- * [isLongCaptureInProgress] is also `true`, so they are shown again as soon as the queue drains.
+ * The controls are disabled as soon as the capture queue is full or a recorded video is
+ * finalizing. They are hidden only while [isLongCaptureInProgress] is also `true`, so they are
+ * shown again as soon as the queue drains and finalization completes.
  *
  * @param cameraState The current camera state.
  * @param isLongCaptureInProgress The latest value of [longCaptureInProgress] for the flow that
@@ -65,29 +70,29 @@ internal enum class CaptureLock {
  */
 internal fun captureLock(cameraState: CameraState, isLongCaptureInProgress: Boolean): CaptureLock =
     when {
-        !cameraState.isCaptureAtCapacity -> CaptureLock.NONE
+        !cameraState.isCaptureLocked -> CaptureLock.NONE
         isLongCaptureInProgress -> CaptureLock.IN_PROGRESS
         else -> CaptureLock.CONTROLS_DISABLED
     }
 
 /**
- * Returns a [Flow] that is `true` once the capture queue in [cameraState] has stayed full for
- * [inProgressDelayMillis], and `false` otherwise. A queue that drains sooner, such as during a
- * quick burst of photos, never makes it `true`.
+ * Returns a [Flow] that is `true` once [cameraState] has stayed locked (capture queue full or
+ * video finalizing) for [inProgressDelayMillis], and `false` otherwise. A lock that clears sooner,
+ * such as during a quick burst of photos or fast video finalization, never makes it `true`.
  *
- * The value turns `false` one dispatch after the queue drains, so combine it with the same camera
- * state through [captureLock], which unlocks as soon as the queue drains.
+ * The value turns `false` one dispatch after the lock clears, so combine it with the same camera
+ * state through [captureLock], which unlocks immediately.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun longCaptureInProgress(
     cameraState: Flow<CameraState>,
     inProgressDelayMillis: Long = CAPTURE_IN_PROGRESS_DELAY_MILLIS
 ): Flow<Boolean> = cameraState
-    .map { it.isCaptureAtCapacity }
+    .map { it.isCaptureLocked }
     .distinctUntilChanged()
-    .transformLatest { isQueueFull ->
+    .transformLatest { isLocked ->
         emit(false)
-        if (isQueueFull) {
+        if (isLocked) {
             delay(inProgressDelayMillis)
             emit(true)
         }

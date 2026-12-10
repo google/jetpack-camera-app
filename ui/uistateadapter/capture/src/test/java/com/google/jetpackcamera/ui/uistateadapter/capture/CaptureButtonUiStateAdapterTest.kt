@@ -123,6 +123,24 @@ class CaptureButtonUiStateAdapterTest {
     }
 
     @Test
+    fun from_cameraRunning_recordingFinalizing_returnsIdleAndDisabledImmediately() {
+        val cameraState = defaultCameraState.copy(
+            videoRecordingState = VideoRecordingState.Finalizing(finalElapsedTimeNanos = 1234L)
+        )
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = false
+        )
+
+        assertThat(uiState).isInstanceOf(CaptureButtonUiState.Enabled.Idle::class.java)
+        assertThat(uiState.isEnabled).isFalse()
+        assertThat((uiState as CaptureButtonUiState.Enabled.Idle).captureMode)
+            .isEqualTo(CaptureMode.STANDARD)
+        assertThat(uiState.debounceVisualDisable).isFalse()
+    }
+
+    @Test
     fun from_cameraRunning_inFlightBelowMax_returnsIdleAndEnabled() {
         val cameraState = defaultCameraState.copy(
             inFlightCapturesCount = 1,

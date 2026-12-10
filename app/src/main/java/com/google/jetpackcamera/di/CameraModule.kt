@@ -25,6 +25,8 @@ import com.google.jetpackcamera.core.camera.lowlight.LowLightBoostEffectProvider
 import com.google.jetpackcamera.core.camera.lowlight.LowLightBoostFeatureKey
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessor
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessorFeatureKey
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessor
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessorFeatureKey
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeFeatureKey
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider
 import com.google.jetpackcamera.core.common.FilePathGenerator
@@ -95,6 +97,10 @@ internal object CameraModule {
             ImagePostProcessorFeatureKey,
             @JvmSuppressWildcards Provider<ImagePostProcessor>
             >,
+        videoPostProcessors: Map<
+            VideoPostProcessorFeatureKey,
+            @JvmSuppressWildcards Provider<VideoPostProcessor>
+            >,
         cameraEffectProviders: Map<
             CameraEffectFeatureKey,
             @JvmSuppressWildcards Provider<CameraEffectProvider>
@@ -120,7 +126,8 @@ internal object CameraModule {
             cameraEffectProviders,
             captureSubModeProviders,
             defaultCaptureSubModes,
-            cameraFeaturePolicy
+            cameraFeaturePolicy,
+            videoPostProcessors = videoPostProcessors
         )
     }
 }

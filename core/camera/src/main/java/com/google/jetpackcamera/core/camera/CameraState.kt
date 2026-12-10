@@ -85,10 +85,14 @@ data class CameraState(
 
     /**
      * Whether a capture started now runs on the current camera session: the camera is running, the
-     * session is not restarting, and there is capacity for another still image capture.
+     * session is not restarting, no video is finalizing, and there is capacity for another still
+     * image capture.
      */
     val canStartCapture: Boolean
-        get() = isCameraRunning && !isSessionRestarting && !isCaptureAtCapacity
+        get() = isCameraRunning &&
+            !isSessionRestarting &&
+            !isCaptureAtCapacity &&
+            videoRecordingState !is VideoRecordingState.Finalizing
 }
 
 /**
@@ -223,6 +227,14 @@ sealed interface VideoRecordingState {
      * not an error but the actual duration of the video.
      */
     data class Inactive(val finalElapsedTimeNanos: Long = 0) : VideoRecordingState
+
+    /**
+     * The video recording has stopped and is being post-processed or published before the final
+     * output is delivered to callers.
+     *
+     * @param finalElapsedTimeNanos The final elapsed time of the recording in nanoseconds.
+     */
+    data class Finalizing(val finalElapsedTimeNanos: Long = 0) : VideoRecordingState
 
     /**
      * Camera is currently active; paused, stopping, or recording a video.

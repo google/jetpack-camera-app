@@ -133,6 +133,13 @@ internal class CaptureUiStateAdapterTest {
     }
 
     @Test
+    fun roundVideoRecordingState_finalizingState_isReturnedUnchanged() {
+        val state = VideoRecordingState.Finalizing(finalElapsedTimeNanos = 1234567890L)
+        val rounded = roundVideoRecordingState(state, TimeUnit.SECONDS)
+        assertThat(rounded).isEqualTo(state)
+    }
+
+    @Test
     fun captureUiState_initialEmitsReadyState() = runTest {
         val uiStateFlow = createCaptureUiStateFlow()
 

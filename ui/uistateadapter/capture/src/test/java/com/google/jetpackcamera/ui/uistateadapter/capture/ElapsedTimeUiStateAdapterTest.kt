@@ -82,4 +82,16 @@ class ElapsedTimeUiStateAdapterTest {
         assertThat(enabledState.elapsedTimeNanos).isEqualTo(0L)
         assertThat(enabledState.isPaused).isFalse()
     }
+
+    @Test
+    fun from_finalizingRecordingState_returnsEnabledWithFinalNanosAndNotPaused() {
+        val cameraState = CameraState(
+            videoRecordingState = VideoRecordingState.Finalizing(finalElapsedTimeNanos = 4321L)
+        )
+        val state = ElapsedTimeUiState.from(cameraState)
+        assertThat(state).isInstanceOf(ElapsedTimeUiState.Enabled::class.java)
+        val enabledState = state as ElapsedTimeUiState.Enabled
+        assertThat(enabledState.elapsedTimeNanos).isEqualTo(4321L)
+        assertThat(enabledState.isPaused).isFalse()
+    }
 }

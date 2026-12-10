@@ -116,4 +116,17 @@ class ImageWellUiStateAdapterTest {
         // Then
         assertThat(result).isEqualTo(ImageWellUiState.Unavailable)
     }
+
+    @Test
+    fun from_mediaContentAndVideoFinalizing_returnsUnavailable() {
+        // Given
+        val mediaDescriptor = MediaDescriptor.Content.Image(testUri, testBitmap, false)
+        val videoRecordingState = VideoRecordingState.Finalizing(finalElapsedTimeNanos = 1000L)
+
+        // When
+        val result = ImageWellUiState.from(mediaDescriptor, videoRecordingState)
+
+        // Then
+        assertThat(result).isEqualTo(ImageWellUiState.Unavailable)
+    }
 }

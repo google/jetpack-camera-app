@@ -18,6 +18,7 @@ package com.google.jetpackcamera.ui.uistateadapter.capture.compound
 import android.net.Uri
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.CameraState
+import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.core.camera.testing.FakeCameraSystem
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
@@ -71,6 +72,40 @@ internal class CaptureLockTest {
             .isEqualTo(CaptureLock.CONTROLS_DISABLED)
         assertThat(captureLock(queueFull(), isLongCaptureInProgress = true))
             .isEqualTo(CaptureLock.IN_PROGRESS)
+    }
+
+    @Test
+    fun captureLock_whenVideoFinalizing_disablesControlsAndHidesThemOnlyForLongCapture() {
+        val finalizing = cameraState.value.copy(
+            videoRecordingState = VideoRecordingState.Finalizing(finalElapsedTimeNanos = 500L)
+        )
+        assertThat(captureLock(finalizing, isLongCaptureInProgress = false))
+            .isEqualTo(CaptureLock.CONTROLS_DISABLED)
+        assertThat(captureLock(finalizing, isLongCaptureInProgress = true))
+            .isEqualTo(CaptureLock.IN_PROGRESS)
+    }
+
+    @Test
+    fun longCaptureInProgress_whenVideoStaysFinalizing_turnsTrueAfterDelay() = runTest {
+        val values = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            longCaptureInProgress(cameraState).toList(values)
+        }
+
+        cameraState.value = cameraState.value.copy(
+            videoRecordingState = VideoRecordingState.Finalizing(finalElapsedTimeNanos = 500L)
+        )
+        advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS - 1)
+        runCurrent()
+        assertThat(values).containsExactly(false)
+
+        advanceTimeBy(1)
+        runCurrent()
+        cameraState.value = cameraState.value.copy(
+            videoRecordingState = VideoRecordingState.Inactive(finalElapsedTimeNanos = 500L)
+        )
+        runCurrent()
+        assertThat(values).containsExactly(false, true, false).inOrder()
     }
 
     @Test
