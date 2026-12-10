@@ -1238,7 +1238,8 @@ fun CaptureScaffold(
         onTapToFocusLambda,
         onScaleZoomLambda,
         surfaceRequest,
-        onRequestWindowColorMode
+        onRequestWindowColorMode,
+        controlsVisible
     ) {
         @Composable { slotModifier: Modifier ->
             if (!blocksPreview) {
@@ -1250,7 +1251,9 @@ fun CaptureScaffold(
                     onScaleZoom = { zoomRatio -> onScaleZoomLambda(zoomRatio) },
                     surfaceRequest = surfaceRequest,
                     onRequestWindowColorMode = onRequestWindowColorMode,
-                    focusMeteringUiState = focusMeteringState.value
+                    focusMeteringUiState = focusMeteringState.value,
+                    // The grid is hidden along with the other camera controls.
+                    showGrid = controlsVisible
                 )
             }
         }

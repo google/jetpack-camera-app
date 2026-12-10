@@ -116,3 +116,6 @@ const val COMPACT_CONTROLS_TAG = "container_capture_controls_compact"
 
 /** Test tag for the adaptive Quick Settings side sheet surface on medium and expanded layouts. */
 const val QUICK_SETTINGS_SIDE_SHEET_TAG = "sheet_quick_settings_side"
+
+/** Test tag for the composition grid drawn over the camera preview. */
+const val GRID_OVERLAY_TAG = "overlay_grid"
