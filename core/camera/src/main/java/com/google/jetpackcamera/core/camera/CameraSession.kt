@@ -110,6 +110,7 @@ import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
@@ -1670,7 +1671,7 @@ private suspend fun CameraSessionContext.startVideoRecordingInternal(
             }
         }
     } catch (e: Exception) {
-        withContext(ioContext + NonCancellable) {
+        withContext(ioContext.minusKey(Job) + NonCancellable) {
             finalizationTarget.pendingMediaStoreUri?.let {
                 deletePendingMediaStoreVideo(context.contentResolver, it)
             }
@@ -1705,20 +1706,37 @@ private suspend fun CameraSessionContext.runVideoRecording(
 ) = coroutineScope {
     var currentSettings = transientSettings.filterNotNull().first()
 
-    getPendingRecording(
-        context = context,
-        videoCaptureUseCase = videoCapture,
-        maxDurationMillis = maxDurationMillis,
-        filePathGenerator = filePathGenerator,
-        captureTypeSuffix = captureTypeSuffix,
-        saveLocation = saveLocation,
-        location = location,
-        hasVideoPostProcessors = videoPostProcessors.isNotEmpty(),
-        onVideoRecord = onVideoRecord
-    )?.let { prepared ->
+    var prepared: PreparedVideoRecording? = null
+    try {
+        withContext(ioContext.minusKey(Job)) {
+            prepared = getPendingRecording(
+                context = context,
+                videoCaptureUseCase = videoCapture,
+                maxDurationMillis = maxDurationMillis,
+                filePathGenerator = filePathGenerator,
+                captureTypeSuffix = captureTypeSuffix,
+                saveLocation = saveLocation,
+                location = location,
+                hasVideoPostProcessors = videoPostProcessors.isNotEmpty(),
+                onVideoRecord = onVideoRecord
+            )
+        }
+    } catch (e: CancellationException) {
+        prepared?.let { cancelledPrepared ->
+            discardPreparedVideoRecording(
+                context = context,
+                fdToClose = cancelledPrepared.fdToCloseOnStart,
+                target = cancelledPrepared.finalizationTarget,
+                ioContext = ioContext
+            )
+        }
+        throw e
+    }
+
+    prepared?.let { preparedRecording ->
         startVideoRecordingInternal(
             context = context,
-            prepared = prepared,
+            prepared = preparedRecording,
             maxDurationMillis = maxDurationMillis,
             onVideoRecord = onVideoRecord,
             initialRecordingSettings = InitialRecordingSettings(

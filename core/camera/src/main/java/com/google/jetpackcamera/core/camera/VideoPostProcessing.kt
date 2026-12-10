@@ -235,6 +235,34 @@ internal suspend fun finalizeAndPostProcessVideo(
 }
 
 /**
+ * Closes [fdToClose] and deletes any pending MediaStore entry or temporary cache file in [target]
+ * when a prepared recording is discarded before starting (for example, due to coroutine
+ * cancellation).
+ */
+internal suspend fun discardPreparedVideoRecording(
+    context: Context,
+    fdToClose: ParcelFileDescriptor?,
+    target: VideoFinalizationTarget,
+    ioContext: CoroutineContext
+) {
+    withContext(ioContext.minusKey(Job) + NonCancellable) {
+        try {
+            fdToClose?.close()
+        } catch (e: IOException) {
+            Log.w(TAG, "Failed to close discarded recording ParcelFileDescriptor", e)
+        }
+        target.pendingMediaStoreUri?.let {
+            deletePendingMediaStoreVideo(context.contentResolver, it)
+        }
+        target.explicitTempFile?.let { tempFile ->
+            if (tempFile.exists() && !tempFile.delete()) {
+                Log.w(TAG, "Failed to delete discarded temporary video file $tempFile")
+            }
+        }
+    }
+}
+
+/**
  * Cleans up any pending MediaStore entry or temporary cache file when a video recording fails
  * before producing a valid output, then transitions [currentCameraState] back to
  * [VideoRecordingState.Inactive] and reports [error].

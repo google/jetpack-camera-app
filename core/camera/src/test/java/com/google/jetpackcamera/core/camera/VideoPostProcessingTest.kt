@@ -416,6 +416,33 @@ class VideoPostProcessingTest {
     }
 
     @Test
+    fun discardPreparedVideoRecording_closesFdAndDeletesPendingRowAndTempFile() = runTest {
+        val pending = createPendingMediaStoreVideo(
+            contentResolver = context.contentResolver,
+            displayName = "VID_DISCARD.mp4",
+            relativePath = "Movies/Test"
+        )
+        val tempFile = File(tempDir, "discarded_recording.mp4").apply {
+            writeText("partial")
+        }
+
+        discardPreparedVideoRecording(
+            context = context,
+            fdToClose = pending.pfd,
+            target = VideoFinalizationTarget(
+                fallbackUri = pending.uri,
+                pendingMediaStoreUri = pending.uri,
+                explicitTempFile = tempFile
+            ),
+            ioContext = StandardTestDispatcher(testScheduler)
+        )
+
+        assertThat(pending.pfd.fileDescriptor.valid()).isFalse()
+        assertThat(mediaStoreProvider.exists(pending.uri)).isFalse()
+        assertThat(tempFile.exists()).isFalse()
+    }
+
+    @Test
     fun resolveVideoProcessingUri_and_resolveFinalVideoUri_preferExpectedUris() {
         val cameraXUri = Uri.parse("content://media/external/video/media/1")
         val fallbackUri = Uri.parse("content://media/external/video/media/2")
