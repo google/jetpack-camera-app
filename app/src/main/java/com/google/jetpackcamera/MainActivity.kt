@@ -356,7 +356,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val KEY_REVIEW_AFTER_CAPTURE = "KEY_REVIEW_AFTER_CAPTURE"
-        private const val SPLASH_EXIT_FADE_DURATION_MS = 250L
+        private const val SPLASH_EXIT_FADE_DURATION_MS = 450L
 
         const val KEY_DEBUG_SINGLE_LENS_MODE = "KEY_DEBUG_SINGLE_LENS_MODE"
         const val KEY_DISABLE_ANIMATIONS = "KEY_DISABLE_ANIMATIONS"
