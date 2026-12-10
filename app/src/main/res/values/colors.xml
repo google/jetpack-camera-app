@@ -15,5 +15,5 @@
   ~ limitations under the License.
   -->
 <resources>
-    <color name="splash_background">#FF10162E</color>
+    <color name="splash_background">#FF000000</color>
 </resources>
