@@ -269,34 +269,97 @@ class FlashModeUiStateAdapterTest {
         assertThat(availableUiState.isLowLightBoostActive).isEqualTo(false)
     }
 
-    @Test
-    fun from_hdrImageOn_lowLightBoostDisabled() {
-        // Given a system supporting LLB, but HDR image is ON in settings
-        val appSettings = defaultCameraAppSettings.copy(
-            flashMode = FlashMode.OFF,
-            captureMode = CaptureMode.IMAGE_ONLY,
-            imageFormat = ImageOutputFormat.JPEG_ULTRA_HDR
-        )
-        val systemConstraints = CameraSystemConstraints(
-            perLensConstraints = mapOf(
-                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
-                    supportedFlashModes = setOf(FlashMode.OFF, FlashMode.LOW_LIGHT_BOOST)
-                )
+    private fun constraintsWithFlashModes(vararg flashModes: FlashMode) = CameraSystemConstraints(
+        perLensConstraints = mapOf(
+            defaultCameraAppSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                supportedFlashModes = flashModes.toSet()
             )
         )
+    )
 
-        // When
-        val flashModeUiState = FlashModeUiState.from(appSettings, systemConstraints)
+    @Test
+    fun from_imageOnlyMode_hidesLowLightBoost() {
+        val systemConstraints = constraintsWithFlashModes(
+            FlashMode.OFF,
+            FlashMode.ON,
+            FlashMode.AUTO,
+            FlashMode.LOW_LIGHT_BOOST
+        )
 
-        // Then LLB is disabled because of HDR
-        assertThat(flashModeUiState).isInstanceOf(FlashModeUiState.Available::class.java)
-        val availableUiState = flashModeUiState as FlashModeUiState.Available
-        val llbState = availableUiState.availableFlashModes.find {
-            it.value == FlashMode.LOW_LIGHT_BOOST
+        for (imageFormat in listOf(ImageOutputFormat.JPEG, ImageOutputFormat.JPEG_ULTRA_HDR)) {
+            val appSettings = defaultCameraAppSettings.copy(
+                flashMode = FlashMode.OFF,
+                captureMode = CaptureMode.IMAGE_ONLY,
+                imageFormat = imageFormat
+            )
+
+            val uiState = FlashModeUiState.from(appSettings, systemConstraints)
+
+            assertThat(uiState).isInstanceOf(FlashModeUiState.Available::class.java)
+            assertThat((uiState as FlashModeUiState.Available).availableFlashModes.map { it.value })
+                .containsExactly(FlashMode.OFF, FlashMode.AUTO, FlashMode.ON)
         }
-        assertThat(llbState).isInstanceOf(SingleSelectableUiState.Disabled::class.java)
-        val disabledLlb = llbState as SingleSelectableUiState.Disabled
-        assertThat(disabledLlb.disabledReason).isEqualTo(DisabledReason.LLB_DISABLED_BY_HDR)
+    }
+
+    @Test
+    fun from_imageOnlyMode_onlyOffRemaining_returnsUnavailable() {
+        val appSettings = defaultCameraAppSettings.copy(captureMode = CaptureMode.IMAGE_ONLY)
+
+        assertThat(
+            FlashModeUiState.from(
+                appSettings,
+                constraintsWithFlashModes(FlashMode.OFF, FlashMode.LOW_LIGHT_BOOST)
+            )
+        ).isEqualTo(FlashModeUiState.Unavailable)
+
+        assertThat(
+            FlashModeUiState.from(
+                cameraAppSettings = appSettings,
+                systemConstraints = constraintsWithFlashModes(
+                    FlashMode.OFF,
+                    FlashMode.ON,
+                    FlashMode.LOW_LIGHT_BOOST
+                ),
+                optionVisibility = OptionVisibility.Only(
+                    setOf(FlashMode.OFF, FlashMode.LOW_LIGHT_BOOST)
+                )
+            )
+        ).isEqualTo(FlashModeUiState.Unavailable)
+    }
+
+    @Test
+    fun updateFrom_switchToImageOnlyWithLlbActive_hidesLlbAndFallsBackToOff() {
+        val systemConstraints = constraintsWithFlashModes(
+            FlashMode.OFF,
+            FlashMode.ON,
+            FlashMode.LOW_LIGHT_BOOST
+        )
+        val videoSettings = defaultCameraAppSettings.copy(
+            flashMode = FlashMode.LOW_LIGHT_BOOST,
+            captureMode = CaptureMode.VIDEO_ONLY
+        )
+        val activeCameraState = defaultCameraState.copy(
+            lowLightBoostState = LowLightBoostState.Active(strength = 0.7f)
+        )
+        val initialUiState = FlashModeUiState.from(videoSettings, systemConstraints)
+            .updateFrom(videoSettings, systemConstraints, activeCameraState)
+        assertThat((initialUiState as FlashModeUiState.Available).isLowLightBoostActive).isTrue()
+
+        val imageOnlySettings = videoSettings.copy(captureMode = CaptureMode.IMAGE_ONLY)
+        val updatedUiState = initialUiState.updateFrom(
+            imageOnlySettings,
+            systemConstraints,
+            activeCameraState
+        )
+
+        assertThat(updatedUiState).isInstanceOf(FlashModeUiState.Available::class.java)
+        val availableUiState = updatedUiState as FlashModeUiState.Available
+        assertThat(availableUiState.selectedFlashMode).isEqualTo(FlashMode.OFF)
+        assertThat(availableUiState.isLowLightBoostActive).isFalse()
+        assertThat(availableUiState.availableFlashModes.map { it.value }).containsExactly(
+            FlashMode.OFF,
+            FlashMode.ON
+        )
     }
 
     @Test
@@ -367,8 +430,8 @@ class FlashModeUiStateAdapterTest {
         // Given a system supporting LLB, and HDR is OFF in settings
         val appSettings = defaultCameraAppSettings.copy(
             flashMode = FlashMode.OFF,
-            captureMode = CaptureMode.IMAGE_ONLY,
-            imageFormat = ImageOutputFormat.JPEG
+            captureMode = CaptureMode.VIDEO_ONLY,
+            dynamicRange = DynamicRange.SDR
         )
         val systemConstraints = CameraSystemConstraints(
             perLensConstraints = mapOf(

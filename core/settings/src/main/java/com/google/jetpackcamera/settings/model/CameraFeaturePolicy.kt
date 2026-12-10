@@ -36,6 +36,8 @@ import com.google.jetpackcamera.model.VideoQuality
  * ### Invariants & Safety Rules:
  * - **Flash Mode:** Cannot be [OptionVisibility.Hidden] unless its default value is [FlashMode.OFF].
  *   If [OptionVisibility.Only] is used, [FlashMode.OFF] must always be included.
+ *   [FlashMode.LOW_LIGHT_BOOST] is unavailable in [CaptureMode.IMAGE_ONLY] and falls back to
+ *   [FlashMode.OFF] at runtime.
  * - **HDR Image Format & Video Dynamic Range:** When [OptionVisibility.Hidden] is used, developers may
  *   default or lock capture to Ultra HDR ([ImageOutputFormat.JPEG_ULTRA_HDR]) or HDR video ([DynamicRange.HLG10]).
  *   Hardware fallbacks to SDR will be handled at runtime if the active camera does not support HDR.

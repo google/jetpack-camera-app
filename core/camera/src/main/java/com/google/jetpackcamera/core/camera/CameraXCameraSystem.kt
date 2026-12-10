@@ -508,12 +508,12 @@ class CameraXCameraSystem(
 
         currentSettings.value =
             settingsWithVerifiedLens
+                .tryApplyFlashModeConstraints()
                 .tryApplyDynamicRangeConstraints()
                 .tryApplyAspectRatioForExternalCapture(settingsWithVerifiedLens.captureMode)
                 .tryApplyImageFormatConstraints()
                 .tryApplyFrameRateConstraints()
                 .tryApplyStabilizationConstraints()
-                .tryApplyFlashModeConstraints()
                 .tryApplyCaptureModeConstraints()
                 .tryApplyVideoQualityConstraints()
                 .tryApplyTestPatternConstraints()
@@ -644,14 +644,30 @@ class CameraXCameraSystem(
         currentSettings
             .filterNotNull()
             .map { currentCameraSettings ->
+                val cameraConstraints = systemConstraints.forCurrentLens(currentCameraSettings)
+                val resolvedFlashMode = currentCameraSettings.flashMode.takeIf {
+                    it in (
+                        cameraConstraints?.supportedFlashModesFor(currentCameraSettings.captureMode)
+                            ?: emptySet()
+                        )
+                } ?: FlashMode.OFF
                 transientSettings.value = TransientSessionSettings(
                     isAudioEnabled = currentCameraSettings.audioEnabled,
                     deviceRotation = currentCameraSettings.deviceRotation,
-                    flashMode = currentCameraSettings.flashMode,
+                    flashMode = resolvedFlashMode,
                     primaryLensFacing = currentCameraSettings.cameraLensFacing,
                     zoomRatios = currentCameraSettings.defaultZoomRatios,
                     testPattern = currentCameraSettings.debugSettings.testPattern
                 )
+                if (resolvedFlashMode != FlashMode.LOW_LIGHT_BOOST) {
+                    currentCameraState.update { old ->
+                        if (old.lowLightBoostState is LowLightBoostState.Active) {
+                            old.copy(lowLightBoostState = LowLightBoostState.Inactive)
+                        } else {
+                            old
+                        }
+                    }
+                }
 
                 val activeSubMode =
                     registeredSubModes[currentCameraSettings.activeCaptureSubModeId]
@@ -666,8 +682,6 @@ class CameraXCameraSystem(
                         mirrorMode = currentCameraSettings.mirrorMode
                     )
                 } else {
-                    val cameraConstraints =
-                        systemConstraints.forCurrentLens(currentCameraSettings)
                     if (cameraConstraints == null) {
                         Log.e(
                             TAG,
@@ -966,9 +980,9 @@ class CameraXCameraSystem(
                 // The active sub-mode is kept, so that if it is also supported on the new lens,
                 // tryApplyCaptureSubModeConstraints continues it and keeps its override record.
                 old?.copy(cameraLensFacing = lensFacing)
+                    ?.tryApplyFlashModeConstraints()
                     ?.tryApplyDynamicRangeConstraints()
                     ?.tryApplyImageFormatConstraints()
-                    ?.tryApplyFlashModeConstraints()
                     ?.tryApplyCaptureModeConstraints()
                     ?.tryApplyTestPatternConstraints()
                     ?.tryApplyCaptureSubModeConstraints()
@@ -1089,11 +1103,8 @@ class CameraXCameraSystem(
                     affectsImageCapture()
                 )
             ) {
-                // Prioritize Low Light Boost over Ultra HDR to maintain consistency with
-                // Video HDR / Low Light Boost conflict resolution.
                 val newImageFormat = if (this != null && contains(imageFormat) &&
-                    captureMode != CaptureMode.STANDARD &&
-                    flashMode != FlashMode.LOW_LIGHT_BOOST
+                    captureMode != CaptureMode.STANDARD
                 ) {
                     imageFormat
                 } else {
@@ -1392,6 +1403,7 @@ class CameraXCameraSystem(
     override fun setFlashMode(flashMode: FlashMode) {
         currentSettings.update { old ->
             old?.withUserChange { copy(flashMode = flashMode) }
+                ?.tryApplyFlashModeConstraints()
                 ?.tryApplyDynamicRangeConstraints()
                 ?.tryApplyImageFormatConstraints()
                 ?.tryApplyCaptureSubModeConstraints()

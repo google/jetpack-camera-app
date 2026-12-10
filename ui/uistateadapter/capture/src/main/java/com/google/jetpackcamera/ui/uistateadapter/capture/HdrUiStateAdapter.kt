@@ -39,7 +39,7 @@ import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
  * - **VIDEO_ONLY**: Checks for `HLG10` dynamic range support.
  * - **STANDARD**: HDR is always unavailable.
  *
- * In all cases, HDR is disabled if `LOW_LIGHT_BOOST` flash mode is active.
+ * In `VIDEO_ONLY` mode, HDR is disabled if `LOW_LIGHT_BOOST` flash mode is active.
  *
  * @param cameraAppSettings The current application and camera settings.
  * @param systemConstraints The capabilities and limitations of the device's camera hardware.
@@ -82,12 +82,11 @@ internal fun HdrUiState.Companion.from(
             val supportsHdrImage =
                 ImageOutputFormat.JPEG_ULTRA_HDR in supportedImageFormats
             if (supportsHdrImage) {
-                val isFlashHdrConflict = cameraAppSettings.flashMode == FlashMode.LOW_LIGHT_BOOST
                 HdrUiState.Available(
                     selectedImageFormat = cameraAppSettings.imageFormat,
                     // Force video dynamic range to SDR in UI state when in IMAGE_ONLY mode
                     selectedDynamicRange = DynamicRange.SDR,
-                    isSupported = !isFlashHdrConflict
+                    isSupported = true
                 )
             } else {
                 HdrUiState.Unavailable

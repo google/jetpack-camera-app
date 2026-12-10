@@ -155,6 +155,19 @@ data class CameraConstraints(
         get() = unsupportedStabilizationFpsMap[this] ?: emptySet()
 
     /**
+     * Returns the [FlashMode]s supported on this lens for the given [captureMode].
+     *
+     * [FlashMode.LOW_LIGHT_BOOST] is excluded in [CaptureMode.IMAGE_ONLY] because Low Light Boost
+     * is intended for video and preview brightness rather than still image capture.
+     */
+    fun supportedFlashModesFor(captureMode: CaptureMode): Set<FlashMode> =
+        if (captureMode == CaptureMode.IMAGE_ONLY) {
+            supportedFlashModes - FlashMode.LOW_LIGHT_BOOST
+        } else {
+            supportedFlashModes
+        }
+
+    /**
      * Returns the [ImageOutputFormat]s supported on this lens for the given [subModeId] and
      * camera effect state.
      *
