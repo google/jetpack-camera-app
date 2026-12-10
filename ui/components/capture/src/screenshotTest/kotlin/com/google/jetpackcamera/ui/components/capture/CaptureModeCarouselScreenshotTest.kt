@@ -31,22 +31,13 @@ import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeOption
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 
-@PreviewTest
-@Preview
-@Composable
-fun CaptureModeCarouselScreenshotPreview() {
-    CaptureModeCarouselScreenshotContent(isEnabled = true)
-}
-
+// The enabled carousel is covered by CaptureModeCarouselTest rather than a screenshot test: its
+// label text anti-aliasing differs between preview renderers, so a reference image is not stable
+// across test environments.
 @PreviewTest
 @Preview
 @Composable
 fun DisabledCaptureModeCarouselScreenshotPreview() {
-    CaptureModeCarouselScreenshotContent(isEnabled = false)
-}
-
-@Composable
-private fun CaptureModeCarouselScreenshotContent(isEnabled: Boolean) {
     MaterialTheme(colorScheme = darkColorScheme()) {
         Box(Modifier.width(360.dp).background(Color.Black)) {
             CaptureModeCarousel(
@@ -66,7 +57,7 @@ private fun CaptureModeCarouselScreenshotContent(isEnabled: Boolean) {
                             )
                         )
                     ),
-                    isEnabled = isEnabled
+                    isEnabled = false
                 ),
                 onSelectSubMode = {}
             )
