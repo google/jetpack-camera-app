@@ -27,6 +27,11 @@ data class BuildIdentity(
     /**
      * The short version, `<major>.<minor>.<revision>`, for example `1.0.393`, followed by
      * [BuildInfoFormatter.MODIFIED_VERSION_SUFFIX] if the source tree was modified.
+     *
+     * Pull request builds use `<major>.<minor>.0-pr.<number>`, for example `1.0.0-pr.662`, and
+     * builds with an unknown revision use `<major>.<minor>.0-unknown`. [BuildInfoFormatter.canonicalId]
+     * replaces the `-` in these forms with `_`, for example `1.0.0_pr.662`, so that `-` only
+     * separates the components of the canonical build ID.
      */
     val versionName: String,
     /**

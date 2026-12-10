@@ -63,6 +63,14 @@ class BuildInfoFormatterTest {
     }
 
     @Test
+    fun canonicalId_replacesHyphensInPullRequestAndUnknownVersionNames() {
+        assertThat(BuildInfoFormatter.canonicalId(ciIdentity.copy(versionName = "1.0.0-pr.662")))
+            .isEqualTo("1.0.0_pr.662-GH-CI-run:12345678901-dbg")
+        assertThat(BuildInfoFormatter.canonicalId(ciIdentity.copy(versionName = "1.0.0-unknown")))
+            .isEqualTo("1.0.0_unknown-GH-CI-run:12345678901-dbg")
+    }
+
+    @Test
     fun canonicalId_usesUnknownForEmptyComponents() {
         assertThat(BuildInfoFormatter.canonicalId(ciIdentity.copy(buildId = " ")))
             .isEqualTo("1.0.393-GH-CI-unknown-dbg")
@@ -102,7 +110,6 @@ class BuildInfoFormatterTest {
     fun reportText_listsOneValuePerLine() {
         val buildInfo = BuildInfo(
             identity = ciIdentity,
-            canonicalId = BuildInfoFormatter.canonicalId(ciIdentity),
             cameraX = LibraryVersion(
                 LibraryNames.CAMERAX,
                 "1.7.0-SNAPSHOT",
@@ -139,7 +146,6 @@ class BuildInfoFormatterTest {
         val report = BuildInfoFormatter.reportText(
             BuildInfo(
                 identity = identity,
-                canonicalId = BuildInfoFormatter.canonicalId(identity),
                 cameraX = null,
                 device = device.copy(manufacturer = "", model = "", device = "")
             )
@@ -149,6 +155,17 @@ class BuildInfoFormatterTest {
         assertThat(report).contains("CameraX: unknown")
         assertThat(report).contains("Device: unknown")
         assertThat(report).doesNotContain("Origin:")
+    }
+
+    @Test
+    fun reportText_reportsBlankVersionAndCommitAsUnknown() {
+        val identity = ciIdentity.copy(versionName = " ", upstreamCommit = "")
+        val report = BuildInfoFormatter.reportText(
+            BuildInfo(identity = identity, cameraX = null, device = device)
+        )
+
+        assertThat(report).startsWith("Jetpack Camera App unknown\n")
+        assertThat(report).contains("Commit: unknown\n")
     }
 
     @Test
@@ -163,7 +180,6 @@ class BuildInfoFormatterTest {
     fun logLine_containsCanonicalIdAndCameraXVersion() {
         val buildInfo = BuildInfo(
             identity = ciIdentity,
-            canonicalId = BuildInfoFormatter.canonicalId(ciIdentity),
             cameraX = LibraryVersion(LibraryNames.CAMERAX, "1.5.0"),
             device = device
         )

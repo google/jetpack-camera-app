@@ -96,7 +96,7 @@ object BuildInfoFormatter {
     fun reportText(buildInfo: BuildInfo): String {
         val identity = buildInfo.identity
         val lines = buildList {
-            add("$APP_NAME ${identity.versionName}")
+            add("$APP_NAME ${identity.versionName.ifBlank { UNKNOWN_VALUE }}")
             add("Build ID: ${buildInfo.canonicalId}")
             if (identity.originLabel.isNotBlank()) {
                 add("Origin: ${identity.originLabel}")
@@ -105,7 +105,7 @@ object BuildInfoFormatter {
                 add("${detail.label}: ${detail.value}")
             }
             add("Revision: ${revisionText(identity) ?: UNKNOWN_VALUE}")
-            add("Commit: ${identity.upstreamCommit ?: UNKNOWN_VALUE}")
+            add("Commit: ${identity.upstreamCommit?.ifBlank { null } ?: UNKNOWN_VALUE}")
             if (identity.hasLocalChanges) {
                 add("Source status: modified")
             }

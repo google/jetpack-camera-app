@@ -22,16 +22,17 @@ import java.util.Locale
  * Build information for the running app: the [BuildIdentity] supplied by the build system,
  * combined with values detected at runtime.
  *
- * @param canonicalId the canonical build ID, see [BuildInfoFormatter.canonicalId].
  * @param cameraX the CameraX version included in the app, or `null` if it is unknown.
  * @param device the device the app is running on.
  */
 data class BuildInfo(
     val identity: BuildIdentity,
-    val canonicalId: String,
     val cameraX: LibraryVersion?,
     val device: DeviceInfo
-)
+) {
+    /** The canonical build ID derived from [identity], see [BuildInfoFormatter.canonicalId]. */
+    val canonicalId: String = BuildInfoFormatter.canonicalId(identity)
+}
 
 /** Device and platform values that are relevant to camera bug reports. */
 data class DeviceInfo(
@@ -47,10 +48,15 @@ data class DeviceInfo(
     val displayName: String
         get() {
             val maker = manufacturer.trim().replaceFirstChar { it.titlecase(Locale.ROOT) }
-            val name = if (maker.isNotEmpty() && model.startsWith(maker, ignoreCase = true)) {
-                model.trim()
+            val trimmedModel = model.trim()
+            val name = if (maker.isNotEmpty() && trimmedModel.startsWith(
+                    maker,
+                    ignoreCase = true
+                )
+            ) {
+                trimmedModel
             } else {
-                listOf(maker, model.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+                listOf(maker, trimmedModel).filter { it.isNotEmpty() }.joinToString(" ")
             }
             return listOfNotNull(
                 name.ifEmpty { null },

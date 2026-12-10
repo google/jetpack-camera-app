@@ -42,6 +42,8 @@ class BuildInfoTest {
         assertThat(device.copy(manufacturer = "Google", model = "Google Pixel 9").displayName)
             .isEqualTo("Google Pixel 9 (caiman)")
         assertThat(device.copy(device = "").displayName).isEqualTo("Google Pixel 9 Pro")
+        assertThat(device.copy(manufacturer = "Google", model = " Google Pixel 9 ").displayName)
+            .isEqualTo("Google Pixel 9 (caiman)")
     }
 
     @Test
@@ -50,6 +52,26 @@ class BuildInfoTest {
         assertThat(device.copy(manufacturer = "").displayName).isEqualTo("Pixel 9 Pro (caiman)")
         assertThat(device.copy(manufacturer = "", model = "").displayName).isEqualTo("(caiman)")
         assertThat(device.copy(manufacturer = "", model = "", device = "").displayName).isEmpty()
+    }
+
+    @Test
+    fun canonicalId_isDerivedFromIdentity() {
+        val identity = BuildIdentity(
+            versionName = "1.0.393",
+            revisionNumber = 393,
+            upstreamCommit = null,
+            hasLocalChanges = false,
+            originCode = OriginCodes.GITHUB,
+            environmentCode = EnvironmentCodes.CI,
+            buildId = "run:12345678901",
+            buildTypeCode = BuildTypeCodes.DEBUG,
+            originLabel = ""
+        )
+        val buildInfo = BuildInfo(identity = identity, cameraX = null, device = device)
+
+        assertThat(buildInfo.canonicalId).isEqualTo("1.0.393-GH-CI-run:12345678901-dbg")
+        assertThat(buildInfo.copy(identity = identity.copy(versionName = "1.0.394")).canonicalId)
+            .isEqualTo("1.0.394-GH-CI-run:12345678901-dbg")
     }
 
     @Test
