@@ -28,7 +28,7 @@ jobs:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
           fetch-depth: 0
@@ -60,13 +60,19 @@ jobs:
               exit 1
             fi
             TARGET_SHA="$(git rev-parse --verify --end-of-options "${RAW_TARGET}^{commit}")"
-            if ! git merge-base --is-ancestor "${TARGET_SHA}" origin/main; then
-              echo "::error::Commit ${TARGET_SHA} is not an ancestor of origin/main."
+            # Only commits on the first-parent history of main are tagged. Commits from branches
+            # merged into main with a merge commit are excluded, because their commit counts can
+            # collide with those of commits on main.
+            if ! git rev-list --first-parent origin/main | grep -Fx -- "${TARGET_SHA}" >/dev/null; then
+              echo "::error::Commit ${TARGET_SHA} is not on the first-parent history of origin/main."
               exit 1
             fi
           fi
 
-          PROPS="$(git show "${TARGET_SHA}:version.properties")"
+          if ! PROPS="$(git show "${TARGET_SHA}:version.properties" 2>/dev/null)"; then
+            echo "::error::version.properties does not exist at ${TARGET_SHA}, so its version cannot be computed."
+            exit 1
+          fi
           parse_property() {
             local key="$1"
             local line k v result=""
@@ -107,7 +113,8 @@ jobs:
           resolve_remote_tag_commit() {
             local tag="$1"
             local line obj_type obj_sha
-            line="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" \
+            # matching-refs is a prefix match, so read every page and keep only the exact ref.
+            line="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" \
               --jq ".[] | select(.ref == \"refs/tags/${tag}\") | \"\(.object.type) \(.object.sha)\"")"
             if [[ -z "${line}" ]]; then
               return 0
