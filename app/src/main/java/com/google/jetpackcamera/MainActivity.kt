@@ -15,6 +15,10 @@
  */
 package com.google.jetpackcamera
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -25,6 +29,8 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -55,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -89,9 +96,12 @@ private const val TAG = "MainActivity"
 class MainActivity : ComponentActivity() {
     @Inject lateinit var cameraLaunchConfigProvider: CameraLaunchConfigProvider
     private val viewModel: MainActivityViewModel by viewModels()
+    private var splashExitAnimator: ObjectAnimator? = null
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+
         // Force light content (white icons) on transparent bars instead of the default "auto"
         // styles. "auto" picks its light/dark variant from the system-wide configuration, which is
         // unrelated to this app's own theme, so on a light system the status bar icons would be
@@ -129,6 +139,44 @@ class MainActivity : ComponentActivity() {
 
         val disableAnimations = intent?.getBooleanExtra(KEY_DISABLE_ANIMATIONS, false) ?: false
         Log.d(TAG, "LocalDisableAnimations: $disableAnimations")
+
+        splashScreen.setKeepOnScreenCondition { uiState is Loading }
+        splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
+            val animatorsEnabled = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+                ValueAnimator.areAnimatorsEnabled()
+            if (disableAnimations || !animatorsEnabled) {
+                splashScreenViewProvider.remove()
+                return@setOnExitAnimationListener
+            }
+
+            val remainingDuration = if (
+                splashScreenViewProvider.iconAnimationStartMillis > 0L &&
+                splashScreenViewProvider.iconAnimationDurationMillis > 0L
+            ) {
+                val elapsed =
+                    System.currentTimeMillis() - splashScreenViewProvider.iconAnimationStartMillis
+                (splashScreenViewProvider.iconAnimationDurationMillis - elapsed)
+                    .coerceIn(0L, splashScreenViewProvider.iconAnimationDurationMillis)
+            } else {
+                0L
+            }
+
+            splashExitAnimator =
+                ObjectAnimator.ofFloat(splashScreenViewProvider.view, View.ALPHA, 1f, 0f).apply {
+                    startDelay = remainingDuration
+                    duration = SPLASH_EXIT_FADE_DURATION_MS
+                    interpolator = AccelerateDecelerateInterpolator()
+                    addListener(
+                        object : AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: Animator) {
+                                splashExitAnimator = null
+                                splashScreenViewProvider.remove()
+                            }
+                        }
+                    )
+                    start()
+                }
+        }
 
         setContent {
             CompositionLocalProvider(LocalDisableAnimations provides disableAnimations) {
@@ -300,8 +348,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    override fun onDestroy() {
+        splashExitAnimator?.cancel()
+        splashExitAnimator = null
+        super.onDestroy()
+    }
+
     companion object {
         private const val KEY_REVIEW_AFTER_CAPTURE = "KEY_REVIEW_AFTER_CAPTURE"
+        private const val SPLASH_EXIT_FADE_DURATION_MS = 250L
 
         const val KEY_DEBUG_SINGLE_LENS_MODE = "KEY_DEBUG_SINGLE_LENS_MODE"
         const val KEY_DISABLE_ANIMATIONS = "KEY_DISABLE_ANIMATIONS"
