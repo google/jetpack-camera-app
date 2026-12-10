@@ -15,10 +15,6 @@
  */
 package com.google.jetpackcamera
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ObjectAnimator
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -29,8 +25,6 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
-import android.view.View
-import android.view.animation.AccelerateDecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -96,7 +90,7 @@ private const val TAG = "MainActivity"
 class MainActivity : ComponentActivity() {
     @Inject lateinit var cameraLaunchConfigProvider: CameraLaunchConfigProvider
     private val viewModel: MainActivityViewModel by viewModels()
-    private var splashExitAnimator: ObjectAnimator? = null
+    private val splashExitController = SplashScreenExitController()
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,40 +136,10 @@ class MainActivity : ComponentActivity() {
 
         splashScreen.setKeepOnScreenCondition { uiState is Loading }
         splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
-            val animatorsEnabled = Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
-                ValueAnimator.areAnimatorsEnabled()
-            if (disableAnimations || !animatorsEnabled) {
-                splashScreenViewProvider.remove()
-                return@setOnExitAnimationListener
-            }
-
-            val remainingDuration = if (
-                splashScreenViewProvider.iconAnimationStartMillis > 0L &&
-                splashScreenViewProvider.iconAnimationDurationMillis > 0L
-            ) {
-                val elapsed =
-                    System.currentTimeMillis() - splashScreenViewProvider.iconAnimationStartMillis
-                (splashScreenViewProvider.iconAnimationDurationMillis - elapsed)
-                    .coerceIn(0L, splashScreenViewProvider.iconAnimationDurationMillis)
-            } else {
-                0L
-            }
-
-            splashExitAnimator =
-                ObjectAnimator.ofFloat(splashScreenViewProvider.view, View.ALPHA, 1f, 0f).apply {
-                    startDelay = remainingDuration
-                    duration = SPLASH_EXIT_FADE_DURATION_MS
-                    interpolator = AccelerateDecelerateInterpolator()
-                    addListener(
-                        object : AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: Animator) {
-                                splashExitAnimator = null
-                                splashScreenViewProvider.remove()
-                            }
-                        }
-                    )
-                    start()
-                }
+            splashExitController.onSplashScreenExit(
+                provider = splashScreenViewProvider,
+                disableAnimations = disableAnimations
+            )
         }
 
         setContent {
@@ -349,14 +313,12 @@ class MainActivity : ComponentActivity() {
         }
 
     override fun onDestroy() {
-        splashExitAnimator?.cancel()
-        splashExitAnimator = null
+        splashExitController.cancel()
         super.onDestroy()
     }
 
     companion object {
         private const val KEY_REVIEW_AFTER_CAPTURE = "KEY_REVIEW_AFTER_CAPTURE"
-        private const val SPLASH_EXIT_FADE_DURATION_MS = 450L
 
         const val KEY_DEBUG_SINGLE_LENS_MODE = "KEY_DEBUG_SINGLE_LENS_MODE"
         const val KEY_DISABLE_ANIMATIONS = "KEY_DISABLE_ANIMATIONS"
