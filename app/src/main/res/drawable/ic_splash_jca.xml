@@ -462,7 +462,7 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.8,0.28 L-1.0,0.28 L-2.4,-10.2 C2.8,-11.8 9.2,-8.6 10.8,-2.2 Z">
+                android:pathData="M9.0,0.0 L-2.4,0.0 L-3.6,-10.4 C2.6,-12.2 9.4,-8.8 11.0,-2.0 Z">
               <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="-4.5"
@@ -488,7 +488,7 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.8,0.28 L-1.0,0.28 L-2.4,-10.2 C2.8,-11.8 9.2,-8.6 10.8,-2.2 Z">
+                android:pathData="M9.0,0.0 L-2.4,0.0 L-3.6,-10.4 C2.6,-12.2 9.4,-8.8 11.0,-2.0 Z">
               <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="-4.5"
@@ -514,7 +514,7 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.8,0.28 L-1.0,0.28 L-2.4,-10.2 C2.8,-11.8 9.2,-8.6 10.8,-2.2 Z">
+                android:pathData="M9.0,0.0 L-2.4,0.0 L-3.6,-10.4 C2.6,-12.2 9.4,-8.8 11.0,-2.0 Z">
               <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="-4.5"
@@ -540,7 +540,7 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.8,0.28 L-1.0,0.28 L-2.4,-10.2 C2.8,-11.8 9.2,-8.6 10.8,-2.2 Z">
+                android:pathData="M9.0,0.0 L-2.4,0.0 L-3.6,-10.4 C2.6,-12.2 9.4,-8.8 11.0,-2.0 Z">
               <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="-4.5"
@@ -566,7 +566,7 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.8,0.28 L-1.0,0.28 L-2.4,-10.2 C2.8,-11.8 9.2,-8.6 10.8,-2.2 Z">
+                android:pathData="M9.0,0.0 L-2.4,0.0 L-3.6,-10.4 C2.6,-12.2 9.4,-8.8 11.0,-2.0 Z">
               <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="-4.5"
@@ -592,7 +592,7 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.8,0.28 L-1.0,0.28 L-2.4,-10.2 C2.8,-11.8 9.2,-8.6 10.8,-2.2 Z">
+                android:pathData="M9.0,0.0 L-2.4,0.0 L-3.6,-10.4 C2.6,-12.2 9.4,-8.8 11.0,-2.0 Z">
               <aapt:attr name="android:fillColor">
                 <gradient
                     android:startX="-4.5"
@@ -618,8 +618,8 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.5,0.0 L-0.18,0.0"
-                android:strokeColor="#C75E9C94"
+                android:pathData="M8.5,0.0 L-1.02,0.0"
+                android:strokeColor="#D15E9C94"
                 android:strokeWidth="0.38"
                 android:strokeLineCap="round"/>
           </group>
@@ -634,8 +634,8 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.5,0.0 L-0.18,0.0"
-                android:strokeColor="#C75E9C94"
+                android:pathData="M8.5,0.0 L-1.02,0.0"
+                android:strokeColor="#D15E9C94"
                 android:strokeWidth="0.38"
                 android:strokeLineCap="round"/>
           </group>
@@ -650,8 +650,8 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.5,0.0 L-0.18,0.0"
-                android:strokeColor="#C75E9C94"
+                android:pathData="M8.5,0.0 L-1.02,0.0"
+                android:strokeColor="#D15E9C94"
                 android:strokeWidth="0.38"
                 android:strokeLineCap="round"/>
           </group>
@@ -666,8 +666,8 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.5,0.0 L-0.18,0.0"
-                android:strokeColor="#C75E9C94"
+                android:pathData="M8.5,0.0 L-1.02,0.0"
+                android:strokeColor="#D15E9C94"
                 android:strokeWidth="0.38"
                 android:strokeLineCap="round"/>
           </group>
@@ -682,8 +682,8 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.5,0.0 L-0.18,0.0"
-                android:strokeColor="#C75E9C94"
+                android:pathData="M8.5,0.0 L-1.02,0.0"
+                android:strokeColor="#D15E9C94"
                 android:strokeWidth="0.38"
                 android:strokeLineCap="round"/>
           </group>
@@ -698,8 +698,8 @@
               android:pivotY="0"
               android:rotation="72">
             <path
-                android:pathData="M8.5,0.0 L-0.18,0.0"
-                android:strokeColor="#C75E9C94"
+                android:pathData="M8.5,0.0 L-1.02,0.0"
+                android:strokeColor="#D15E9C94"
                 android:strokeWidth="0.38"
                 android:strokeLineCap="round"/>
           </group>

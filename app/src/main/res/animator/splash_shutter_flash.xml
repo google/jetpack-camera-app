@@ -20,26 +20,26 @@
       android:propertyName="fillAlpha"
       android:valueFrom="0"
       android:valueTo="0"
-      android:duration="622"
+      android:duration="520"
       android:valueType="floatType"/>
   <objectAnimator
       android:propertyName="fillAlpha"
       android:valueFrom="0"
-      android:valueTo="0.52"
-      android:duration="94"
+      android:valueTo="0.45"
+      android:duration="55"
       android:valueType="floatType"
       android:interpolator="@android:interpolator/linear_out_slow_in"/>
   <objectAnimator
       android:propertyName="fillAlpha"
-      android:valueFrom="0.52"
+      android:valueFrom="0.45"
       android:valueTo="0"
-      android:duration="94"
+      android:duration="65"
       android:valueType="floatType"
       android:interpolator="@android:interpolator/fast_out_linear_in"/>
   <objectAnimator
       android:propertyName="fillAlpha"
       android:valueFrom="0"
       android:valueTo="0"
-      android:duration="540"
+      android:duration="710"
       android:valueType="floatType"/>
 </set>

@@ -20,32 +20,32 @@
       android:propertyName="rotation"
       android:valueFrom="72"
       android:valueTo="72"
-      android:duration="420"
+      android:duration="430"
       android:valueType="floatType"/>
   <objectAnimator
       android:propertyName="rotation"
       android:valueFrom="72"
-      android:valueTo="0"
-      android:duration="165"
+      android:valueTo="16"
+      android:duration="75"
       android:valueType="floatType"
       android:interpolator="@android:interpolator/fast_out_slow_in"/>
   <objectAnimator
       android:propertyName="rotation"
-      android:valueFrom="0"
-      android:valueTo="0"
-      android:duration="60"
+      android:valueFrom="16"
+      android:valueTo="16"
+      android:duration="50"
       android:valueType="floatType"/>
   <objectAnimator
       android:propertyName="rotation"
-      android:valueFrom="0"
+      android:valueFrom="16"
       android:valueTo="72"
-      android:duration="195"
+      android:duration="85"
       android:valueType="floatType"
       android:interpolator="@android:interpolator/linear_out_slow_in"/>
   <objectAnimator
       android:propertyName="rotation"
       android:valueFrom="72"
       android:valueTo="72"
-      android:duration="510"
+      android:duration="710"
       android:valueType="floatType"/>
 </set>
