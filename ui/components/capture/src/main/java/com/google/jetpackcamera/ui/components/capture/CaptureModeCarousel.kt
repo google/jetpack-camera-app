@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -140,6 +141,9 @@ private const val SELECTION_CONFIRMATION_TIMEOUT_MS = 500L
  * The row also follows selection changes made outside of the carousel. These corrections never
  * start while the user is dragging the row or while a fling or tap is moving it.
  *
+ * When [CaptureSubModeUiState.Available.isEnabled] is `false`, the whole carousel is dimmed and
+ * ignores taps and drags.
+ *
  * When the carousel is drawn over the viewfinder, as reported by [OverlapAwareStyleProvider], the
  * unselected labels are drawn with a dark shadow so that they stay legible on bright scenes.
  */
@@ -215,12 +219,16 @@ fun CaptureModeCarousel(
     val selectedIndex = ids.indexOf(uiState.selectedSubMode).coerceAtLeast(0)
     val selectedId = ids[selectedIndex]
 
-    fun isEnabled(index: Int) = items[index] is SingleSelectableUiState.SelectableUi
+    // While the carousel is disabled as a whole, every item is disabled and the row cannot be
+    // dragged, so the row stays on the selected item.
+    val isCarouselEnabled = uiState.isEnabled
+    fun isSelectable(index: Int) = items[index] is SingleSelectableUiState.SelectableUi
+    fun isEnabled(index: Int) = isCarouselEnabled && isSelectable(index)
 
     // Each item is anchored at the offset that centers it. Disabled items are laid out but are not
     // anchors, so the row never comes to rest on them. The selected item is always an anchor so
     // that the row can rest on it.
-    val anchoredIndices = remember(items, selectedIndex) {
+    val anchoredIndices = remember(items, selectedIndex, isCarouselEnabled) {
         items.indices.filter { isEnabled(it) || it == selectedIndex }
     }
     val anchors = remember(geometry, anchoredIndices) {
@@ -409,12 +417,15 @@ fun CaptureModeCarousel(
         modifier = modifier
             .fillMaxWidth()
             .height(CaptureModeCarouselHeight)
+            // Dims both layers together, so that the pill stays opaque over the base layer.
+            .alpha(if (isCarouselEnabled) 1f else DISABLED_CONTENT_ALPHA)
             .testTag(CAPTURE_MODE_CAROUSEL)
             .selectableGroup()
             // In right-to-left layouts, the drag direction is reversed to match the mirrored row.
             .anchoredDraggable(
                 state = state,
                 orientation = Orientation.Horizontal,
+                enabled = isCarouselEnabled,
                 interactionSource = interactionSource,
                 flingBehavior = flingBehavior
             )
@@ -425,8 +436,10 @@ fun CaptureModeCarousel(
             geometry = geometry,
             position = position,
             textStyle = unselectedDrawStyle,
+            // Items that cannot be selected are dimmed on their own. The whole carousel is
+            // already dimmed while it is disabled, so they are not dimmed twice.
             contentColor = { index ->
-                if (isEnabled(index)) {
+                if (isSelectable(index)) {
                     unselectedContentColor
                 } else {
                     unselectedContentColor.copy(alpha = DISABLED_CONTENT_ALPHA)
