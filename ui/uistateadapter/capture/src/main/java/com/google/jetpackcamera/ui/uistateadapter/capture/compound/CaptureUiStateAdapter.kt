@@ -168,7 +168,8 @@ fun captureUiState(
             previewDisplayUiState = PreviewDisplayUiState(
                 lastBlinkTimeStamp = trackedUiState.lastBlinkTimeStamp,
                 aspectRatioUiState = previewAspectRatioUiState,
-                isPreviewLandscape = roundedCameraState.isPreviewLandscape
+                isPreviewLandscape = roundedCameraState.isPreviewLandscape,
+                gridType = trackedUiState.gridType
             ),
             // TODO: add updateFrom() for all ui states to prevent re-updating if
             // values are the same

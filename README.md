@@ -91,6 +91,7 @@ relevant considerations to help you understand and utilize the app effectively.
 - [Standard Camera Features](#standard-camera-features)
     * [Viewfinder](#viewfinder)
     * [Aspect Ratio](#aspect-ratio)
+    * [Composition Grid](#composition-grid)
     * [Image Capture](#image-capture)
     * [Tap to Focus](#tap-to-focus)
     * [Flip Camera](#flip-camera)
@@ -157,6 +158,20 @@ Sets the proportions of the preview and the captured image or video.
 1. Open the camera app settings and select Set Aspect Ratio
 2. Or open the quick dropdown in the preview screen and look for the aspect ratio icon
 3. Select/toggle among the desired aspect ratios (e.g., 16:9, 4:3, 1:1).
+
+---
+
+### Composition Grid
+
+Draws guide lines over the viewfinder to help frame shots. The available grid types are 3 × 3,
+4 × 4, and Golden Ratio. The grid only appears in the preview. It is not saved in captured photos
+or videos, and it hides along with the other camera controls.
+
+#### How to Enable / Use
+
+1. Open the camera app settings and select Set Grid Type.
+2. Choose No Grid, 3 × 3, 4 × 4, or Golden Ratio.
+3. Return to the viewfinder to see the selected grid.
 
 ---
 

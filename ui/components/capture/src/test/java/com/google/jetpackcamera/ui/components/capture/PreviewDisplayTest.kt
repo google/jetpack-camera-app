@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.AspectRatio
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutDefaults
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolution
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolver
@@ -146,9 +148,19 @@ class PreviewDisplayTest {
         assertThat(bounds.height.value).isWithin(0.5f).of(360f)
     }
 
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun previewDisplay_withoutSurfaceRequest_doesNotDrawGridOverLoadingIndicator() {
+        setPreviewContent(gridTypeProvider = { GridType.THREE_BY_THREE }) { AspectRatio.THREE_FOUR }
+
+        composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(GRID_OVERLAY_TAG).assertDoesNotExist()
+    }
+
     private fun setPreviewContent(
         isPreviewLandscape: Boolean? = null,
         layoutSolution: CameraLayoutSolution? = null,
+        gridTypeProvider: () -> GridType = { GridType.NONE },
         selectedAspectRatioProvider: () -> AspectRatio
     ) {
         composeTestRule.setContent {
@@ -168,7 +180,8 @@ class PreviewDisplayTest {
                                 SingleSelectableUiState.SelectableUi(AspectRatio.ONE_ONE)
                             )
                         ),
-                        isPreviewLandscape = isPreviewLandscape
+                        isPreviewLandscape = isPreviewLandscape,
+                        gridType = gridTypeProvider()
                     ),
                     onTapToFocus = { _, _ -> },
                     onFlipCamera = {},
