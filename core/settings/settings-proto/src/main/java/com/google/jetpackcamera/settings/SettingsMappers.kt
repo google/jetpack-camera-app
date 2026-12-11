@@ -93,6 +93,7 @@ fun CameraAppSettingsProto.toModel(
         audioEnabled = this.audioEnabled,
         lowLightBoostPriority = this.lowLightBoostPriority.toModel(),
         darkMode = this.darkMode.toModel(),
-        locationEnabled = this.locationEnabled
+        locationEnabled = this.locationEnabled,
+        gridType = this.gridType.toModel()
     )
 }

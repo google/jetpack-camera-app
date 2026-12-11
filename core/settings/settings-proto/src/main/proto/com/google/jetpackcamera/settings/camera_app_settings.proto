@@ -22,6 +22,7 @@ import "com/google/jetpackcamera/model/proto/aspect_ratio.proto";
 import "com/google/jetpackcamera/model/proto/dark_mode.proto";
 import "com/google/jetpackcamera/model/proto/dynamic_range.proto";
 import "com/google/jetpackcamera/model/proto/flash_mode.proto";
+import "com/google/jetpackcamera/model/proto/grid_type.proto";
 import "com/google/jetpackcamera/model/proto/image_output_format.proto";
 import "com/google/jetpackcamera/model/proto/lens_facing.proto";
 import "com/google/jetpackcamera/model/proto/mirror_mode.proto";
@@ -47,6 +48,7 @@ message CameraAppSettings {
   bool audio_enabled = 13;
   com.google.jetpackcamera.model.proto.LowLightBoostPriority low_light_boost_priority = 14;
   com.google.jetpackcamera.model.proto.MirrorMode mirror_mode = 18;
+  com.google.jetpackcamera.model.proto.GridType grid_type = 19;
 
   // Non-camera app settings
   com.google.jetpackcamera.model.proto.DarkMode dark_mode = 9;
