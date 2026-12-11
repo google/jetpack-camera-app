@@ -70,6 +70,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -770,8 +771,8 @@ internal val LocalCaptureProgressClock = staticCompositionLocalOf<() -> Long> {
  * The ring is a white arc in the outer band of the button that starts at 12 o'clock and runs
  * clockwise. It fades in, and its stroke grows from zero width, when [progress] becomes non-null,
  * and fades out when [progress] becomes `null`. Progress moves smoothly and never moves backwards
- * during a capture. Once the progress is complete, the arc spins until the capture ends. The ring
- * is decorative and has no semantics.
+ * during a capture. Once the progress is complete, the arc spins until the capture ends. See
+ * [CaptureProgressRingState] for the transitions. The ring is decorative and has no semantics.
  *
  * @param progress The progress to show, or `null` to hide the ring.
  * @param captureButtonSize Diameter of the capture button ring in dp.
@@ -839,11 +840,21 @@ private fun CaptureProgressRing(
 /**
  * Animation state of [CaptureProgressRing] across the captures it shows.
  *
+ * Within one capture, the arc never moves backwards:
+ * - Unknown progress spins a short arc. When the capture then reports progress, the arc restarts
+ *   from the top at that progress.
+ * - Known progress fills the arc. If the progress becomes unknown again, the arc stays where it
+ *   is.
+ * - Once the progress is complete, the arc spins until the capture ends, and further progress is
+ *   ignored.
+ *
+ * The next capture starts from an empty arc, even if the previous ring is still fading out.
+ *
  * @param initialProgress The progress shown when the ring is first composed. The ring starts in
  * its final state for this progress, so that previews render without animating.
  * @param nowUptimeMillis The current [SystemClock.uptimeMillis] time.
  */
-private class CaptureProgressRingState(
+internal class CaptureProgressRingState(
     initialProgress: CaptureProgressUiState?,
     nowUptimeMillis: Long
 ) {
@@ -855,7 +866,7 @@ private class CaptureProgressRingState(
 
     /** Fraction of the ring that the arc covers. */
     val sweep = Animatable(
-        if (initialProgress.isComplete(nowUptimeMillis)) {
+        if (initialProgress.spinsAt(nowUptimeMillis)) {
             PROGRESS_RING_INDETERMINATE_SWEEP_FRACTION
         } else {
             initialProgress.fractionAt(nowUptimeMillis)
@@ -863,8 +874,17 @@ private class CaptureProgressRingState(
     )
 
     /** Whether the arc spins, because the progress is unknown or complete. */
-    var isSpinning by mutableStateOf(initialProgress.isComplete(nowUptimeMillis))
+    var isSpinning by mutableStateOf(initialProgress.spinsAt(nowUptimeMillis))
         private set
+
+    /** Whether the progress of the current capture is complete. Later progress is ignored. */
+    private var isCompleted = initialProgress.isKnown() && isSpinning
+
+    /** Whether the current capture has reported determinate or estimated progress. */
+    private var hasKnownProgress = initialProgress.isKnown()
+
+    /** Whether the arc must restart from the top before it shows the next progress. */
+    private var restartArc = false
 
     private var isCapturing = initialProgress != null
     private var visibilityJob: Job? = null
@@ -888,25 +908,30 @@ private class CaptureProgressRingState(
             if (isCapturing) hide(scope, animate)
             return
         }
-        val isNewCapture = !isCapturing
-        // A capture that starts while the previous ring is still fading out continues from it.
-        val restart = isNewCapture && alpha.value == 0f
-        if (isNewCapture) show(scope, animate, restart)
-        progressJob?.cancel()
-        progressJob = scope.launch {
-            if (restart) {
-                isSpinning = false
-                sweep.snapTo(0f)
-            }
-            animateProgress(progress, animate, uptimeMillis)
+        val isKnown = progress.isKnown()
+        if (!isCapturing) {
+            // A capture that starts while the previous ring is still fading out fades it back in
+            // and keeps the stroke width, but shows only its own progress.
+            show(scope, animate, restartStroke = alpha.value == 0f)
+            isCompleted = false
+            hasKnownProgress = false
+            restartArc = true
+        } else if (isCompleted || (!isKnown && hasKnownProgress)) {
+            // Leave the animation that is running in place.
+            return
+        } else if (isKnown && !hasKnownProgress) {
+            restartArc = true
         }
+        hasKnownProgress = hasKnownProgress || isKnown
+        progressJob?.cancel()
+        progressJob = scope.launch { animateProgress(progress, animate, uptimeMillis) }
     }
 
-    private fun show(scope: CoroutineScope, animate: Boolean, restart: Boolean) {
+    private fun show(scope: CoroutineScope, animate: Boolean, restartStroke: Boolean) {
         isCapturing = true
         visibilityJob?.cancel()
         visibilityJob = scope.launch {
-            if (restart) strokeScale.snapTo(0f)
+            if (restartStroke) strokeScale.snapTo(0f)
             launch { alpha.animateToOrSnap(1f, CaptureTokens.DefaultEffectsFloatSpec, animate) }
             strokeScale.animateToOrSnap(1f, CaptureTokens.FastSpatialFloatSpec, animate)
         }
@@ -926,42 +951,52 @@ private class CaptureProgressRingState(
         animate: Boolean,
         uptimeMillis: () -> Long
     ) {
-        // Once complete, the arc keeps spinning until the capture ends.
-        if (isSpinning) return
+        if (restartArc) {
+            isSpinning = false
+            sweep.snapTo(0f)
+            // Cleared only after the arc is reset, in case this coroutine is cancelled first.
+            restartArc = false
+        }
         when (progress) {
             CaptureProgressUiState.Indeterminate -> startSpinning(animate)
 
             is CaptureProgressUiState.Determinate -> {
                 val target = maxOf(progress.fraction, sweep.value)
-                // The progress spring settles slowly near its target, so finish with a tween to
-                // start spinning as soon as the ring fills.
-                val spec = if (target >= 1f) {
-                    tween(PROGRESS_RING_COMPLETE_DURATION_MS, easing = FastOutSlowInEasing)
+                if (target < 1f) {
+                    sweep.animateToOrSnap(target, CaptureTokens.ProgressFloatSpec, animate)
                 } else {
-                    CaptureTokens.ProgressFloatSpec
+                    isCompleted = true
+                    // The progress spring settles slowly near its target, so finish with a tween
+                    // to start spinning as soon as the ring fills.
+                    sweep.animateToOrSnap(
+                        1f,
+                        tween(PROGRESS_RING_COMPLETE_DURATION_MS, easing = FastOutSlowInEasing),
+                        animate
+                    )
+                    startSpinning(animate)
                 }
-                sweep.animateToOrSnap(target, spec, animate)
-                if (target >= 1f) startSpinning(animate)
             }
 
             is CaptureProgressUiState.Estimated -> {
-                val nowUptimeMillis = uptimeMillis()
-                val start = maxOf(progress.fractionAt(nowUptimeMillis), sweep.value)
-                sweep.snapTo(start)
-                val remainingMillis = ((1f - start) * progress.durationMillis).toLong()
-                    .coerceAtMost(Int.MAX_VALUE.toLong())
-                    .toInt()
-                if (animate && remainingMillis > 0) {
-                    sweep.animateTo(1f, tween(remainingMillis, easing = LinearEasing))
+                sweep.snapTo(maxOf(progress.fractionAt(uptimeMillis()), sweep.value))
+                // Follow the clock frame by frame, so that the arc is complete exactly when the
+                // estimate ends.
+                while (animate && sweep.value < 1f) {
+                    withFrameNanos {}
+                    sweep.snapTo(maxOf(progress.fractionAt(uptimeMillis()), sweep.value))
                 }
-                if (sweep.value >= 1f) startSpinning(animate)
+                if (sweep.value >= 1f) {
+                    isCompleted = true
+                    startSpinning(animate)
+                }
             }
         }
     }
 
     private suspend fun startSpinning(animate: Boolean) {
         isSpinning = true
-        // Shorten the arc while it starts to spin, so the progress flows into the spinner.
+        // Bring the arc to the spinner's length while it spins: a full ring shortens, so the
+        // progress flows into the spinner, and an empty one grows.
         sweep.animateToOrSnap(
             PROGRESS_RING_INDETERMINATE_SWEEP_FRACTION,
             tween(PROGRESS_RING_SPIN_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
@@ -987,9 +1022,13 @@ private fun CaptureProgressUiState?.fractionAt(nowUptimeMillis: Long): Float = w
 }
 
 /** Whether the ring spins for this progress at [nowUptimeMillis]. */
-private fun CaptureProgressUiState?.isComplete(nowUptimeMillis: Long): Boolean =
+private fun CaptureProgressUiState?.spinsAt(nowUptimeMillis: Long): Boolean =
     this is CaptureProgressUiState.Indeterminate ||
         (this != null && fractionAt(nowUptimeMillis) >= 1f)
+
+/** Whether this is progress with a known fraction, rather than unknown or no progress. */
+private fun CaptureProgressUiState?.isKnown(): Boolean =
+    this is CaptureProgressUiState.Determinate || this is CaptureProgressUiState.Estimated
 
 /**
  * A nucleus for the capture button can be dragged to lock the pressed video recording.
