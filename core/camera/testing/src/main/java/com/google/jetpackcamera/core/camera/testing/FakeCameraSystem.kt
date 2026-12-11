@@ -119,7 +119,8 @@ class FakeCameraSystem(defaultCameraSettings: CameraAppSettings = CameraAppSetti
 
     /**
      * The progress set on [CameraState.stillCaptureProgress] while a capture taken with
-     * [takePicture] is in flight, or `null` to report no progress.
+     * [takePicture] is in flight, or `null` to report no progress. It is published before the
+     * capture's `onCaptureStarted` callback runs.
      */
     var stillCaptureProgress: StillCaptureProgress? = null
 
@@ -137,10 +138,10 @@ class FakeCameraSystem(defaultCameraSettings: CameraAppSettings = CameraAppSetti
             old.copy(inFlightCapturesCount = old.inFlightCapturesCount + 1)
         }
         try {
-            onCaptureStarted()
             stillCaptureProgress?.let { progress ->
                 _currentCameraState.update { it.copy(stillCaptureProgress = progress) }
             }
+            onCaptureStarted()
             onCaptureInFlight()
             if (isScreenFlash) {
                 screenFlashEvents.trySend(

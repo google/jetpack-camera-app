@@ -20,9 +20,9 @@ import com.google.jetpackcamera.core.camera.StillCaptureProgress
 import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.runners.JUnit4
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(JUnit4::class)
 class CaptureProgressUiStateAdapterTest {
 
     @Test

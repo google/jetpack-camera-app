@@ -289,17 +289,19 @@ class CaptureButtonTest {
     @Test
     fun captureButton_capturing_isDisabledAndDescribesCaptureInProgress() {
         setCenteredContent {
-            CaptureButton(
-                modifier = Modifier.testTag(CAPTURE_BUTTON),
-                onImageCapture = {},
-                onStartRecording = {},
-                onStopRecording = {},
-                onLockVideoRecording = {},
-                onIncrementZoom = {},
-                captureButtonUiState = CaptureButtonUiState.Enabled.Capturing(
-                    CaptureProgressUiState.Indeterminate
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureButton(
+                    modifier = Modifier.testTag(CAPTURE_BUTTON),
+                    onImageCapture = {},
+                    onStartRecording = {},
+                    onStopRecording = {},
+                    onLockVideoRecording = {},
+                    onIncrementZoom = {},
+                    captureButtonUiState = CaptureButtonUiState.Enabled.Capturing(
+                        CaptureProgressUiState.Indeterminate
+                    )
                 )
-            )
+            }
         }
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
         composeTestRule.onNodeWithTag(CAPTURE_BUTTON_RING_BORDER).assertDoesNotExist()

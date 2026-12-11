@@ -208,14 +208,19 @@ class FakeCameraSystemTest {
             captureLatencyMillis = 3_000L
         )
         val releaseCapture = CompletableDeferred<Unit>()
-        var captureStarted = false
+        var progressWhenCaptureStarted: StillCaptureProgress? = null
         cameraSystem.stillCaptureProgress = progress
         cameraSystem.onCaptureInFlight = { releaseCapture.await() }
 
-        val capture = launch { cameraSystem.takePicture { captureStarted = true } }
+        val capture = launch {
+            cameraSystem.takePicture {
+                progressWhenCaptureStarted =
+                    cameraSystem.getCurrentCameraState().value.stillCaptureProgress
+            }
+        }
         advanceUntilIdle()
 
-        Truth.assertThat(captureStarted).isTrue()
+        Truth.assertThat(progressWhenCaptureStarted).isEqualTo(progress)
         Truth.assertThat(cameraSystem.getCurrentCameraState().value.stillCaptureProgress)
             .isEqualTo(progress)
 

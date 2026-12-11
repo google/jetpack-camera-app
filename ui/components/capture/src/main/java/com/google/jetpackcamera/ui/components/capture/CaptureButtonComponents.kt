@@ -1231,9 +1231,10 @@ internal fun CaptureButtonNucleus(
     )
     val cornerRadius = rawCornerRadius.coerceIn(0.dp, (centerShapeSize / 2).coerceAtLeast(0.dp))
 
-    val targetNucleusColor = if (nucleusSizeState == NucleusSizeState.Capturing) {
-        Color.Black.copy(alpha = ALPHA_BLACK_60)
-    } else if (isVisuallyDisabled) {
+    // The nucleus keeps its capturing color during a capture, although the button is disabled.
+    val targetNucleusColor = if (
+        isVisuallyDisabled && nucleusSizeState != NucleusSizeState.Capturing
+    ) {
         Color.Black.copy(alpha = ALPHA_DISABLED_NUCLEUS)
     } else {
         when (nucleusSizeState) {
