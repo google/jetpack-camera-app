@@ -27,10 +27,10 @@ import kotlinx.coroutines.flow.update
  * or updates progress that it published itself, so a capture that ends after the next capture has
  * started does not clear the next capture's progress.
  *
- * This class is not thread-safe: call all of its functions from the same thread. CameraX delivers
- * the callbacks of a suspending capture on the dispatcher of the coroutine that takes the picture,
- * so a coroutine on a single-threaded dispatcher, such as the main dispatcher, meets this
- * requirement when it also calls [clear].
+ * This class is not thread-safe: call all of its functions from the same thread. CameraX calls
+ * `onCaptureStarted` on the main thread, and delivers the other callbacks of a suspending capture
+ * on the dispatcher of the coroutine that takes the picture. To meet this requirement, take the
+ * picture and call [clear] on the main thread.
  *
  * @param cameraState The camera state to publish to.
  * @param captureLatencyMillis Returns the camera's current estimate of how long capturing frames
