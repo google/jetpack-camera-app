@@ -24,6 +24,7 @@ import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
+import com.google.jetpackcamera.settings.model.forCurrentLens
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
@@ -89,8 +90,9 @@ fun captureUiState(
         currentSettings.filterNotNull(),
         systemConstraints.filterNotNull(),
         currentCameraState,
-        trackedCaptureUiState
-    ) { cameraAppSettings, systemConstraints, cameraState, trackedUiState ->
+        trackedCaptureUiState,
+        longCaptureInProgress(currentCameraState)
+    ) { cameraAppSettings, systemConstraints, cameraState, trackedUiState, isLongCapture ->
         val videoRecordingState = cameraState.videoRecordingState
         val roundedVideoRecordingState =
             roundVideoRecordingState(videoRecordingState, timePrecision)
@@ -166,7 +168,8 @@ fun captureUiState(
             previewDisplayUiState = PreviewDisplayUiState(
                 lastBlinkTimeStamp = trackedUiState.lastBlinkTimeStamp,
                 aspectRatioUiState = previewAspectRatioUiState,
-                isPreviewLandscape = roundedCameraState.isPreviewLandscape
+                isPreviewLandscape = roundedCameraState.isPreviewLandscape,
+                gridType = trackedUiState.gridType
             ),
             // TODO: add updateFrom() for all ui states to prevent re-updating if
             // values are the same
@@ -180,8 +183,10 @@ fun captureUiState(
             ),
             sessionFirstFrameTimestamp = roundedCameraState.sessionFirstFrameTimestamp,
             stabilizationUiState = StabilizationUiState.from(
-                cameraAppSettings,
-                roundedCameraState
+                cameraAppSettings = cameraAppSettings,
+                cameraState = roundedCameraState,
+                optionVisibility = effectiveFeaturePolicy?.stabilizationMode?.visibility,
+                cameraConstraints = systemConstraints.forCurrentLens(cameraAppSettings)
             ),
             flashModeUiState = flashModeUiState,
             videoQuality = if (cameraAppSettings.captureMode != CaptureMode.IMAGE_ONLY) {
@@ -232,7 +237,7 @@ fun captureUiState(
             ),
             screenFlashUiState = ScreenFlashUiState.from(trackedUiState),
             cameraErrorUiState = CameraErrorUiState.from(roundedCameraState)
-        )
+        ).withCaptureLock(captureLock(cameraState, isLongCapture))
     }
 }
 

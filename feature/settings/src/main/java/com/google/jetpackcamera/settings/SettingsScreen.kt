@@ -61,6 +61,7 @@ import com.google.accompanist.permissions.shouldShowRationale
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
 import com.google.jetpackcamera.model.MirrorMode
@@ -73,6 +74,7 @@ import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE
 import com.google.jetpackcamera.settings.ui.DarkModeSetting
 import com.google.jetpackcamera.settings.ui.DefaultCameraFacing
 import com.google.jetpackcamera.settings.ui.FlashModeSetting
+import com.google.jetpackcamera.settings.ui.GridTypeSetting
 import com.google.jetpackcamera.settings.ui.LocationSetting
 import com.google.jetpackcamera.settings.ui.LowLightBoostPrioritySetting
 import com.google.jetpackcamera.settings.ui.MaxVideoDurationSetting
@@ -224,6 +226,7 @@ fun DefaultCameraSettings(
         setFlashMode = viewModel::setFlashMode,
         setTargetFrameRate = viewModel::setTargetFrameRate,
         setAspectRatio = viewModel::setAspectRatio,
+        setGridType = viewModel::setGridType,
         setLowLightBoostPriority = viewModel::setLowLightBoostPriority
     )
 }
@@ -238,6 +241,7 @@ fun DefaultCameraSettings(
  * @param setFlashMode Callback to set flash mode.
  * @param setTargetFrameRate Callback to set target frame rate.
  * @param setAspectRatio Callback to set aspect ratio.
+ * @param setGridType Callback to set the composition grid drawn over the preview.
  * @param setLowLightBoostPriority Callback to set low light boost priority.
  */
 @Composable
@@ -249,6 +253,7 @@ fun DefaultCameraSettings(
     setFlashMode: (FlashMode) -> Unit,
     setTargetFrameRate: (Int) -> Unit,
     setAspectRatio: (AspectRatio) -> Unit,
+    setGridType: (GridType) -> Unit,
     setLowLightBoostPriority: (LowLightBoostPriority) -> Unit
 ) {
     SectionHeader(title = stringResource(id = R.string.section_title_camera_settings))
@@ -276,6 +281,11 @@ fun DefaultCameraSettings(
     AspectRatioSetting(
         aspectRatioUiState = enabledState.aspectRatioUiState,
         setAspectRatio = setAspectRatio
+    )
+
+    GridTypeSetting(
+        gridTypeUiState = enabledState.gridTypeUiState,
+        setGridType = setGridType
     )
 
     customEffectSlot()

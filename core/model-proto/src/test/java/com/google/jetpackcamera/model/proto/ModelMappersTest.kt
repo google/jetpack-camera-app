@@ -20,6 +20,7 @@ import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -30,6 +31,7 @@ import com.google.jetpackcamera.model.proto.AspectRatio as AspectRatioProto
 import com.google.jetpackcamera.model.proto.DarkMode as DarkModeProto
 import com.google.jetpackcamera.model.proto.DynamicRange as DynamicRangeProto
 import com.google.jetpackcamera.model.proto.FlashMode as FlashModeProto
+import com.google.jetpackcamera.model.proto.GridType as GridTypeProto
 import com.google.jetpackcamera.model.proto.ImageOutputFormat as ImageOutputFormatProto
 import com.google.jetpackcamera.model.proto.LensFacing as LensFacingProto
 import com.google.jetpackcamera.model.proto.LowLightBoostPriority as LowLightBoostPriorityProto
@@ -251,5 +253,14 @@ class ModelMappersTest {
         }
         assertThat(MirrorModeProto.MIRROR_MODE_UNSPECIFIED.toModel()).isEqualTo(MirrorMode.OFF)
         assertThat(MirrorModeProto.UNRECOGNIZED.toModel()).isEqualTo(MirrorMode.OFF)
+    }
+
+    @Test
+    fun gridType_roundTripsAndUnsetMapsToNone() {
+        GridType.entries.forEach { gridType ->
+            assertThat(gridType.toProto().toModel()).isEqualTo(gridType)
+        }
+        assertThat(GridTypeProto.GRID_TYPE_UNSPECIFIED.toModel()).isEqualTo(GridType.NONE)
+        assertThat(GridTypeProto.UNRECOGNIZED.toModel()).isEqualTo(GridType.NONE)
     }
 }

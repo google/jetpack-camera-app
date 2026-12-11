@@ -20,6 +20,7 @@ import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -72,4 +73,11 @@ interface SettingsRepository {
      * @param locationEnabled `true` to record geographic coordinates with captured media, `false` otherwise.
      */
     suspend fun updateLocationEnabled(locationEnabled: Boolean)
+
+    /**
+     * Updates the user preference for the composition grid drawn over the camera preview.
+     *
+     * @param gridType The [GridType] to draw, or [GridType.NONE] to hide the grid.
+     */
+    suspend fun updateGridType(gridType: GridType)
 }

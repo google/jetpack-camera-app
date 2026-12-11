@@ -19,6 +19,7 @@ import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -29,6 +30,7 @@ import com.google.jetpackcamera.model.proto.AspectRatio as AspectRatioProto
 import com.google.jetpackcamera.model.proto.DarkMode as DarkModeProto
 import com.google.jetpackcamera.model.proto.DynamicRange as DynamicRangeProto
 import com.google.jetpackcamera.model.proto.FlashMode as FlashModeProto
+import com.google.jetpackcamera.model.proto.GridType as GridTypeProto
 import com.google.jetpackcamera.model.proto.ImageOutputFormat as ImageOutputFormatProto
 import com.google.jetpackcamera.model.proto.LensFacing as LensFacingProto
 import com.google.jetpackcamera.model.proto.LowLightBoostPriority as LowLightBoostPriorityProto
@@ -129,6 +131,34 @@ fun FlashMode.toProto(): FlashModeProto {
         FlashMode.AUTO -> FlashModeProto.FLASH_MODE_AUTO
         FlashMode.LOW_LIGHT_BOOST -> FlashModeProto.FLASH_MODE_LOW_LIGHT_BOOST
         FlashMode.OFF -> FlashModeProto.FLASH_MODE_OFF
+    }
+}
+
+/**
+ * Maps a Proto model to a Domain model.
+ *
+ * [GridTypeProto.GRID_TYPE_UNSPECIFIED] and unrecognized values map to [GridType.NONE].
+ */
+fun GridTypeProto.toModel(): GridType {
+    return when (this) {
+        GridTypeProto.GRID_TYPE_THREE_BY_THREE -> GridType.THREE_BY_THREE
+        GridTypeProto.GRID_TYPE_FOUR_BY_FOUR -> GridType.FOUR_BY_FOUR
+        GridTypeProto.GRID_TYPE_GOLDEN_RATIO -> GridType.GOLDEN_RATIO
+        GridTypeProto.GRID_TYPE_NONE,
+        GridTypeProto.GRID_TYPE_UNSPECIFIED,
+        GridTypeProto.UNRECOGNIZED -> GridType.NONE
+    }
+}
+
+/**
+ * Maps a Domain model to a Proto model.
+ */
+fun GridType.toProto(): GridTypeProto {
+    return when (this) {
+        GridType.NONE -> GridTypeProto.GRID_TYPE_NONE
+        GridType.THREE_BY_THREE -> GridTypeProto.GRID_TYPE_THREE_BY_THREE
+        GridType.FOUR_BY_FOUR -> GridTypeProto.GRID_TYPE_FOUR_BY_FOUR
+        GridType.GOLDEN_RATIO -> GridTypeProto.GRID_TYPE_GOLDEN_RATIO
     }
 }
 
