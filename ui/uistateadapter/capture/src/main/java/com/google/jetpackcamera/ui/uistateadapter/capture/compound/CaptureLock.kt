@@ -27,12 +27,11 @@ import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import com.google.jetpackcamera.ui.uistateadapter.capture.from
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * How long the capture queue must stay full before the capture screen treats the capture as a
@@ -89,18 +88,41 @@ internal fun longCaptureInProgress(
     cameraState: Flow<CameraState>,
     inProgressDelayMillis: Long = CAPTURE_IN_PROGRESS_DELAY_MILLIS
 ): Flow<Boolean> = cameraState
-    .map { it.isCaptureAtCapacity }
-    .distinctUntilChanged()
-    .transformLatest { isQueueFull ->
-        emit(false)
-        if (isQueueFull) {
-            withTimeoutOrNull(inProgressDelayMillis) {
-                cameraState.first { it.isLongCapture(inProgressDelayMillis) }
-            }
-            emit(true)
+    .runningFold(CaptureQueuePhase.NOT_FULL) { phase, state ->
+        when {
+            !state.isCaptureAtCapacity -> CaptureQueuePhase.NOT_FULL
+            // Once a long capture is seen, the phase stays until the queue drains, even if the
+            // capture's progress is cleared first.
+            phase == CaptureQueuePhase.LONG_CAPTURE ||
+                state.isLongCapture(inProgressDelayMillis) -> CaptureQueuePhase.LONG_CAPTURE
+            else -> CaptureQueuePhase.FULL
         }
     }
     .distinctUntilChanged()
+    .transformLatest { phase ->
+        when (phase) {
+            CaptureQueuePhase.NOT_FULL -> emit(false)
+            CaptureQueuePhase.FULL -> {
+                emit(false)
+                delay(inProgressDelayMillis)
+                emit(true)
+            }
+            CaptureQueuePhase.LONG_CAPTURE -> emit(true)
+        }
+    }
+    .distinctUntilChanged()
+
+/** What [longCaptureInProgress] knows about the capture queue. */
+private enum class CaptureQueuePhase {
+    /** The queue can accept another capture. */
+    NOT_FULL,
+
+    /** The queue is full, and the camera has not estimated that the capture is a long one. */
+    FULL,
+
+    /** The queue is full, and the camera estimated that a capture in it is a long one. */
+    LONG_CAPTURE
+}
 
 /** Whether the camera estimates that the capture in progress takes at least [thresholdMillis]. */
 private fun CameraState.isLongCapture(thresholdMillis: Long): Boolean =

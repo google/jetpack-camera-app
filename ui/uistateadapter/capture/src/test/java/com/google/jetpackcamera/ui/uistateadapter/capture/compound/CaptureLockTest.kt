@@ -38,8 +38,10 @@ import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -189,6 +191,22 @@ internal class CaptureLockTest {
         runCurrent()
 
         assertThat(values).containsExactly(false, true).inOrder()
+    }
+
+    @Test
+    fun longCaptureInProgress_withColdFlow_collectsItOnce() = runTest {
+        var collectionCount = 0
+        val states = flow {
+            collectionCount++
+            emit(queueFull())
+            delay(CAPTURE_IN_PROGRESS_DELAY_MILLIS * 2)
+            emit(queueEmpty())
+        }
+
+        val values = longCaptureInProgress(states).toList()
+
+        assertThat(values).containsExactly(false, true, false).inOrder()
+        assertThat(collectionCount).isEqualTo(1)
     }
 
     @Test

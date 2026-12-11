@@ -924,8 +924,13 @@ class CameraXCameraSystem(
                     onCaptureProcessProgressed = progress::onCaptureProcessProgressed
                 )
             } finally {
-                progress.clear()
-                closeable?.close()
+                // Clear the progress last, so that it stays published until the capture has
+                // finished writing its output.
+                try {
+                    closeable?.close()
+                } finally {
+                    progress.clear()
+                }
             }
         }
         // Post-process after the capture has ended, so that a pending session restart doesn't
