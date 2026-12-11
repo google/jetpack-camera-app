@@ -135,8 +135,9 @@ internal class HdrUiStateAdapterTest {
     }
 
     @Test
-    fun from_imageOnlyMode_lowLightBoostOn_returnsAvailableWithIsSupportedFalse() {
-        // Given in IMAGE_ONLY capture mode with Low Light Boost ON, even though Ultra HDR is supported
+    fun from_imageOnlyMode_lowLightBoostOn_returnsAvailableWithIsSupportedTrue() {
+        // Given in IMAGE_ONLY capture mode with a preserved Low Light Boost preference,
+        // Ultra HDR remains supported because Low Light Boost does not run in IMAGE_ONLY.
         val appSettings = defaultCameraAppSettings.copy(
             captureMode = CaptureMode.IMAGE_ONLY,
             flashMode = FlashMode.LOW_LIGHT_BOOST
@@ -158,10 +159,10 @@ internal class HdrUiStateAdapterTest {
         val hdrUiState =
             HdrUiState.from(appSettings, systemConstraints)
 
-        // Then HDR is visible but disabled because of the flash mode conflict
+        // Then HDR is available and supported
         assertThat(hdrUiState).isInstanceOf(HdrUiState.Available::class.java)
         val availableState = hdrUiState as HdrUiState.Available
-        assertThat(availableState.isSupported).isFalse()
+        assertThat(availableState.isSupported).isTrue()
     }
 
     @Test

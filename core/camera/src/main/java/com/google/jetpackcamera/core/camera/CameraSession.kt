@@ -221,6 +221,13 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
         .collectLatest { (currentTransientSettings, restart) ->
             coroutineScope sessionScope@{
                 cameraProvider.unbindAll()
+                currentCameraState.update { old ->
+                    if (old.lowLightBoostState is LowLightBoostState.Active) {
+                        old.copy(lowLightBoostState = LowLightBoostState.Inactive)
+                    } else {
+                        old
+                    }
+                }
                 val baseSelector = currentTransientSettings.primaryLensFacing
                     .toCameraSelector()
                 // Set when the camera is bound through a sub-mode's transformed selector, so that a
@@ -290,20 +297,30 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                                 captureResults = captureResults,
                                 coroutineScope = this@sessionScope,
                                 onSceneBrightnessChanged = { boostStrength ->
-                                    val strength =
-                                        LowLightBoostState.Active(strength = boostStrength)
-                                    currentCameraState.update { old ->
-                                        if (old.lowLightBoostState != strength) {
-                                            old.copy(lowLightBoostState = strength)
-                                        } else {
-                                            old
+                                    if (transientSettings.value?.flashMode ==
+                                        FlashMode.LOW_LIGHT_BOOST
+                                    ) {
+                                        val strength =
+                                            LowLightBoostState.Active(strength = boostStrength)
+                                        currentCameraState.update { old ->
+                                            if (old.lowLightBoostState != strength) {
+                                                old.copy(lowLightBoostState = strength)
+                                            } else {
+                                                old
+                                            }
                                         }
                                     }
                                 },
                                 onLowLightBoostError = { e ->
-                                    Log.w(TAG, "Emitting LLB Error", e)
-                                    currentCameraState.update { old ->
-                                        old.copy(lowLightBoostState = LowLightBoostState.Error(e))
+                                    if (transientSettings.value?.flashMode ==
+                                        FlashMode.LOW_LIGHT_BOOST
+                                    ) {
+                                        Log.w(TAG, "Emitting LLB Error", e)
+                                        currentCameraState.update { old ->
+                                            old.copy(
+                                                lowLightBoostState = LowLightBoostState.Error(e)
+                                            )
+                                        }
                                     }
                                 }
                             )
@@ -1635,6 +1652,7 @@ private fun Preview.Builder.updateCameraStateWithCaptureResults(
                 captureResults?.update { result }
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                    transientSettings.value?.flashMode == FlashMode.LOW_LIGHT_BOOST &&
                     result.get(CaptureResult.CONTROL_AE_MODE) ==
                     CameraMetadata.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY
                 ) {

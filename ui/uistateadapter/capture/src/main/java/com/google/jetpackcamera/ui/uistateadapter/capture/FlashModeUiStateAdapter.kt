@@ -19,7 +19,6 @@ import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
-import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LowLightBoostState
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
@@ -45,11 +44,13 @@ private val ORDERED_UI_SUPPORTED_FLASH_MODES = listOf(
  * 1.  Overall device support.
  * 2.  Developer-defined visibility (via [optionVisibility]).
  * 3.  Support by the currently active lens.
- * 4.  Interactions with other settings (e.g., HDR).
+ * 4.  Compatibility with the active capture mode (e.g., [FlashMode.LOW_LIGHT_BOOST] is hidden in
+ *     [CaptureMode.IMAGE_ONLY]).
+ * 5.  Interactions with other settings (e.g., HDR).
  *
- * Modes not supported by the device or not allowed by [optionVisibility] are hidden.
- * Modes not supported by the current lens are hidden.
- * Modes supported by the current lens are shown as enabled, or disabled if in conflict.
+ * Modes not supported by the device, disallowed by [optionVisibility], unsupported by the current
+ * lens, or incompatible with the current capture mode are hidden.
+ * Remaining modes are shown as enabled, or disabled if in conflict.
  *
  * @param cameraAppSettings The current settings of the camera.
  * @param systemConstraints The hardware capabilities of the camera system.
@@ -67,25 +68,17 @@ internal fun FlashModeUiState.Companion.from(
 
     val selectedFlashMode = cameraAppSettings.flashMode
 
-    // All modes potentially supported by the device
+    // All modes potentially supported by the device for the active capture mode
     val allDeviceSupportedFlashModes = systemConstraints.perLensConstraints.values
-        .flatMap { it.supportedFlashModes }
+        .flatMap { it.supportedFlashModesFor(cameraAppSettings.captureMode) }
         .toSet()
 
-    // Modes supported by the CURRENT lens
+    // Modes supported by the CURRENT lens for the active capture mode
     val currentLensSupportedFlashModes = systemConstraints.forCurrentLens(cameraAppSettings)
-        ?.supportedFlashModes ?: setOf(FlashMode.OFF)
+        ?.supportedFlashModesFor(cameraAppSettings.captureMode) ?: setOf(FlashMode.OFF)
 
-    val isHdrOn = with(cameraAppSettings) {
-        (
-            captureMode == CaptureMode.IMAGE_ONLY &&
-                imageFormat == ImageOutputFormat.JPEG_ULTRA_HDR
-            ) ||
-            (
-                captureMode == CaptureMode.VIDEO_ONLY &&
-                    dynamicRange == DynamicRange.HLG10
-                )
-    }
+    val isHdrOn = cameraAppSettings.captureMode == CaptureMode.VIDEO_ONLY &&
+        cameraAppSettings.dynamicRange == DynamicRange.HLG10
 
     val displayableModes = buildList {
         for (mode in ORDERED_UI_SUPPORTED_FLASH_MODES) {
@@ -101,7 +94,7 @@ internal fun FlashModeUiState.Companion.from(
                 continue
             }
 
-            // 3. Check if supported on the current lens
+            // 3. Check if supported on the current lens for the current capture mode
             if (!currentLensSupportedFlashModes.contains(mode)) {
                 continue
             }
