@@ -16,7 +16,6 @@
 package com.google.jetpackcamera.core.camera
 
 import android.os.SystemClock
-import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -28,6 +27,11 @@ import kotlinx.coroutines.flow.update
  * or updates progress that it published itself, so a capture that ends after the next capture has
  * started does not clear the next capture's progress.
  *
+ * This class is not thread-safe: call all of its functions from the same thread. CameraX delivers
+ * the callbacks of a suspending capture on the dispatcher of the coroutine that takes the picture,
+ * so a coroutine on a single-threaded dispatcher, such as the main dispatcher, meets this
+ * requirement when it also calls [clear].
+ *
  * @param cameraState The camera state to publish to.
  * @param captureLatencyMillis Returns the camera's current estimate of how long capturing frames
  * takes, or `null` if the camera does not report one. Read when the capture starts.
@@ -38,7 +42,11 @@ internal class StillCaptureProgressPublisher(
     private val captureLatencyMillis: () -> Long?,
     private val uptimeMillis: () -> Long = SystemClock::uptimeMillis
 ) {
-    private val published = atomic<StillCaptureProgress?>(null)
+    /** The progress that this publisher last published, or `null` if it has not published any. */
+    private var published: StillCaptureProgress? = null
+
+    /** Whether [clear] has been called. A cleared publisher ignores the capture's callbacks. */
+    private var isCleared = false
 
     /**
      * Publishes that the camera started capturing frames for this capture.
@@ -46,29 +54,38 @@ internal class StillCaptureProgressPublisher(
      * Some cameras report processing progress before the capture starts; that progress is kept.
      */
     fun onCaptureStarted() {
+        if (isCleared) return
         publish(
             StillCaptureProgress(
                 startedAtUptimeMillis = uptimeMillis(),
                 captureLatencyMillis = captureLatencyMillis()?.takeIf { it > 0 },
-                processProgressPercent = published.value?.processProgressPercent
+                processProgressPercent = published?.processProgressPercent
             )
         )
     }
 
     /**
      * Publishes the processing progress of this capture, from 0 to 100. Progress never decreases,
-     * so a lower value than the last one published is ignored.
+     * so a value that is not higher than the last one published is ignored.
      */
     fun onCaptureProcessProgressed(percent: Int) {
-        val base = published.value ?: StillCaptureProgress(startedAtUptimeMillis = uptimeMillis())
+        if (isCleared) return
         val clampedPercent = percent.coerceIn(0, 100)
-        if (clampedPercent < (base.processProgressPercent ?: 0)) return
+        val lastPercent = published?.processProgressPercent
+        if (lastPercent != null && clampedPercent <= lastPercent) return
+        val base = published ?: StillCaptureProgress(startedAtUptimeMillis = uptimeMillis())
         publish(base.copy(processProgressPercent = clampedPercent))
     }
 
-    /** Clears the progress of this capture, if it is still the published progress. */
+    /**
+     * Clears the progress of this capture, if it is still the published progress. Callbacks that
+     * arrive after this call are ignored.
+     */
     fun clear() {
-        val previous = published.getAndSet(null) ?: return
+        if (isCleared) return
+        isCleared = true
+        val previous = published ?: return
+        published = null
         cameraState.update { old ->
             if (old.stillCaptureProgress == previous) {
                 old.copy(stillCaptureProgress = null)
@@ -79,7 +96,8 @@ internal class StillCaptureProgressPublisher(
     }
 
     private fun publish(progress: StillCaptureProgress) {
-        val previous = published.getAndSet(progress)
+        val previous = published
+        published = progress
         cameraState.update { old ->
             // Another capture has replaced this capture's progress; leave it in place.
             if (previous != null && old.stillCaptureProgress != previous) {

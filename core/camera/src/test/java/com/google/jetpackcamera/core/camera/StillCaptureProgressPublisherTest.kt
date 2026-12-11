@@ -15,13 +15,13 @@
  */
 package com.google.jetpackcamera.core.camera
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.JUnit4
 
-@RunWith(AndroidJUnit4::class)
+@RunWith(JUnit4::class)
 class StillCaptureProgressPublisherTest {
 
     private val cameraState = MutableStateFlow(CameraState())
@@ -183,6 +183,80 @@ class StillCaptureProgressPublisherTest {
         newPublisher().clear()
 
         assertThat(cameraState.value).isSameInstanceAs(state)
+    }
+
+    @Test
+    fun onCaptureProcessProgressed_samePercentTwice_keepsPublishingAndClears() {
+        val publisher = newPublisher()
+        publisher.onCaptureStarted()
+        publisher.onCaptureProcessProgressed(50)
+        publisher.onCaptureProcessProgressed(50)
+
+        publisher.onCaptureProcessProgressed(60)
+        assertThat(cameraState.value.stillCaptureProgress?.processProgressPercent).isEqualTo(60)
+
+        publisher.clear()
+        assertThat(cameraState.value.stillCaptureProgress).isNull()
+    }
+
+    @Test
+    fun onCaptureStarted_sameMillisecondAsEarlierProgress_keepsPublishingAndClears() {
+        latencyEstimate = null
+        val publisher = newPublisher()
+        publisher.onCaptureProcessProgressed(30)
+        publisher.onCaptureStarted()
+
+        publisher.onCaptureProcessProgressed(40)
+        assertThat(cameraState.value.stillCaptureProgress?.processProgressPercent).isEqualTo(40)
+
+        publisher.clear()
+        assertThat(cameraState.value.stillCaptureProgress).isNull()
+    }
+
+    @Test
+    fun onCaptureProcessProgressed_zeroPercent_isPublished() {
+        val publisher = newPublisher()
+        publisher.onCaptureStarted()
+
+        publisher.onCaptureProcessProgressed(0)
+
+        assertThat(cameraState.value.stillCaptureProgress?.processProgressPercent).isEqualTo(0)
+    }
+
+    @Test
+    fun onCaptureProcessProgressed_afterClear_isIgnored() {
+        val publisher = newPublisher()
+        publisher.onCaptureStarted()
+        publisher.clear()
+
+        publisher.onCaptureProcessProgressed(50)
+
+        assertThat(cameraState.value.stillCaptureProgress).isNull()
+    }
+
+    @Test
+    fun onCaptureStarted_afterClear_isIgnored() {
+        val publisher = newPublisher()
+        publisher.clear()
+
+        publisher.onCaptureStarted()
+
+        assertThat(cameraState.value.stillCaptureProgress).isNull()
+    }
+
+    @Test
+    fun capturesBackToBackAtSameTime_eachPublishAndClearTheirProgress() {
+        val first = newPublisher()
+        first.onCaptureStarted()
+        first.clear()
+        val second = newPublisher()
+
+        second.onCaptureStarted()
+        second.onCaptureProcessProgressed(20)
+        assertThat(cameraState.value.stillCaptureProgress?.processProgressPercent).isEqualTo(20)
+
+        second.clear()
+        assertThat(cameraState.value.stillCaptureProgress).isNull()
     }
 
     private companion object {
