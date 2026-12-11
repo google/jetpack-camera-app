@@ -854,6 +854,89 @@ class CaptureButtonGestureTest {
         assertThat(stopCount).isEqualTo(0)
     }
 
+    @Test
+    fun touchReleaseAfterRecordingEndsWhileHeld_doesNotStopOrCapture() {
+        assertRecordingEndsWhileHeldDoesNotStopOrCapture(useVolumeKey = false)
+    }
+
+    @Test
+    fun volumeKeyReleaseAfterRecordingEndsWhileHeld_doesNotStopOrCapture() {
+        assertRecordingEndsWhileHeldDoesNotStopOrCapture(useVolumeKey = true)
+    }
+
+    /**
+     * Long-presses into [CaptureButtonUiState.Enabled.Recording.PressedRecording], transitions
+     * back to [CaptureButtonUiState.Enabled.Idle] while the press is still held (e.g. duration
+     * limit or recording error), and verifies releasing neither stops again nor fires a tap.
+     */
+    private fun assertRecordingEndsWhileHeldDoesNotStopOrCapture(useVolumeKey: Boolean) {
+        var uiState: CaptureButtonUiState by mutableStateOf(
+            CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+        )
+        var imageCaptureCount = 0
+        var startCount = 0
+        var stopCount = 0
+        lateinit var hostView: View
+
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CaptureButton(
+                        captureButtonUiState = uiState,
+                        onCaptureImage = { imageCaptureCount++ },
+                        onStartVideoRecording = {
+                            startCount++
+                            uiState = CaptureButtonUiState.Enabled.Recording.PressedRecording
+                        },
+                        onStopVideoRecording = { stopCount++ }
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        if (useVolumeKey) {
+            dispatchUnhandledVolumeKey(hostView, KeyEvent.ACTION_DOWN)
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(
+                ViewConfiguration.getLongPressTimeout().toLong() + FRAME_MILLIS
+            )
+            composeTestRule.waitForIdle()
+        } else {
+            composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput {
+                down(center)
+                advanceEventTime(viewConfiguration.longPressTimeoutMillis + FRAME_MILLIS)
+                moveBy(Offset(1f, 0f))
+            }
+            composeTestRule.waitForIdle()
+        }
+        assertThat(startCount).isEqualTo(1)
+        assertThat(stopCount).isEqualTo(0)
+
+        // Recording ends on its own while the press is still held.
+        composeTestRule.runOnIdle {
+            uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+        }
+        composeTestRule.waitForIdle()
+
+        if (useVolumeKey) {
+            dispatchUnhandledVolumeKey(hostView, KeyEvent.ACTION_UP)
+        } else {
+            composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput { up() }
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(stopCount).isEqualTo(0)
+        assertThat(imageCaptureCount).isEqualTo(0)
+        assertThat(startCount).isEqualTo(1)
+
+        // Subsequent normal tap still works after the held press is released.
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performTouchInput { click() }
+        composeTestRule.waitForIdle()
+        assertThat(imageCaptureCount).isEqualTo(1)
+    }
+
     /**
      * Long-presses past the timeout and releases while the UI state is still Idle, i.e. before
      * Starting has propagated from the camera, then delivers the late PressedRecording state.

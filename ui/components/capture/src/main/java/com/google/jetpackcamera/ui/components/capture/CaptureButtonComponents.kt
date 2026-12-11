@@ -282,10 +282,15 @@ internal fun CaptureButton(
             }
 
             is CaptureButtonUiState.Enabled.Idle -> {
-                // Only clear lock on a Recording -> Idle transition. Composing or remounting in
-                // Idle (e.g. right after a VIDEO_ONLY tap) must not wipe a pending lock.
+                // Fallback for standalone CaptureButton callers (CaptureControllerImpl and
+                // CaptureScaffold clear lock authoritatively). Only clear on a Recording -> Idle
+                // transition so composing or remounting in Idle (e.g. right after a VIDEO_ONLY
+                // tap) does not wipe a pending lock.
                 if (wasRecording) {
                     wasRecording = false
+                    // The recording has ended, so a press that is still held has nothing left
+                    // to stop on release.
+                    startRequestedByLongPress = false
                     currentOnLockVideoRecording(false)
                 }
             }
