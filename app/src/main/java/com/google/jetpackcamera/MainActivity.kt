@@ -76,6 +76,7 @@ import com.google.jetpackcamera.model.ImageCaptureEvent
 import com.google.jetpackcamera.model.VideoCaptureEvent
 import com.google.jetpackcamera.ui.JcaApp
 import com.google.jetpackcamera.ui.components.capture.LocalDisableAnimations
+import com.google.jetpackcamera.ui.components.capture.LocalRestoreRequestedOrientation
 import com.google.jetpackcamera.ui.theme.JetpackCameraTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -197,7 +198,15 @@ class MainActivity : ComponentActivity() {
         Log.d(TAG, "LocalDisableAnimations: $disableAnimations")
 
         setContent {
-            CompositionLocalProvider(LocalDisableAnimations provides disableAnimations) {
+            CompositionLocalProvider(
+                LocalDisableAnimations provides disableAnimations,
+                LocalRestoreRequestedOrientation provides {
+                    updateRequestedOrientation(
+                        configuration = resources.configuration,
+                        forceUnlock = true
+                    )
+                }
+            ) {
                 when (uiState) {
                     Loading -> {
                         Column(
@@ -267,14 +276,15 @@ class MainActivity : ComponentActivity() {
 
     private fun updateRequestedOrientation(
         configuration: Configuration,
-        multiWindowMode: Boolean = isInMultiWindowMode
+        multiWindowMode: Boolean = isInMultiWindowMode,
+        forceUnlock: Boolean = false
     ) {
         val targetOrientation = resolveRequestedOrientation(
             isInMultiWindowMode = multiWindowMode,
             smallestScreenWidthDp = configuration.smallestScreenWidthDp,
             isNaturalLandscape = isDisplayNaturalLandscape(configuration)
         )
-        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED &&
+        if ((forceUnlock || requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED) &&
             requestedOrientation != targetOrientation
         ) {
             requestedOrientation = targetOrientation
