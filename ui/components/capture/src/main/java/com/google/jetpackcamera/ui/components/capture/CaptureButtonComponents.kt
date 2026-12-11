@@ -70,7 +70,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -1014,14 +1013,20 @@ internal class CaptureProgressRingState(
             }
 
             is CaptureProgressUiState.Estimated -> {
-                sweep.snapTo(maxOf(progress.fractionAt(uptimeMillis()), sweep.value))
-                // Follow the clock frame by frame, so that the arc is complete exactly when the
-                // estimate ends.
-                while (animate && sweep.value < 1f) {
-                    withFrameNanos {}
-                    sweep.snapTo(maxOf(progress.fractionAt(uptimeMillis()), sweep.value))
+                val nowUptimeMillis = uptimeMillis()
+                sweep.snapTo(maxOf(progress.fractionAt(nowUptimeMillis), sweep.value))
+                // Whole milliseconds until the estimate ends. Deriving this from the fraction
+                // instead would round a nearly complete estimate down to no time at all.
+                val remainingMillis =
+                    (progress.startedAtUptimeMillis + progress.durationMillis - nowUptimeMillis)
+                        .coerceIn(0L, Int.MAX_VALUE.toLong())
+                        .toInt()
+                if (animate && remainingMillis > 0) {
+                    sweep.animateTo(1f, tween(remainingMillis, easing = LinearEasing))
                 }
-                if (sweep.value >= 1f) {
+                // Without animation, the arc stays at the current time unless the estimate has
+                // already ended.
+                if (animate || sweep.value >= 1f) {
                     isCompleted = true
                     startSpinning(animate)
                 }
