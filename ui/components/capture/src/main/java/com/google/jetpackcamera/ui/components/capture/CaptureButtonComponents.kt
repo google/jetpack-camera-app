@@ -76,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -141,6 +142,17 @@ private const val PROGRESS_RING_INDETERMINATE_SWEEP_FRACTION = 0.25f
 private const val PROGRESS_RING_ROTATION_DURATION_MS = 1_000
 private const val PROGRESS_RING_SPIN_TRANSITION_DURATION_MS = 500
 private const val PROGRESS_RING_COMPLETE_DURATION_MS = 300
+private val PROGRESS_RING_ROTATION_SPEC = infiniteRepeatable<Float>(
+    tween(durationMillis = PROGRESS_RING_ROTATION_DURATION_MS, easing = LinearEasing)
+)
+private val PROGRESS_RING_SPIN_TRANSITION_SPEC = tween<Float>(
+    durationMillis = PROGRESS_RING_SPIN_TRANSITION_DURATION_MS,
+    easing = FastOutSlowInEasing
+)
+private val PROGRESS_RING_COMPLETE_SPEC = tween<Float>(
+    durationMillis = PROGRESS_RING_COMPLETE_DURATION_MS,
+    easing = FastOutSlowInEasing
+)
 
 // scales against the size of the capture button
 private const val LOCK_SWITCH_PRESSED_NUCLEUS_SCALE = .5f
@@ -269,7 +281,14 @@ internal fun CaptureButton(
     // To handle press interactions from key events
     var currentPressInteraction by remember { mutableStateOf<PressInteraction.Press?>(null) }
 
-    LaunchedEffect(captureButtonUiState) {
+    // Each progress update during a capture is a new state. None of them affect the lock, so they
+    // share one key and don't restart the effect.
+    val lockEffectKey: Any = if (captureButtonUiState is CaptureButtonUiState.Enabled.Capturing) {
+        Unit
+    } else {
+        captureButtonUiState
+    }
+    LaunchedEffect(lockEffectKey) {
         if (captureButtonUiState is CaptureButtonUiState.Enabled.Idle) {
             onLockVideoRecording(false)
         } else if (captureButtonUiState
@@ -406,6 +425,10 @@ internal fun CaptureButton(
  * enabled again within this period, the distracting flicker is avoided. When
  * `debounceVisualDisable` is `false`, the button appears disabled immediately.
  *
+ * The delay counts from when the button becomes disabled; later changes to the state that keep it
+ * disabled don't restart it. A button in [CaptureButtonUiState.Enabled.Capturing] shows the
+ * capture progress instead and is never visually disabled.
+ *
  * @param captureButtonUiState The current UI state of the capture button.
  * @param delayMillis The duration to wait before visually disabling the button.
  * @return A [State] holding `true` if the button should be visually disabled, `false` otherwise.
@@ -415,13 +438,15 @@ internal fun rememberDebouncedVisuallyDisabled(
     captureButtonUiState: CaptureButtonUiState,
     delayMillis: Long = 1000L
 ): State<Boolean> {
-    val isVisuallyDisabled = remember {
-        mutableStateOf(!captureButtonUiState.isEnabled)
-    }
-    LaunchedEffect(captureButtonUiState) {
-        if (!captureButtonUiState.isEnabled) {
-            val shouldDebounce = (captureButtonUiState as? CaptureButtonUiState.Enabled.Idle)
-                ?.debounceVisualDisable ?: true
+    val canLookDisabled = !captureButtonUiState.isEnabled &&
+        captureButtonUiState !is CaptureButtonUiState.Enabled.Capturing
+    val shouldDebounce = (captureButtonUiState as? CaptureButtonUiState.Enabled.Idle)
+        ?.debounceVisualDisable ?: true
+    val isVisuallyDisabled = remember { mutableStateOf(canLookDisabled) }
+    // Keyed on the values that the effect reads, so that a state change that keeps them, such as
+    // a progress update during a capture, doesn't restart the delay.
+    LaunchedEffect(canLookDisabled, shouldDebounce) {
+        if (canLookDisabled) {
             if (shouldDebounce) {
                 delay(delayMillis)
             }
@@ -797,42 +822,55 @@ private fun CaptureProgressRing(
         rememberInfiniteTransition(label = "Capture Progress Ring Rotation").animateFloat(
             initialValue = 0f,
             targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                tween(durationMillis = PROGRESS_RING_ROTATION_DURATION_MS, easing = LinearEasing)
-            ),
+            animationSpec = PROGRESS_RING_ROTATION_SPEC,
             label = "Capture Progress Ring Rotation Angle"
         )
     } else {
         null
     }
 
+    // The ring is only part of the composition while it is visible.
+    if (!isDrawn) return
     Box(
         modifier = modifier
             .size(captureButtonSize.dp)
             .clearAndSetSemantics {}
             .graphicsLayer { alpha = state.alpha.value }
-            .drawBehind {
-                val strokeWidth = PROGRESS_RING_STROKE_WIDTH.toPx() * state.strokeScale.value
-                val sweepFraction = state.sweep.value.coerceIn(0f, 1f)
-                if (!isDrawn || strokeWidth <= 0f || sweepFraction <= 0f) return@drawBehind
-                // While spinning, the leading end of the arc keeps rotating and the trailing end
-                // follows it, so a full ring shortens into the spinner without moving backwards.
-                val startAngle = if (state.isSpinning) {
-                    PROGRESS_RING_START_ANGLE + (rotation?.value ?: 0f) +
-                        (1f - sweepFraction) * 360f
-                } else {
-                    PROGRESS_RING_START_ANGLE
+            .drawWithCache {
+                // The stroke has its full width except while the ring grows in, so it is created
+                // once here instead of on every frame. The animated values are read in the draw
+                // block, so they don't rebuild this cache.
+                val fullStrokeWidth = PROGRESS_RING_STROKE_WIDTH.toPx()
+                val fullStroke = Stroke(width = fullStrokeWidth, cap = StrokeCap.Round)
+                onDrawBehind {
+                    val strokeScale = state.strokeScale.value
+                    val strokeWidth = fullStrokeWidth * strokeScale
+                    val sweepFraction = state.sweep.value.coerceIn(0f, 1f)
+                    if (strokeWidth <= 0f || sweepFraction <= 0f) return@onDrawBehind
+                    // While spinning, the leading end of the arc keeps rotating and the trailing
+                    // end follows it, so a full ring shortens into the spinner without moving
+                    // backwards.
+                    val startAngle = if (state.isSpinning) {
+                        PROGRESS_RING_START_ANGLE + (rotation?.value ?: 0f) +
+                            (1f - sweepFraction) * 360f
+                    } else {
+                        PROGRESS_RING_START_ANGLE
+                    }
+                    // Inset by half the stroke so the outer edge matches the button bounds.
+                    drawArc(
+                        color = Color.White,
+                        startAngle = startAngle,
+                        sweepAngle = sweepFraction * 360f,
+                        useCenter = false,
+                        topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
+                        size = Size(size.width - strokeWidth, size.height - strokeWidth),
+                        style = if (strokeScale == 1f) {
+                            fullStroke
+                        } else {
+                            Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                        }
+                    )
                 }
-                // Inset by half the stroke so the outer edge matches the button bounds.
-                drawArc(
-                    color = Color.White,
-                    startAngle = startAngle,
-                    sweepAngle = sweepFraction * 360f,
-                    useCenter = false,
-                    topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f),
-                    size = Size(size.width - strokeWidth, size.height - strokeWidth),
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
             }
     )
 }
@@ -968,11 +1006,7 @@ internal class CaptureProgressRingState(
                     isCompleted = true
                     // The progress spring settles slowly near its target, so finish with a tween
                     // to start spinning as soon as the ring fills.
-                    sweep.animateToOrSnap(
-                        1f,
-                        tween(PROGRESS_RING_COMPLETE_DURATION_MS, easing = FastOutSlowInEasing),
-                        animate
-                    )
+                    sweep.animateToOrSnap(1f, PROGRESS_RING_COMPLETE_SPEC, animate)
                     startSpinning(animate)
                 }
             }
@@ -999,7 +1033,7 @@ internal class CaptureProgressRingState(
         // progress flows into the spinner, and an empty one grows.
         sweep.animateToOrSnap(
             PROGRESS_RING_INDETERMINATE_SWEEP_FRACTION,
-            tween(PROGRESS_RING_SPIN_TRANSITION_DURATION_MS, easing = FastOutSlowInEasing),
+            PROGRESS_RING_SPIN_TRANSITION_SPEC,
             animate
         )
     }
