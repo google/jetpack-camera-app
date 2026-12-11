@@ -886,6 +886,8 @@ private fun CaptureProgressRing(
  *   is.
  * - Once the progress is complete, the arc spins until the capture ends, and further progress is
  *   ignored.
+ * - An estimate that has already ended when the capture first shows it never filled the arc, so
+ *   it counts as unknown progress, not as complete.
  *
  * The next capture starts from an empty arc, even if the previous ring is still fading out.
  *
@@ -916,11 +918,11 @@ internal class CaptureProgressRingState(
     var isSpinning by mutableStateOf(initialProgress.spinsAt(nowUptimeMillis))
         private set
 
-    /** Whether the progress of the current capture is complete. Later progress is ignored. */
-    private var isCompleted = initialProgress.isKnown() && isSpinning
-
     /** Whether the current capture has reported determinate or estimated progress. */
-    private var hasKnownProgress = initialProgress.isKnown()
+    private var hasKnownProgress = initialProgress?.asFirstProgressAt(nowUptimeMillis).isKnown()
+
+    /** Whether the progress of the current capture is complete. Later progress is ignored. */
+    private var isCompleted = hasKnownProgress && isSpinning
 
     /** Whether the arc must restart from the top before it shows the next progress. */
     private var restartArc = false
@@ -947,23 +949,29 @@ internal class CaptureProgressRingState(
             if (isCapturing) hide(scope, animate)
             return
         }
-        val isKnown = progress.isKnown()
-        if (!isCapturing) {
+        val isNewCapture = !isCapturing
+        if (isNewCapture) {
             // A capture that starts while the previous ring is still fading out fades it back in
             // and keeps the stroke width, but shows only its own progress.
             show(scope, animate, restartStroke = alpha.value == 0f)
             isCompleted = false
             hasKnownProgress = false
             restartArc = true
-        } else if (isCompleted || (!isKnown && hasKnownProgress)) {
+        }
+        val shownProgress = if (hasKnownProgress) {
+            progress
+        } else {
+            progress.asFirstProgressAt(uptimeMillis())
+        }
+        val isKnown = shownProgress.isKnown()
+        if (!isNewCapture) {
             // Leave the animation that is running in place.
-            return
-        } else if (isKnown && !hasKnownProgress) {
-            restartArc = true
+            if (isCompleted || (!isKnown && hasKnownProgress)) return
+            if (isKnown && !hasKnownProgress) restartArc = true
         }
         hasKnownProgress = hasKnownProgress || isKnown
         progressJob?.cancel()
-        progressJob = scope.launch { animateProgress(progress, animate, uptimeMillis) }
+        progressJob = scope.launch { animateProgress(shownProgress, animate, uptimeMillis) }
     }
 
     private fun show(scope: CoroutineScope, animate: Boolean, restartStroke: Boolean) {
@@ -1066,6 +1074,21 @@ private fun CaptureProgressUiState?.fractionAt(nowUptimeMillis: Long): Float = w
 private fun CaptureProgressUiState?.spinsAt(nowUptimeMillis: Long): Boolean =
     this is CaptureProgressUiState.Indeterminate ||
         (this != null && fractionAt(nowUptimeMillis) >= 1f)
+
+/**
+ * Returns how the ring shows this progress when it is the first known progress of a capture at
+ * [nowUptimeMillis]. An estimate that has already ended is shown as
+ * [CaptureProgressUiState.Indeterminate]: the ring never showed it filling, so it starts as a
+ * spinner and still shows progress that the capture reports later.
+ */
+private fun CaptureProgressUiState.asFirstProgressAt(
+    nowUptimeMillis: Long
+): CaptureProgressUiState =
+    if (this is CaptureProgressUiState.Estimated && fractionAt(nowUptimeMillis) >= 1f) {
+        CaptureProgressUiState.Indeterminate
+    } else {
+        this
+    }
 
 /** Whether this is progress with a known fraction, rather than unknown or no progress. */
 private fun CaptureProgressUiState?.isKnown(): Boolean =

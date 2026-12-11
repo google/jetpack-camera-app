@@ -146,6 +146,59 @@ class CaptureProgressRingStateTest {
     }
 
     @Test
+    fun estimateThatAlreadyEnded_spinsWithoutFillingFirst() = runTest {
+        val state = CaptureProgressRingState(null, nowMillis)
+
+        state.show(endedEstimate(), this)
+        runCurrent()
+
+        // The arc grows into the spinner from empty, instead of starting full and shortening.
+        assertThat(state.isSpinning).isTrue()
+        assertThat(state.sweep.value).isEqualTo(0f)
+
+        advanceFrames(SETTLE_MILLIS)
+
+        assertThat(state.sweep.value).isEqualTo(SPINNER_SWEEP)
+    }
+
+    @Test
+    fun determinateAfterEstimateThatAlreadyEnded_showsReportedProgress() = runTest {
+        val state = CaptureProgressRingState(null, nowMillis)
+        state.show(endedEstimate(), this)
+        advanceFrames(SETTLE_MILLIS)
+
+        state.show(CaptureProgressUiState.Determinate(0.3f), this)
+        advanceFrames(SETTLE_MILLIS)
+
+        assertThat(state.isSpinning).isFalse()
+        assertThat(state.sweep.value).isWithin(TOLERANCE).of(0.3f)
+    }
+
+    @Test
+    fun determinateAfterInitialEstimateThatAlreadyEnded_showsReportedProgress() = runTest {
+        val state = CaptureProgressRingState(endedEstimate(), nowMillis)
+
+        state.show(CaptureProgressUiState.Determinate(0.3f), this)
+        advanceFrames(SETTLE_MILLIS)
+
+        assertThat(state.isSpinning).isFalse()
+        assertThat(state.sweep.value).isWithin(TOLERANCE).of(0.3f)
+    }
+
+    @Test
+    fun estimateThatEndsWhileShown_spinsAndIgnoresLaterProgress() = runTest {
+        val state = CaptureProgressRingState(null, nowMillis)
+        state.show(estimatedFromNow(durationMillis = 1_000L), this)
+        advanceFrames(SETTLE_MILLIS)
+
+        state.show(CaptureProgressUiState.Determinate(0.3f), this)
+        advanceFrames(SETTLE_MILLIS)
+
+        assertThat(state.isSpinning).isTrue()
+        assertThat(state.sweep.value).isEqualTo(SPINNER_SWEEP)
+    }
+
+    @Test
     fun determinateAfterIndeterminate_showsReportedProgress() = runTest {
         val state = CaptureProgressRingState(null, nowMillis)
         state.show(CaptureProgressUiState.Indeterminate, this)
@@ -349,6 +402,12 @@ class CaptureProgressRingStateTest {
         assertThat(state.isSpinning).isFalse()
         assertThat(state.sweep.value).isEqualTo(0.5f)
     }
+
+    /** An estimate that ended before the ring first shows it. */
+    private fun endedEstimate() = CaptureProgressUiState.Estimated(
+        startedAtUptimeMillis = nowMillis - 1_000L,
+        durationMillis = 500L
+    )
 
     private fun estimatedFromNow(durationMillis: Long) = CaptureProgressUiState.Estimated(
         startedAtUptimeMillis = nowMillis,
