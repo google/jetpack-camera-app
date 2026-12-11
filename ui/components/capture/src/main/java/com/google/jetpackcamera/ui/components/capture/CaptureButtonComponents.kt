@@ -35,8 +35,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -124,6 +124,9 @@ private const val LOCK_SWITCH_WIDTH_SCALE = 1.375f
 // scales against the size of the pressed nucleus
 private const val LOCK_SWITCH_HEIGHT_SCALE = 1.4f
 
+// gap between the dragged nucleus and the outer capture ring, scaled against captureButtonSize
+private const val LOCK_SWITCH_RING_CLEARANCE_SCALE = 0.05f
+
 // 1f = left, 0f = right
 private const val LOCK_SWITCH_POSITION_ON = 1f
 private const val LOCK_SWITCH_POSITION_OFF = 0f
@@ -133,7 +136,6 @@ private const val LOCK_SWITCH_ALPHA = .37f
 private const val LOCK_ICON_HEIGHT_SCALE = .75f
 private val LOCK_ICON_TOUCH_TARGET_SIZE = 48.dp
 private val LOCK_ICON_MAX_VISUAL_SIZE = 32.dp
-private val LOCK_ICON_START_OFFSET = 4.dp
 
 private enum class CaptureSource {
     CAPTURE_BUTTON,
@@ -870,8 +872,16 @@ private fun LockSwitchCaptureButtonNucleus(
     isVisuallyDisabled: Boolean = false,
     isTapping: Boolean
 ) {
+    val captureButtonDiameter = captureButtonSize.dp
     val pressedNucleusSize = (captureButtonSize * LOCK_SWITCH_PRESSED_NUCLEUS_SCALE).dp
-    val switchHeight = (pressedNucleusSize * LOCK_SWITCH_HEIGHT_SCALE)
+    val switchHeight = pressedNucleusSize * LOCK_SWITCH_HEIGHT_SCALE
+    val ringClearance = (captureButtonSize * LOCK_SWITCH_RING_CLEARANCE_SCALE).dp
+    // Distance from ring center to outside the outer ring with clearance so the dragged nucleus
+    // sits cleanly apart from the ring.
+    val lockTravel = (captureButtonDiameter + pressedNucleusSize) / 2 + ringClearance
+    // Capsule width placing both semicircular endcap centers at the resting (0f) and locked (1f)
+    // nucleus centers so padding around the nucleus is uniform on all sides.
+    val trackWidth = lockTravel + switchHeight
     val disableAnimations = LocalDisableAnimations.current
     val lockVideoRecordingDesc = stringResource(R.string.capture_button_lock_video_recording)
 
@@ -882,11 +892,10 @@ private fun LockSwitchCaptureButtonNucleus(
 
     ) {
         Box(
-            contentAlignment = Alignment.CenterStart,
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .width(switchWidth + 4.dp)
-                .height(switchHeight)
-                .offset(x = -(switchWidth - pressedNucleusSize) / 2)
+                .offset(x = -lockTravel / 2)
+                .requiredSize(width = trackWidth, height = switchHeight)
         ) {
             // grey cylinder offset to the left and fades in when pressed recording
             val isVisible =
@@ -899,12 +908,12 @@ private fun LockSwitchCaptureButtonNucleus(
                 // grey cylinder
                 Canvas(
                     modifier = Modifier
-                        .size(switchWidth, switchHeight)
+                        .size(trackWidth, switchHeight)
                         .alpha(LOCK_SWITCH_ALPHA)
                 ) {
                     drawRoundRect(
                         color = Color.Black,
-                        cornerRadius = CornerRadius((switchWidth / 2).toPx())
+                        cornerRadius = CornerRadius((switchHeight / 2).toPx())
                     )
                 }
             }
@@ -916,10 +925,7 @@ private fun LockSwitchCaptureButtonNucleus(
         CaptureButtonNucleus(
             modifier = Modifier.offset {
                 IntOffset(
-                    x = (
-                        -(switchWidth - pressedNucleusSize).toPx() *
-                            switchPositionProvider()
-                        ).roundToInt(),
+                    x = (-lockTravel.toPx() * switchPositionProvider()).roundToInt(),
                     y = 0
                 )
             },
@@ -930,7 +936,7 @@ private fun LockSwitchCaptureButtonNucleus(
             isVisuallyDisabled = isVisuallyDisabled
         )
 
-        // locked icon, matches cylinder offset
+        // lock icon, aligned with the fully-dragged nucleus center
         AnimatedVisibility(
             visible = captureButtonUiState ==
                 CaptureButtonUiState.Enabled.Recording.PressedRecording,
@@ -939,8 +945,7 @@ private fun LockSwitchCaptureButtonNucleus(
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = -(switchWidth - pressedNucleusSize) + LOCK_ICON_START_OFFSET)
+                    .offset(x = -lockTravel)
                     .size(LOCK_ICON_TOUCH_TARGET_SIZE)
                     .semantics {
                         contentDescription = lockVideoRecordingDesc
