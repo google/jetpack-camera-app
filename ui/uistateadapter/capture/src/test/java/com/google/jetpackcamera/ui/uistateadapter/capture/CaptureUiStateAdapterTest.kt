@@ -28,9 +28,11 @@ import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.Illuminant
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
+import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraConstraints
 import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
@@ -45,6 +47,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
+import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
@@ -54,6 +57,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -136,6 +140,25 @@ internal class CaptureUiStateAdapterTest {
 
         val firstState = uiStateFlow.first()
         assertThat(firstState).isInstanceOf(CaptureUiState.Ready::class.java)
+    }
+
+    @Test
+    fun captureUiState_gridTypeUpdate_emitsGridTypeInPreviewDisplayUiState() = runTest {
+        val uiStateFlow = createCaptureUiStateFlow()
+        val states = mutableListOf<CaptureUiState>()
+        backgroundScope.launch {
+            uiStateFlow.collect { states.add(it) }
+        }
+
+        runCurrent()
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.gridType)
+            .isEqualTo(GridType.NONE)
+
+        trackedCaptureUiState.update { it.copy(gridType = GridType.FOUR_BY_FOUR) }
+        runCurrent()
+
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.gridType)
+            .isEqualTo(GridType.FOUR_BY_FOUR)
     }
 
     @Test
@@ -234,6 +257,43 @@ internal class CaptureUiStateAdapterTest {
         val quickSettings = state.quickSettingsUiState as QuickSettingsUiState.Available
         assertThat(quickSettings.captureModeUiState).isEqualTo(CaptureModeUiState.Unavailable)
         assertThat(state.captureModeToggleUiState).isEqualTo(CaptureModeToggleUiState.Unavailable)
+    }
+
+    @Test
+    fun captureUiState_stabilizationOff_emitsOff() = runTest {
+        setStabilizationOffOnLensThatCanStabilize()
+
+        val state = assertIsReady(createCaptureUiStateFlow(cameraFeaturePolicy = null).first())
+
+        assertThat(state.stabilizationUiState).isEqualTo(StabilizationUiState.Off)
+    }
+
+    @Test
+    fun captureUiState_stabilizationOffAndHiddenByPolicy_emitsDisabled() = runTest {
+        setStabilizationOffOnLensThatCanStabilize()
+        val policy = defaultPolicy.copy(
+            stabilizationMode = SettingConfig(StabilizationMode.OFF, OptionVisibility.Hidden)
+        )
+
+        val state = assertIsReady(createCaptureUiStateFlow(cameraFeaturePolicy = policy).first())
+
+        assertThat(state.stabilizationUiState).isEqualTo(StabilizationUiState.Disabled)
+    }
+
+    private suspend fun setStabilizationOffOnLensThatCanStabilize() {
+        cameraSystem.setSystemConstraints(
+            TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                perLensConstraints = TYPICAL_SYSTEM_CONSTRAINTS.perLensConstraints.mapValues {
+                    it.value.copy(
+                        supportedStabilizationModes = setOf(
+                            StabilizationMode.OFF,
+                            StabilizationMode.ON
+                        )
+                    )
+                }
+            )
+        )
+        cameraSystem.setStabilizationMode(StabilizationMode.OFF)
     }
 
     @Test

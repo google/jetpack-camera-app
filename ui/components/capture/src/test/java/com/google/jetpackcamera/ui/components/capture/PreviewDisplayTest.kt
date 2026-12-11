@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.AspectRatio
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutDefaults
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolution
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolver
@@ -803,9 +804,19 @@ class PreviewDisplayTest {
         assertThat(bounds.height.value).isWithin(0.5f).of(360f)
     }
 
+    @Test
+    @Config(qualifiers = "w360dp-h800dp")
+    fun previewDisplay_withoutSurfaceRequest_doesNotDrawGridOverLoadingIndicator() {
+        setPreviewContent(gridTypeProvider = { GridType.THREE_BY_THREE }) { AspectRatio.THREE_FOUR }
+
+        composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(GRID_OVERLAY_TAG).assertDoesNotExist()
+    }
+
     private fun setPreviewContent(
         isPreviewLandscape: Boolean? = null,
         layoutSolution: CameraLayoutSolution? = null,
+        gridTypeProvider: () -> GridType = { GridType.NONE },
         selectedAspectRatioProvider: () -> AspectRatio
     ) {
         composeTestRule.setContent {
@@ -817,7 +828,8 @@ class PreviewDisplayTest {
                 PreviewDisplay(
                     previewDisplayUiState = createUiState(
                         aspectRatio = selectedAspectRatioProvider(),
-                        isPreviewLandscape = isPreviewLandscape
+                        isPreviewLandscape = isPreviewLandscape,
+                        gridType = gridTypeProvider()
                     ),
                     onTapToFocus = { _, _ -> },
                     onFlipCamera = {},
@@ -834,10 +846,12 @@ class PreviewDisplayTest {
     private fun createUiState(
         aspectRatio: AspectRatio,
         lastBlinkTimeStamp: Long = 0L,
-        isPreviewLandscape: Boolean? = null
+        isPreviewLandscape: Boolean? = null,
+        gridType: GridType = GridType.NONE
     ): PreviewDisplayUiState = PreviewDisplayUiState(
         lastBlinkTimeStamp = lastBlinkTimeStamp,
         isPreviewLandscape = isPreviewLandscape,
+        gridType = gridType,
         aspectRatioUiState = AspectRatioUiState.Available(
             selectedAspectRatio = aspectRatio,
             availableAspectRatios = listOf(

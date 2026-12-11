@@ -20,6 +20,8 @@ import android.content.pm.ActivityInfo
 import android.icu.text.MessageFormat
 import android.os.Build
 import android.util.Log
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.DynamicRange as CXDynamicRange
@@ -654,7 +656,8 @@ fun AmplitudeToggleButton(
  * A toggle switch that allows the user to switch between image and video capture modes.
  *
  * This component visually represents the selected mode with distinct icons for photo and video.
- * It is only enabled when both capture modes are available to the camera. The track color is
+ * It is only enabled when both capture modes are available to the camera and
+ * [CaptureModeToggleUiState.Available.isEnabled] is `true`. The track color is
  * determined by [LocalCameraControlBackgroundStyle], so that the toggle remains legible when drawn
  * over the viewfinder.
  *
@@ -693,13 +696,15 @@ fun CaptureModeToggleButton(
     }
 
     val enabled =
-        uiState.isCaptureModeSelectable(CaptureMode.VIDEO_ONLY) &&
+        uiState.isEnabled &&
+            uiState.isCaptureModeSelectable(CaptureMode.VIDEO_ONLY) &&
             uiState.isCaptureModeSelectable(
                 CaptureMode.IMAGE_ONLY
             ) && uiState.selectedCaptureMode != CaptureMode.STANDARD
 
     val currentOnToggleWhenDisabled by rememberUpdatedState(onToggleWhenDisabled)
-    val disabledReason: DisableRationale? = if (!enabled) {
+    // A toggle that is disabled as a whole has no per-mode rationale to explain.
+    val disabledReason: DisableRationale? = if (!enabled && uiState.isEnabled) {
         (
             uiState.findSelectableStateFor(CaptureMode.VIDEO_ONLY) as?
                 SingleSelectableUiState.Disabled<CaptureMode>
@@ -936,6 +941,8 @@ internal fun calculateViewfinderSize(
  * @param contentAlignment the alignment of the fitted viewfinder within the available bounds.
  * @param useLandscapeAspectRatio whether to orient the target [AspectRatio] horizontally
  * (e.g., 4:3 instead of 3:4) when the available container width exceeds its height.
+ * @param showGrid whether to draw the composition grid selected in
+ * [PreviewDisplayUiState.gridType]. The grid is drawn only once the preview surface is available.
  */
 @Composable
 fun PreviewDisplay(
@@ -948,7 +955,8 @@ fun PreviewDisplay(
     focusMeteringUiState: FocusMeteringUiState,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.TopCenter,
-    useLandscapeAspectRatio: Boolean = true
+    useLandscapeAspectRatio: Boolean = true,
+    showGrid: Boolean = true
 ) {
     val aspectRatio =
         (previewDisplayUiState.aspectRatioUiState as? AspectRatioUiState.Available)
@@ -1154,6 +1162,10 @@ fun PreviewDisplay(
                         implementationMode = implementationMode,
                         coordinateTransformer = coordinateTransformer
                     )
+                    GridOverlay(
+                        gridType = visibleGridType(previewDisplayUiState.gridType, showGrid),
+                        modifier = Modifier.matchParentSize()
+                    )
                     FocusMeteringIndicator(
                         focusMeteringUiState = focusMeteringUiState,
                         coordinateTransformer = coordinateTransformer
@@ -1337,7 +1349,8 @@ object CaptureButtonDefaults {
 /**
  * A composable that displays an icon indicating the current video stabilization mode.
  *
- * The icon is only visible when a stabilization mode other than 'OFF' is actively being applied.
+ * The icon is visible when a stabilization mode is actively being applied, or when the user has
+ * turned stabilization off.
  *
  * @param stabilizationUiState the [StabilizationUiState] for this component.
  * @param modifier the modifier for this component.
@@ -1345,80 +1358,75 @@ object CaptureButtonDefaults {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StabilizationIcon(stabilizationUiState: StabilizationUiState, modifier: Modifier = Modifier) {
-    val activeState = (stabilizationUiState as? StabilizationUiState.Enabled)?.takeIf {
-        it.active && it.stabilizationMode != StabilizationMode.OFF
-    }
-    val displayedState = rememberLastNonNull(activeState)
+    val visibleResources = stabilizationUiState
+        .takeUnless { it is StabilizationUiState.Enabled && !it.active }
+        ?.indicatorResources()
+    val displayedResources = rememberLastNonNull(visibleResources)
     IndicatorPillIcon(
-        visible = activeState != null,
+        visible = visibleResources != null,
         modifier = modifier
     ) {
-        if (displayedState != null) {
+        if (displayedResources != null) {
             Icon(
-                modifier = Modifier.size(IconButtonDefaults.smallIconSize),
-                painter = when (displayedState) {
-                    is StabilizationUiState.Specific ->
-                        when (displayedState.stabilizationMode) {
-                            StabilizationMode.AUTO ->
-                                throw IllegalStateException(
-                                    "AUTO is not a specific StabilizationUiState."
-                                )
-
-                            StabilizationMode.HIGH_QUALITY ->
-                                painterResource(R.drawable.video_stable_hq_filled_icon)
-
-                            StabilizationMode.OPTICAL ->
-                                painterResource(R.drawable.video_stable_ois_filled_icon)
-
-                            StabilizationMode.ON ->
-                                painterResource(R.drawable.ic_video_stable)
-
-                            else ->
-                                TODO(
-                                    "Cannot retrieve icon for unimplemented " +
-                                        "stabilization mode:" +
-                                        "${displayedState.stabilizationMode}"
-                                )
-                        }
-
-                    is StabilizationUiState.Auto -> {
-                        when (displayedState.stabilizationMode) {
-                            StabilizationMode.ON ->
-                                painterResource(R.drawable.video_stable_auto_filled_icon)
-
-                            StabilizationMode.OPTICAL ->
-                                painterResource(R.drawable.video_stable_ois_auto_filled_icon)
-
-                            else ->
-                                TODO(
-                                    "Auto stabilization not yet implemented for " +
-                                        "${displayedState.stabilizationMode}, " +
-                                        "unable to retrieve icon."
-                                )
-                        }
-                    }
-                },
-                contentDescription = when (displayedState.stabilizationMode) {
-                    StabilizationMode.AUTO ->
-                        stringResource(R.string.stabilization_icon_description_auto)
-
-                    StabilizationMode.ON ->
-                        stringResource(
-                            R.string.stabilization_icon_description_preview_and_video
-                        )
-
-                    StabilizationMode.HIGH_QUALITY ->
-                        stringResource(R.string.stabilization_icon_description_video_only)
-
-                    StabilizationMode.OPTICAL ->
-                        stringResource(R.string.stabilization_icon_description_optical)
-
-                    else -> null
-                }
+                modifier = Modifier
+                    .size(IconButtonDefaults.smallIconSize)
+                    .testTag(STABILIZATION_TAG),
+                painter = painterResource(displayedResources.iconRes),
+                contentDescription = stringResource(displayedResources.descriptionRes)
             )
         }
     }
 }
+
+/** The icon and content description of the stabilization indicator. */
+private data class StabilizationIndicatorResources(
+    @DrawableRes val iconRes: Int,
+    @StringRes val descriptionRes: Int
+)
+
+/** Returns the indicator resources for this state, or null if no indicator is shown. */
+private fun StabilizationUiState.indicatorResources(): StabilizationIndicatorResources? =
+    when (this) {
+        StabilizationUiState.Disabled -> null
+
+        StabilizationUiState.Off -> StabilizationIndicatorResources(
+            R.drawable.ic_video_stable_off,
+            R.string.stabilization_icon_description_off
+        )
+
+        is StabilizationUiState.Auto -> when (stabilizationMode) {
+            StabilizationMode.ON -> StabilizationIndicatorResources(
+                R.drawable.video_stable_auto_filled_icon,
+                R.string.stabilization_icon_description_auto_preview_and_video
+            )
+
+            StabilizationMode.OPTICAL -> StabilizationIndicatorResources(
+                R.drawable.video_stable_ois_auto_filled_icon,
+                R.string.stabilization_icon_description_auto_optical
+            )
+
+            else -> null
+        }
+
+        is StabilizationUiState.Specific -> when (stabilizationMode) {
+            StabilizationMode.ON -> StabilizationIndicatorResources(
+                R.drawable.ic_video_stable,
+                R.string.stabilization_icon_description_preview_and_video
+            )
+
+            StabilizationMode.HIGH_QUALITY -> StabilizationIndicatorResources(
+                R.drawable.video_stable_hq_filled_icon,
+                R.string.stabilization_icon_description_video_only
+            )
+
+            StabilizationMode.OPTICAL -> StabilizationIndicatorResources(
+                R.drawable.video_stable_ois_filled_icon,
+                R.string.stabilization_icon_description_optical
+            )
+
+            else -> null
+        }
+    }
 
 /**
  * A composable that displays an icon indicating the current video quality setting.
@@ -1653,6 +1661,7 @@ internal fun <T : Any> rememberLastNonNull(value: T?): T? {
  * A button that allows the user to flip between the front and rear cameras.
  *
  * This button is only visible and enabled if the device has more than one camera lens available.
+ * It is also disabled while [FlipLensUiState.Available.isEnabled] is `false`.
  *
  * @param enabled the enabled condition for this component.
  * @param flipLensUiState the [FlipLensUiState] for this component.
@@ -1699,7 +1708,7 @@ fun FlipCameraButton(
         FilledIconButton(
             modifier = modifier.size(56.dp),
             onClick = onClick,
-            enabled = enabled,
+            enabled = enabled && flipLensUiState.isEnabled,
             shape = RoundedCornerShape(12.dp),
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = backgroundStyle.containerColor,

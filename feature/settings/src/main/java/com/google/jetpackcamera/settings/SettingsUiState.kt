@@ -19,6 +19,7 @@ import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
 import com.google.jetpackcamera.model.MirrorMode
@@ -53,6 +54,7 @@ sealed interface SettingsUiState {
         val darkModeUiState: DarkModeUiState,
         val flashUiState: FlashUiState,
         val fpsUiState: FpsUiState,
+        val gridTypeUiState: GridTypeUiState,
         val lensFlipUiState: FlipLensUiState,
         val mirrorModeUiState: MirrorModeUiState,
         val stabilizationUiState: StabilizationUiState,
@@ -311,6 +313,14 @@ sealed interface MirrorModeUiState {
     data class Enabled(val currentMirrorMode: MirrorMode) : MirrorModeUiState
 }
 
+/**
+ * State for the setting that selects the composition grid drawn over the camera preview.
+ */
+sealed interface GridTypeUiState {
+    /** @property currentGridType The current [GridType]. */
+    data class Enabled(val currentGridType: GridType) : GridTypeUiState
+}
+
 sealed interface MaxVideoDurationUiState {
     data class Enabled(val currentMaxDurationMillis: Long, val additionalContext: String = "") :
         MaxVideoDurationUiState
@@ -379,6 +389,7 @@ val TYPICAL_SETTINGS_UISTATE = SettingsUiState.Enabled(
     ),
     lensFlipUiState = FlipLensUiState.Enabled(DEFAULT_CAMERA_APP_SETTINGS.cameraLensFacing),
     mirrorModeUiState = MirrorModeUiState.Enabled(DEFAULT_CAMERA_APP_SETTINGS.mirrorMode),
+    gridTypeUiState = GridTypeUiState.Enabled(DEFAULT_CAMERA_APP_SETTINGS.gridType),
     maxVideoDurationUiState = MaxVideoDurationUiState.Enabled(UNLIMITED_VIDEO_DURATION),
     stabilizationUiState =
     StabilizationUiState.Disabled(
