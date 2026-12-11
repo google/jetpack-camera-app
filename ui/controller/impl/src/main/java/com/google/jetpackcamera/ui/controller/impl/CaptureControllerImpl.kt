@@ -16,11 +16,13 @@
 package com.google.jetpackcamera.ui.controller.impl
 
 import android.content.ContentResolver
+import android.location.Location
 import android.net.Uri
 import android.util.Log
 import androidx.tracing.traceAsync
 import com.google.jetpackcamera.core.camera.CameraSystem
 import com.google.jetpackcamera.core.camera.OnVideoRecordEvent
+import com.google.jetpackcamera.core.location.LocationProvider
 import com.google.jetpackcamera.model.CaptureEvent
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.ImageCaptureEvent
@@ -29,7 +31,6 @@ import com.google.jetpackcamera.model.SaveLocation
 import com.google.jetpackcamera.model.SaveMode
 import com.google.jetpackcamera.model.VideoCaptureEvent
 import com.google.jetpackcamera.ui.controller.CaptureController
-import com.google.jetpackcamera.ui.controller.ImageWellController
 import com.google.jetpackcamera.ui.controller.impl.Utils.nextSaveLocation
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
 import kotlin.coroutines.CoroutineContext
@@ -48,6 +49,17 @@ private const val TAG = "CaptureButtonControllerImpl"
 private const val IMAGE_CAPTURE_TRACE = "JCA Image Capture"
 
 /**
+ * Returns the current location, or `null` if the provider throws. Location is optional metadata,
+ * so a provider failure must not fail the capture.
+ */
+private fun LocationProvider.currentLocationOrNull(): Location? = try {
+    getCurrentLocation()
+} catch (e: Exception) {
+    Log.w(TAG, "Failed to get location; capturing without it", e)
+    null
+}
+
+/**
  * Implementation of [CaptureController] that interacts with [CameraSystem].
  *
  * @param trackedCaptureUiState State for tracking UI changes during capture.
@@ -56,7 +68,7 @@ private const val IMAGE_CAPTURE_TRACE = "JCA Image Capture"
  * @param externalCaptureMode Mode for external capture requests.
  * @param externalCapturesCallback Callback for getting external capture information.
  * @property captureEvents Channel for sending capture-related events.
- * @param imageWellController Controller for managing the image well UI.
+ * @param locationProvider Provider for geographical location data.
  * @param onImageCached Callback invoked when an image is saved to cache.
  * @param onVideoCached Callback invoked when a video is saved to cache.
  * @param coroutineContext The [CoroutineContext] for launching coroutines.
@@ -68,7 +80,7 @@ class CaptureControllerImpl(
     private val externalCaptureMode: ExternalCaptureMode,
     private val externalCapturesCallback: () -> Pair<SaveLocation, IntProgress?>,
     override val captureEvents: Channel<CaptureEvent>,
-    private val imageWellController: ImageWellController? = null,
+    private val locationProvider: LocationProvider? = null,
     private val onImageCached: ((Uri) -> Unit)? = null,
     private val onVideoCached: ((Uri) -> Unit)? = null,
     coroutineContext: CoroutineContext
@@ -87,6 +99,19 @@ class CaptureControllerImpl(
         }
         Log.d(TAG, "captureImage")
         scope.launch {
+            val cameraState = cameraSystemProvider().getCurrentCameraState().value
+            // Only a full capture queue drops the request. A capture requested while the camera
+            // session restarts is passed on: the camera system holds it for the next session, so
+            // every accepted request still ends in a capture event.
+            if (cameraState.isCaptureAtCapacity) {
+                Log.d(
+                    TAG,
+                    "captureImage ignored: in-flight captures " +
+                        "(${cameraState.inFlightCapturesCount}) at limit " +
+                        "(${cameraState.maxInFlightCaptures})"
+                )
+                return@launch
+            }
             val (saveLocation, progress) = nextSaveLocation(
                 saveMode,
                 externalCaptureMode,
@@ -95,7 +120,11 @@ class CaptureControllerImpl(
             captureImageInternal(
                 saveLocation = saveLocation,
                 doTakePicture = {
-                    cameraSystemProvider().takePicture(contentResolver, saveLocation) {
+                    cameraSystemProvider().takePicture(
+                        contentResolver,
+                        saveLocation,
+                        locationProvider?.currentLocationOrNull()
+                    ) {
                         trackedCaptureUiState.update { old ->
                             old.copy(lastBlinkTimeStamp = System.currentTimeMillis())
                         }
@@ -111,9 +140,7 @@ class CaptureControllerImpl(
                             ImageCaptureEvent.SingleImageSaved(savedUri)
                         }
                     }
-                    if (saveLocation !is SaveLocation.Cache) {
-                        imageWellController?.updateLastCapturedMedia()
-                    } else {
+                    if (saveLocation is SaveLocation.Cache) {
                         savedUri?.let { uri ->
                             onImageCached?.invoke(uri)
                         }
@@ -147,7 +174,10 @@ class CaptureControllerImpl(
                 externalCapturesCallback
             )
             try {
-                cameraSystemProvider().startVideoRecording(saveLocation) {
+                cameraSystemProvider().startVideoRecording(
+                    saveLocation,
+                    locationProvider?.currentLocationOrNull()
+                ) {
                     when (it) {
                         is OnVideoRecordEvent.OnVideoRecorded -> {
                             Log.d(TAG, "cameraSystem.startRecording OnVideoRecorded")
@@ -157,9 +187,7 @@ class CaptureControllerImpl(
                                 VideoCaptureEvent.VideoSaved(it.savedUri)
                             }
 
-                            if (saveLocation !is SaveLocation.Cache) {
-                                imageWellController?.updateLastCapturedMedia()
-                            } else {
+                            if (saveLocation is SaveLocation.Cache) {
                                 onVideoCached?.invoke(it.savedUri)
                             }
 

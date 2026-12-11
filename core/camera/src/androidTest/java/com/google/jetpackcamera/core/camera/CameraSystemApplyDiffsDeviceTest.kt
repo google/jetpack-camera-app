@@ -223,8 +223,8 @@ class CameraSystemApplyDiffsDeviceTest(private val lensFacing: LensFacing) {
         appSettings: CameraAppSettings = DEFAULT_CAMERA_APP_SETTINGS
     ) = CameraXCameraSystem(
         application = application,
-        defaultDispatcher = Dispatchers.Default,
-        iODispatcher = Dispatchers.IO,
+        defaultCoroutineContext = Dispatchers.Default,
+        ioCoroutineContext = Dispatchers.IO,
         availabilityCheckers = emptyMap(),
         effectProviders = emptyMap(),
         imagePostProcessors = emptyMap(),

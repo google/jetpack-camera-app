@@ -18,6 +18,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.android.legacy.kapt)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.compose.screenshot)
 }
 
 android {
@@ -28,6 +29,8 @@ android {
         }
     }
 
+    experimentalProperties["android.experimental.enableScreenshotTest"] = true
+
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
         testOptions.targetSdk = libs.versions.targetSdk.get().toInt()
@@ -36,10 +39,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    @Suppress("UnstableApiUsage")
     testOptions {
         unitTests {
             isReturnDefaultValues = true
             isIncludeAndroidResources = true
+        }
+        managedDevices {
+            localDevices {
+                create("pixel8Api34") {
+                    device = "Pixel 8"
+                    apiLevel = 34
+                    systemImageSource = "aosp_atd"
+                }
+            }
         }
     }
 
@@ -58,9 +71,6 @@ android {
     }
     kotlin {
         jvmToolchain(17)
-        compilerOptions {
-            freeCompilerArgs.add("-Xcontext-receivers")
-        }
     }
     buildFeatures {
         buildConfig = true
@@ -76,12 +86,18 @@ dependencies {
 
     // AndroidX Core KTX
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Accompanist - Permissions
     implementation(libs.accompanist.permissions)
 
     // Compose - Material Design 3
     implementation(libs.compose.material3)
+
+    // Activity & Lifecycle Compose
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Compose - Android Studio Preview support
     implementation(libs.compose.ui.tooling.preview)
@@ -97,6 +113,8 @@ dependencies {
     // noinspection TestManifestGradleConfiguration: required for release build unit tests
     testImplementation(libs.compose.test.manifest)
     testImplementation(libs.compose.junit)
+    screenshotTestImplementation(libs.screenshot.validation.api)
+    screenshotTestImplementation(libs.compose.ui.tooling)
 
     // Testing
     testImplementation(libs.junit)
@@ -113,14 +131,13 @@ dependencies {
 
     implementation(project(":ui:uistate"))
     implementation(project(":ui:uistate:capture"))
+    implementation(project(":ui:components"))
     implementation(project(":ui:controller"))
     implementation(project(":core:camera"))
     implementation(project(":core:common"))
-    implementation(project(":data:media"))
     implementation(project(":core:model"))
     testImplementation(project(":core:common"))
     testImplementation(project(":core:camera:testing"))
-    testImplementation(project(":data:settings"))
     testImplementation(project(":core:settings"))
     testImplementation(project(":ui:controller:testing"))
     androidTestImplementation(project(":ui:controller:testing"))

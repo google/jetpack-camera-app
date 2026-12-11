@@ -15,27 +15,30 @@
  */
 package com.google.jetpackcamera.settings
 
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
-import javax.inject.Inject
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 
+/**
+ * Data layer for camera system constraints and the active capture sub-mode.
+ */
 interface ConstraintsRepository {
+
+    /**
+     * A [StateFlow] emitting the [CameraSystemConstraints] supported by the device, or null until
+     * they are available.
+     */
     val systemConstraints: StateFlow<CameraSystemConstraints?>
-}
 
-interface SettableConstraintsRepository : ConstraintsRepository {
-    fun updateSystemConstraints(systemConstraints: CameraSystemConstraints)
-}
-
-class SettableConstraintsRepositoryImpl @Inject constructor() : SettableConstraintsRepository {
-
-    private val _systemConstraints = MutableStateFlow<CameraSystemConstraints?>(null)
-    override val systemConstraints: StateFlow<CameraSystemConstraints?>
-        get() = _systemConstraints.asStateFlow()
-
-    override fun updateSystemConstraints(systemConstraints: CameraSystemConstraints) {
-        _systemConstraints.value = systemConstraints
-    }
+    /**
+     * A [Flow] emitting the [CaptureSubModeId] of the active capture sub-mode, or
+     * [CaptureSubModeId.DEFAULT] if none is active, starting with the current value.
+     *
+     * Implementations that do not override this always emit [CaptureSubModeId.DEFAULT], so
+     * settings are not restricted by a capture sub-mode policy.
+     */
+    val activeCaptureSubModeId: Flow<CaptureSubModeId>
+        get() = flowOf(CaptureSubModeId.DEFAULT)
 }

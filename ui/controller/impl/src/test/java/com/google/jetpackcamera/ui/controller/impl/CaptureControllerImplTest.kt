@@ -21,10 +21,13 @@ import android.net.Uri
 import androidx.camera.core.ImageCapture
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.core.camera.CameraSystem
+import com.google.jetpackcamera.core.camera.DEFAULT_MAX_IN_FLIGHT_CAPTURES
 import com.google.jetpackcamera.core.camera.OnVideoRecordEvent
 import com.google.jetpackcamera.core.camera.testing.FakeCameraSystem
-import com.google.jetpackcamera.data.media.MediaDescriptor
+import com.google.jetpackcamera.core.location.LocationProvider
+import com.google.jetpackcamera.core.location.testing.FakeLocationProvider
 import com.google.jetpackcamera.model.CaptureEvent
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.ImageCaptureEvent
@@ -33,9 +36,7 @@ import com.google.jetpackcamera.model.SaveLocation
 import com.google.jetpackcamera.model.SaveMode
 import com.google.jetpackcamera.model.VideoCaptureEvent
 import com.google.jetpackcamera.settings.model.DEFAULT_CAMERA_APP_SETTINGS
-import com.google.jetpackcamera.ui.controller.ImageWellController
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -50,7 +51,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class CaptureControllerImplTest {
     private val testScope = TestScope()
@@ -63,7 +63,7 @@ class CaptureControllerImplTest {
     private val testCameraSystem = TestCameraSystem(fakeCameraSystem)
     private val trackedCaptureUiState = MutableStateFlow(TrackedCaptureUiState())
     private val captureEvents = Channel<CaptureEvent>(capacity = Channel.UNLIMITED)
-    private val fakeImageWellController = FakeImageWellController()
+    private val fakeLocationProvider = FakeLocationProvider()
     private lateinit var contentResolver: ContentResolver
 
     private val testImageUri = Uri.parse("content://media/external/images/media/1")
@@ -84,9 +84,9 @@ class CaptureControllerImplTest {
         externalCapturesCallback: () -> Pair<SaveLocation, IntProgress?> = {
             Pair(SaveLocation.Default, null)
         },
-        imageWellController: ImageWellController? = fakeImageWellController,
         onImageCached: ((Uri) -> Unit)? = null,
-        onVideoCached: ((Uri) -> Unit)? = null
+        onVideoCached: ((Uri) -> Unit)? = null,
+        locationProvider: LocationProvider? = fakeLocationProvider
     ): CaptureControllerImpl {
         return CaptureControllerImpl(
             trackedCaptureUiState = trackedCaptureUiState,
@@ -95,33 +95,31 @@ class CaptureControllerImplTest {
             externalCaptureMode = externalCaptureMode,
             externalCapturesCallback = externalCapturesCallback,
             captureEvents = captureEvents,
-            imageWellController = imageWellController,
             onImageCached = onImageCached,
             onVideoCached = onVideoCached,
+            locationProvider = locationProvider,
             coroutineContext = testScope.coroutineContext
         )
     }
 
     @Test
-    fun captureImage_standardSaveLocation_updatesImageWellAndEmitsSingleImageSaved() =
-        runCameraTest {
-            var imageCachedUri: Uri? = null
-            val controller = createCaptureController(
-                saveMode = SaveMode.Immediate,
-                onImageCached = { imageCachedUri = it }
-            )
+    fun captureImage_standardSaveLocation_emitsSingleImageSaved() = runCameraTest {
+        var imageCachedUri: Uri? = null
+        val controller = createCaptureController(
+            saveMode = SaveMode.Immediate,
+            onImageCached = { imageCachedUri = it }
+        )
 
-            controller.captureImage(contentResolver)
-            advanceUntilIdle()
+        controller.captureImage(contentResolver)
+        advanceUntilIdle()
 
-            assertThat(fakeImageWellController.updateLastCapturedMediaCallCount).isEqualTo(1)
-            assertThat(imageCachedUri).isNull()
-            val event = captureEvents.receive()
-            assertThat(event).isInstanceOf(ImageCaptureEvent.SingleImageSaved::class.java)
-            assertThat(
-                (event as ImageCaptureEvent.SingleImageSaved).capturedUri
-            ).isEqualTo(testImageUri)
-        }
+        assertThat(imageCachedUri).isNull()
+        val event = captureEvents.receive()
+        assertThat(event).isInstanceOf(ImageCaptureEvent.SingleImageSaved::class.java)
+        assertThat(
+            (event as ImageCaptureEvent.SingleImageSaved).capturedUri
+        ).isEqualTo(testImageUri)
+    }
 
     @Test
     fun captureImage_cacheSaveLocation_invokesOnImageCachedAndEmitsSingleImageCached() =
@@ -135,7 +133,6 @@ class CaptureControllerImplTest {
             controller.captureImage(contentResolver)
             advanceUntilIdle()
 
-            assertThat(fakeImageWellController.updateLastCapturedMediaCallCount).isEqualTo(0)
             assertThat(imageCachedUri).isEqualTo(testImageUri)
             val event = captureEvents.receive()
             assertThat(event).isInstanceOf(ImageCaptureEvent.SingleImageCached::class.java)
@@ -148,7 +145,6 @@ class CaptureControllerImplTest {
     fun captureImage_nullOptionalDependencies_succeedsWithoutError() = runCameraTest {
         val controller = createCaptureController(
             saveMode = SaveMode.Immediate,
-            imageWellController = null,
             onImageCached = null
         )
 
@@ -163,7 +159,6 @@ class CaptureControllerImplTest {
     fun captureImage_cacheModeWithNullOnImageCached_succeedsWithoutError() = runCameraTest {
         val controller = createCaptureController(
             saveMode = SaveMode.CacheAndReview(cacheDir = testCacheDir),
-            imageWellController = null,
             onImageCached = null
         )
 
@@ -209,23 +204,21 @@ class CaptureControllerImplTest {
     }
 
     @Test
-    fun startVideoRecording_standardSaveLocation_updatesImageWellAndEmitsVideoSaved() =
-        runCameraTest {
-            var videoCachedUri: Uri? = null
-            val controller = createCaptureController(
-                saveMode = SaveMode.Immediate,
-                onVideoCached = { videoCachedUri = it }
-            )
+    fun startVideoRecording_standardSaveLocation_emitsVideoSaved() = runCameraTest {
+        var videoCachedUri: Uri? = null
+        val controller = createCaptureController(
+            saveMode = SaveMode.Immediate,
+            onVideoCached = { videoCachedUri = it }
+        )
 
-            controller.startVideoRecording()
-            advanceUntilIdle()
+        controller.startVideoRecording()
+        advanceUntilIdle()
 
-            assertThat(fakeImageWellController.updateLastCapturedMediaCallCount).isEqualTo(1)
-            assertThat(videoCachedUri).isNull()
-            val event = captureEvents.receive()
-            assertThat(event).isInstanceOf(VideoCaptureEvent.VideoSaved::class.java)
-            assertThat((event as VideoCaptureEvent.VideoSaved).savedUri).isEqualTo(testVideoUri)
-        }
+        assertThat(videoCachedUri).isNull()
+        val event = captureEvents.receive()
+        assertThat(event).isInstanceOf(VideoCaptureEvent.VideoSaved::class.java)
+        assertThat((event as VideoCaptureEvent.VideoSaved).savedUri).isEqualTo(testVideoUri)
+    }
 
     @Test
     fun startVideoRecording_cacheSaveLocation_invokesOnVideoCachedAndEmitsVideoCached() =
@@ -239,7 +232,6 @@ class CaptureControllerImplTest {
             controller.startVideoRecording()
             advanceUntilIdle()
 
-            assertThat(fakeImageWellController.updateLastCapturedMediaCallCount).isEqualTo(0)
             assertThat(videoCachedUri).isEqualTo(testVideoUri)
             val event = captureEvents.receive()
             assertThat(event).isInstanceOf(VideoCaptureEvent.VideoCached::class.java)
@@ -250,7 +242,6 @@ class CaptureControllerImplTest {
     fun startVideoRecording_nullOptionalDependencies_succeedsWithoutError() = runCameraTest {
         val controller = createCaptureController(
             saveMode = SaveMode.Immediate,
-            imageWellController = null,
             onVideoCached = null
         )
 
@@ -312,6 +303,140 @@ class CaptureControllerImplTest {
         assertThat(fakeCameraSystem.isRecordingPaused).isFalse()
     }
 
+    @Test
+    fun captureImage_passesLocationFromLocationProviderToCameraSystem() = runCameraTest {
+        val controller = createCaptureController()
+        fakeLocationProvider.setLocation(latitude = 37.4220, longitude = -122.0841)
+
+        controller.captureImage(contentResolver)
+        advanceUntilIdle()
+
+        assertThat(fakeCameraSystem.lastPictureTakenLocation).isNotNull()
+        assertThat(fakeCameraSystem.lastPictureTakenLocation?.latitude).isEqualTo(37.4220)
+        assertThat(fakeCameraSystem.lastPictureTakenLocation?.longitude).isEqualTo(-122.0841)
+    }
+
+    @Test
+    fun startVideoRecording_passesLocationFromLocationProviderToCameraSystem() = runCameraTest {
+        val controller = createCaptureController()
+        fakeLocationProvider.setLocation(latitude = 37.4220, longitude = -122.0841)
+
+        controller.startVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(fakeCameraSystem.lastVideoRecordingLocation).isNotNull()
+        assertThat(fakeCameraSystem.lastVideoRecordingLocation?.latitude).isEqualTo(37.4220)
+        assertThat(fakeCameraSystem.lastVideoRecordingLocation?.longitude).isEqualTo(-122.0841)
+    }
+
+    @Test
+    fun captureImage_locationDisabled_doesNotPassLocationToCameraSystem() = runCameraTest {
+        val controller = createCaptureController()
+        fakeLocationProvider.setLocation(latitude = 37.4220, longitude = -122.0841)
+        fakeLocationProvider.locationEnabled = false
+
+        controller.captureImage(contentResolver)
+        advanceUntilIdle()
+
+        assertThat(fakeCameraSystem.lastPictureTakenLocation).isNull()
+    }
+
+    @Test
+    fun startVideoRecording_locationDisabled_doesNotPassLocationToCameraSystem() = runCameraTest {
+        val controller = createCaptureController()
+        fakeLocationProvider.setLocation(latitude = 37.4220, longitude = -122.0841)
+        fakeLocationProvider.locationEnabled = false
+
+        controller.startVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(fakeCameraSystem.lastVideoRecordingLocation).isNull()
+    }
+
+    @Test
+    fun captureImage_locationProviderThrows_capturesWithoutLocation() = runCameraTest {
+        val controller = createCaptureController(locationProvider = ThrowingLocationProvider())
+
+        controller.captureImage(contentResolver)
+        advanceUntilIdle()
+
+        val event = captureEvents.receive()
+        assertThat(event).isInstanceOf(ImageCaptureEvent.SingleImageSaved::class.java)
+        assertThat(fakeCameraSystem.lastPictureTakenLocation).isNull()
+    }
+
+    @Test
+    fun startVideoRecording_locationProviderThrows_recordsWithoutLocation() = runCameraTest {
+        val controller = createCaptureController(locationProvider = ThrowingLocationProvider())
+
+        controller.startVideoRecording()
+        advanceUntilIdle()
+
+        val event = captureEvents.receive()
+        assertThat(event).isInstanceOf(VideoCaptureEvent.VideoSaved::class.java)
+        assertThat(fakeCameraSystem.lastVideoRecordingLocation).isNull()
+    }
+
+    @Test
+    fun captureImage_inFlightAtMax_isIgnored() = runCameraTest {
+        var callbackInvoked = false
+        val controller = createCaptureController(
+            externalCaptureMode = ExternalCaptureMode.MultipleImageCapture,
+            externalCapturesCallback = {
+                callbackInvoked = true
+                Pair(SaveLocation.Explicit(testImageUri), IntProgress(1, 1..2))
+            }
+        )
+        fakeCameraSystem.setCurrentCameraState(
+            CameraState(
+                isCameraRunning = true,
+                inFlightCapturesCount = 1,
+                maxInFlightCaptures = 1
+            )
+        )
+
+        controller.captureImage(contentResolver)
+        advanceUntilIdle()
+
+        assertThat(callbackInvoked).isFalse()
+        assertThat(captureEvents.tryReceive().getOrNull()).isNull()
+    }
+
+    @Test
+    fun captureImage_inFlightBelowMax_capturesImage() = runCameraTest {
+        val controller = createCaptureController()
+        fakeCameraSystem.setCurrentCameraState(
+            CameraState(
+                isCameraRunning = true,
+                inFlightCapturesCount = 1,
+                maxInFlightCaptures = DEFAULT_MAX_IN_FLIGHT_CAPTURES
+            )
+        )
+
+        controller.captureImage(contentResolver)
+        advanceUntilIdle()
+
+        val event = captureEvents.receive()
+        assertThat(event).isInstanceOf(ImageCaptureEvent.SingleImageSaved::class.java)
+    }
+
+    @Test
+    fun captureImage_sessionRestarting_isPassedToCameraSystem() = runCameraTest {
+        val controller = createCaptureController()
+        fakeCameraSystem.setCurrentCameraState(
+            CameraState(isCameraRunning = true, isSessionRestarting = true)
+        )
+
+        controller.captureImage(contentResolver)
+        advanceUntilIdle()
+
+        // The request is not dropped: the camera system decides when to take it, and the caller
+        // always receives a capture event.
+        assertThat(fakeCameraSystem.numPicturesTaken).isEqualTo(1)
+        assertThat(captureEvents.receive())
+            .isInstanceOf(ImageCaptureEvent.SingleImageSaved::class.java)
+    }
+
     private fun runCameraTest(testBody: suspend TestScope.() -> Unit) = runTest(testDispatcher) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             fakeCameraSystem.initialize(DEFAULT_CAMERA_APP_SETTINGS) {}
@@ -330,17 +455,19 @@ private class TestCameraSystem(private val delegate: FakeCameraSystem) :
     override suspend fun takePicture(
         contentResolver: ContentResolver,
         saveLocation: SaveLocation,
+        location: android.location.Location?,
         onCaptureStarted: () -> Unit
     ): ImageCapture.OutputFileResults {
-        delegate.takePicture(onCaptureStarted)
+        val unused = delegate.takePicture(contentResolver, saveLocation, location, onCaptureStarted)
         return ImageCapture.OutputFileResults(savedImageUri)
     }
 
     override suspend fun startVideoRecording(
         saveLocation: SaveLocation,
+        location: android.location.Location?,
         onVideoRecord: (OnVideoRecordEvent) -> Unit
     ) {
-        delegate.startVideoRecording(saveLocation, onVideoRecord)
+        delegate.startVideoRecording(saveLocation, location, onVideoRecord)
         val error = videoRecordError
         if (error != null) {
             onVideoRecord(OnVideoRecordEvent.OnVideoRecordError(error))
@@ -350,15 +477,9 @@ private class TestCameraSystem(private val delegate: FakeCameraSystem) :
     }
 }
 
-private class FakeImageWellController : ImageWellController {
-    var updateLastCapturedMediaCallCount = 0
-    var lastMediaDescriptor: MediaDescriptor? = null
+private class ThrowingLocationProvider : LocationProvider {
+    override fun getCurrentLocation(): android.location.Location? =
+        throw IllegalStateException("Location unavailable")
 
-    override fun imageWellToRepository(mediaDescriptor: MediaDescriptor) {
-        lastMediaDescriptor = mediaDescriptor
-    }
-
-    override fun updateLastCapturedMedia() {
-        updateLastCapturedMediaCallCount++
-    }
+    override suspend fun runLocationUpdates() {}
 }

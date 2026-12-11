@@ -18,7 +18,6 @@ package com.google.jetpackcamera.ui.uistateadapter.capture
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.model.CaptureMode
-import com.google.jetpackcamera.model.ConcurrentCameraMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.ImageOutputFormat
@@ -27,6 +26,7 @@ import com.google.jetpackcamera.model.LowLightBoostState
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraConstraints
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
+import com.google.jetpackcamera.settings.model.OptionVisibility
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import org.junit.Assume.assumeTrue
@@ -401,39 +401,6 @@ class FlashModeUiStateAdapterTest {
     }
 
     @Test
-    fun from_concurrentCameraDual_lowLightBoostHidden() {
-        // Given a system supporting ON and LLB, but concurrent camera is DUAL
-        val appSettings = defaultCameraAppSettings.copy(
-            flashMode = FlashMode.OFF,
-            concurrentCameraMode = ConcurrentCameraMode.DUAL
-        )
-        val systemConstraints = CameraSystemConstraints(
-            perLensConstraints = mapOf(
-                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
-                    supportedFlashModes = setOf(
-                        FlashMode.OFF,
-                        FlashMode.ON,
-                        FlashMode.LOW_LIGHT_BOOST
-                    )
-                )
-            )
-        )
-
-        // When
-        val flashModeUiState = FlashModeUiState.from(appSettings, systemConstraints)
-
-        // Then LLB is not present in available flash modes, but ON is present (keeping state Available)
-        assertThat(flashModeUiState).isInstanceOf(FlashModeUiState.Available::class.java)
-        val availableUiState = flashModeUiState as FlashModeUiState.Available
-        val hasLlb = availableUiState.availableFlashModes.any {
-            it.value == FlashMode.LOW_LIGHT_BOOST
-        }
-        assertThat(hasLlb).isFalse()
-        val hasFlashOn = availableUiState.availableFlashModes.any { it.value == FlashMode.ON }
-        assertThat(hasFlashOn).isTrue()
-    }
-
-    @Test
     fun updateFrom_selectedFlashModeChanged_updatesSelection() {
         // Given an initial UI state with OFF selected
         val initialAppSettings = defaultCameraAppSettings.copy(flashMode = FlashMode.OFF)
@@ -511,6 +478,51 @@ class FlashModeUiStateAdapterTest {
             FlashMode.OFF,
             FlashMode.AUTO,
             FlashMode.LOW_LIGHT_BOOST
+        )
+    }
+
+    @Test
+    fun from_withHiddenOptionVisibility_returnsUnavailable() {
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                defaultCameraAppSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedFlashModes = setOf(FlashMode.OFF, FlashMode.ON, FlashMode.AUTO)
+                )
+            )
+        )
+
+        val uiState = FlashModeUiState.from(
+            cameraAppSettings = defaultCameraAppSettings,
+            systemConstraints = systemConstraints,
+            optionVisibility = OptionVisibility.Hidden
+        )
+
+        assertThat(uiState).isEqualTo(FlashModeUiState.Unavailable)
+    }
+
+    @Test
+    fun from_withOptionsEnabled_filtersAvailableFlashModes() {
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                defaultCameraAppSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedFlashModes = setOf(FlashMode.OFF, FlashMode.ON, FlashMode.AUTO)
+                )
+            )
+        )
+
+        val uiState = FlashModeUiState.from(
+            cameraAppSettings = defaultCameraAppSettings,
+            systemConstraints = systemConstraints,
+            optionVisibility = OptionVisibility.Only(
+                setOf(FlashMode.OFF, FlashMode.ON)
+            )
+        )
+
+        assertThat(uiState).isInstanceOf(FlashModeUiState.Available::class.java)
+        val available = uiState as FlashModeUiState.Available
+        assertThat(available.availableFlashModes.map { it.value }).containsExactly(
+            FlashMode.OFF,
+            FlashMode.ON
         )
     }
 }

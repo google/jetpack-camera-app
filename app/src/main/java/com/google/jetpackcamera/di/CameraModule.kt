@@ -25,11 +25,16 @@ import com.google.jetpackcamera.core.camera.lowlight.LowLightBoostEffectProvider
 import com.google.jetpackcamera.core.camera.lowlight.LowLightBoostFeatureKey
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessor
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessorFeatureKey
+import com.google.jetpackcamera.core.camera.submode.CaptureSubModeFeatureKey
+import com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider
 import com.google.jetpackcamera.core.common.FilePathGenerator
 import com.google.jetpackcamera.data.camera.CameraLaunchConfigProvider
 import com.google.jetpackcamera.data.camera.CameraSystemRepository
 import com.google.jetpackcamera.data.camera.CameraXCameraSystemRepository
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.settings.ConstraintsRepository
 import com.google.jetpackcamera.settings.SettingsRepository
+import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -49,12 +54,12 @@ internal object CameraModule {
 
     @Provides
     @ActivityRetainedScoped
-    fun providesCameraSystemRepository(
+    fun providesCameraXCameraSystemRepository(
         cameraXCameraSystemProvider: Provider<CameraXCameraSystem>,
         settingsRepository: SettingsRepository,
         launchConfigProvider: CameraLaunchConfigProvider,
         @DefaultCoroutineScope scope: CoroutineScope
-    ): CameraSystemRepository = CameraXCameraSystemRepository(
+    ): CameraXCameraSystemRepository = CameraXCameraSystemRepository(
         cameraXCameraSystemProvider = cameraXCameraSystemProvider,
         settingsRepository = settingsRepository,
         launchConfigProvider = launchConfigProvider,
@@ -62,12 +67,22 @@ internal object CameraModule {
     )
 
     @Provides
+    fun providesCameraSystemRepository(
+        repository: CameraXCameraSystemRepository
+    ): CameraSystemRepository = repository
+
+    @Provides
+    fun providesConstraintsRepository(
+        repository: CameraXCameraSystemRepository
+    ): ConstraintsRepository = repository
+
+    @Provides
     @ActivityRetainedScoped
     fun providesCameraXCameraSystem(
         @ApplicationContext context: Context,
         @DefaultDispatcher defaultDispatcher: CoroutineDispatcher,
         @IODispatcher ioDispatcher: CoroutineDispatcher,
-        @DefaultFilePathGenerator filePathGenerator: FilePathGenerator,
+        filePathGenerator: FilePathGenerator,
         availabilityCheckers: Map<
             LowLightBoostFeatureKey,
             @JvmSuppressWildcards Provider<LowLightBoostAvailabilityChecker>
@@ -83,7 +98,16 @@ internal object CameraModule {
         cameraEffectProviders: Map<
             CameraEffectFeatureKey,
             @JvmSuppressWildcards Provider<CameraEffectProvider>
-            >
+            >,
+        captureSubModeProviders: Map<
+            CaptureSubModeFeatureKey,
+            @JvmSuppressWildcards Provider<CaptureSubModeProvider>
+            >,
+        defaultCaptureSubModes: Map<
+            CaptureMode,
+            @JvmSuppressWildcards CaptureSubModeFeatureKey
+            >,
+        cameraFeaturePolicy: CameraFeaturePolicy
     ): CameraXCameraSystem {
         return CameraXCameraSystem(
             context as Application,
@@ -93,7 +117,10 @@ internal object CameraModule {
             availabilityCheckers,
             effectProviders,
             imagePostProcessors,
-            cameraEffectProviders
+            cameraEffectProviders,
+            captureSubModeProviders,
+            defaultCaptureSubModes,
+            cameraFeaturePolicy
         )
     }
 }

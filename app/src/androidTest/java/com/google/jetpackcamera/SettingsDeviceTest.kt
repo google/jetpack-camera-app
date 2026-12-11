@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.rule.GrantPermissionRule
 import com.google.common.truth.Truth.assertWithMessage
 import com.google.common.truth.TruthJUnit.assume
+import com.google.jetpackcamera.core.common.ignoreResult
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_1_1_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_3_4_TAG
@@ -43,6 +44,10 @@ import com.google.jetpackcamera.settings.ui.BTN_DIALOG_FPS_OPTION_15_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_FPS_OPTION_30_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_FPS_OPTION_60_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_FPS_OPTION_AUTO_TAG
+import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_FOUR_BY_FOUR_TAG
+import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
+import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_NONE_TAG
+import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_STREAM_CONFIG_OPTION_MULTI_STREAM_CAPTURE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_STREAM_CONFIG_OPTION_SINGLE_STREAM_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_VIDEO_DURATION_OPTION_10S_TAG
@@ -64,6 +69,7 @@ import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_DARK_MODE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FLASH_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FPS_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_STREAM_CONFIG_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_VIDEO_DURATION_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_VIDEO_QUALITY_TAG
@@ -117,7 +123,7 @@ class SettingsDeviceTest(private val lensFacing: LensFacing) {
                 disabledMessage = componentDisabledMessage,
                 block = action
             )
-        }
+        }.ignoreResult()
     }
 
     private fun ComposeTestRule.selectFirstNonSelected(settingOptions: List<String>) {
@@ -181,16 +187,34 @@ class SettingsDeviceTest(private val lensFacing: LensFacing) {
     fun openSettings_setAspectRatio() = runMainActivityScenarioTest {
         openSettings_clickSettingComponent_applyAction(
             componentTestTag = BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO_TAG,
-            dialogTestTag = BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_TAG,
+            dialogTestTag = BTN_DIALOG_ASPECT_RATIO_OPTION_3_4_TAG,
             componentDisabledMessage = "Aspect ratio component is disabled"
         ) {
             assumeHalStableOnSelectAspectRatio()
 
             selectFirstNonSelected(
                 listOf(
-                    BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_TAG,
                     BTN_DIALOG_ASPECT_RATIO_OPTION_3_4_TAG,
-                    BTN_DIALOG_ASPECT_RATIO_OPTION_1_1_TAG
+                    BTN_DIALOG_ASPECT_RATIO_OPTION_1_1_TAG,
+                    BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_TAG
+                )
+            )
+        }
+    }
+
+    @Test
+    fun openSettings_setGridType() = runMainActivityScenarioTest {
+        openSettings_clickSettingComponent_applyAction(
+            componentTestTag = BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG,
+            dialogTestTag = BTN_DIALOG_GRID_TYPE_OPTION_NONE_TAG,
+            componentDisabledMessage = "Grid type component is disabled"
+        ) {
+            selectFirstNonSelected(
+                listOf(
+                    BTN_DIALOG_GRID_TYPE_OPTION_NONE_TAG,
+                    BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG,
+                    BTN_DIALOG_GRID_TYPE_OPTION_FOUR_BY_FOUR_TAG,
+                    BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
                 )
             )
         }

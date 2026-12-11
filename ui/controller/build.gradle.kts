@@ -50,9 +50,6 @@ android {
     }
     kotlin {
         jvmToolchain(17)
-        compilerOptions {
-            freeCompilerArgs.add("-Xcontext-receivers")
-        }
     }
     buildFeatures {
         buildConfig = true
@@ -63,7 +60,6 @@ android {
 dependencies {
     implementation(libs.camera.compose)
 
-    implementation(project(":data:media"))
     implementation(project(":ui:uistate"))
     implementation(project(":ui:uistate:capture"))
     implementation(project(":core:model"))

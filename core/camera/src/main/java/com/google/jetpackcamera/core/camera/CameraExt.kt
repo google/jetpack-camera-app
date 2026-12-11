@@ -20,6 +20,7 @@ import android.graphics.Rect
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
 import android.os.Build
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
@@ -27,6 +28,7 @@ import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange as CXDynamicRange
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.MirrorMode as CXMirrorMode
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCase
 import androidx.camera.core.UseCaseGroup
@@ -38,6 +40,7 @@ import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostAvailability
+import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.TestPattern
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.model.VideoQuality.FHD
@@ -73,6 +76,43 @@ fun DynamicRange.toCXDynamicRange(): CXDynamicRange {
         DynamicRange.HLG10 -> CXDynamicRange.HLG_10_BIT
     }
 }
+
+internal fun MirrorMode.toCXMirrorMode(): Int = when (this) {
+    MirrorMode.OFF -> CXMirrorMode.MIRROR_MODE_OFF
+    MirrorMode.ON_FRONT_ONLY -> CXMirrorMode.MIRROR_MODE_ON_FRONT_ONLY
+}
+
+/**
+ * The CameraX mirror mode for the preview of a single camera session.
+ *
+ * The preview mirrors front-facing lenses so that it behaves like a mirror, for every [MirrorMode].
+ * This is the CameraX default, which also applies on API 32 and below, where `Preview` ignores
+ * mirror mode changes.
+ */
+internal const val CX_SINGLE_CAMERA_PREVIEW_MIRROR_MODE = CXMirrorMode.MIRROR_MODE_ON_FRONT_ONLY
+
+/**
+ * Maps [MirrorMode] to the CameraX mirror mode for the preview of a concurrent camera session.
+ *
+ * Use case mirror modes apply to the whole composited frame, so when this mode mirrors captures,
+ * each camera is mirrored in the composition instead (see [concurrentCompositionScaleX]) and the
+ * preview use case must not mirror the frame again. [MirrorMode.OFF] keeps the CameraX default.
+ */
+@InternalCameraApi
+fun MirrorMode.toCXConcurrentPreviewMirrorMode(): Int = when (this) {
+    MirrorMode.OFF -> CXMirrorMode.MIRROR_MODE_ON_FRONT_ONLY
+    MirrorMode.ON_FRONT_ONLY -> CXMirrorMode.MIRROR_MODE_OFF
+}
+
+/**
+ * Returns the horizontal composition scale for a camera in a concurrent camera session.
+ *
+ * A negative scale mirrors that camera's frame within the composited output, which applies to
+ * both the preview and the recording.
+ */
+@InternalCameraApi
+fun MirrorMode.concurrentCompositionScaleX(scale: Float, lensFacing: LensFacing): Float =
+    if (appliesTo(lensFacing)) -scale else scale
 
 fun LensFacing.toCameraSelector(): CameraSelector = when (this) {
     LensFacing.FRONT -> CameraSelector.DEFAULT_FRONT_CAMERA
@@ -153,6 +193,41 @@ val CameraInfo.isOpticalStabilizationSupported: Boolean
             CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON
         ) ?: false
 
+/**
+ * Checks if the camera advertises the 10-bit dynamic range output capability
+ * ([CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_DYNAMIC_RANGE_TEN_BIT]).
+ *
+ * This is the capability CameraX requires before it will bind any 10-bit (HDR) stream
+ * combination. Always `false` below API 33, where 10-bit dynamic range profiles do not exist.
+ */
+internal val CameraCharacteristics.isTenBitDynamicRangeSupported: Boolean
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES)
+            ?.contains(
+                CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_DYNAMIC_RANGE_TEN_BIT
+            ) ?: false
+
+internal fun CameraCharacteristics.filterSupportedVideoDynamicRanges(
+    lensFacing: LensFacing,
+    reportedDynamicRanges: Set<DynamicRange>
+): Set<DynamicRange> {
+    val supportedDynamicRanges =
+        if (isTenBitDynamicRangeSupported) {
+            reportedDynamicRanges
+        } else {
+            setOf(DynamicRange.SDR)
+        }
+    if (supportedDynamicRanges != reportedDynamicRanges) {
+        Log.w(
+            TAG,
+            "$lensFacing camera reports $reportedDynamicRanges but does " +
+                "not advertise the DYNAMIC_RANGE_TEN_BIT capability. " +
+                "Restricting dynamic ranges to $supportedDynamicRanges."
+        )
+    }
+    return supportedDynamicRanges
+}
+
 @OptIn(ExperimentalCamera2Interop::class)
 suspend fun CameraInfo.getLowLightBoostAvailability(
     context: Context,
@@ -224,6 +299,7 @@ val CameraInfo.supportedImageFormats: Set<ImageOutputFormat>
         .mapNotNull(Int::toAppImageFormat)
         .toSet()
 
+internal fun UseCaseGroup.getPreview() = getUseCaseOrNull<Preview>()
 fun UseCaseGroup.getVideoCapture() = getUseCaseOrNull<VideoCapture<Recorder>>()
 fun UseCaseGroup.getImageCapture() = getUseCaseOrNull<ImageCapture>()
 

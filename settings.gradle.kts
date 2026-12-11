@@ -26,7 +26,13 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         maven {
-            setUrl("https://androidx.dev/snapshots/latest/artifacts/repository")
+            setUrl("https://androidx.dev/snapshots/builds/16971139/artifacts/repository")
+            mavenContent {
+                snapshotsOnly()
+            }
+            content {
+                includeGroupAndSubgroups("androidx")
+            }
         }
         google()
         mavenCentral()
@@ -51,6 +57,7 @@ include(":data:media:testing")
 include(":core:common")
 include(":core:common:testing")
 include(":benchmark")
+include(":microbenchmark")
 include(":feature:permissions")
 include(":feature:postcapture")
 include(":ui:uistate")
@@ -68,7 +75,17 @@ include(":core:camera:postprocess:postprocess-di")
 include(":ui:controller")
 include(":ui:controller:impl")
 include(":ui:controller:testing")
-include(":core:settings:datastore-prefs")
-include(":core:settings:datastore-prefs:testing")
 include(":ui:debug")
 include(":ui:debug:testing")
+include(":core:location")
+include(":core:location:location-di")
+include(":core:location:location-manager")
+include(":core:location:location-manager-di")
+include(":core:location:testing")
+include(":core:settings:datastore-proto")
+include(":core:model-proto")
+include(":core:settings:settings-proto")
+include(":core:camera:concurrent")
+include(":core:camera:concurrent:concurrent-di")
+include(":core:camera:night")
+include(":core:camera:night:night-di")

@@ -17,13 +17,14 @@ package com.google.jetpackcamera.settings
 
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
-import com.google.jetpackcamera.model.ConcurrentCameraMode
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
+import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraAppSettings
@@ -58,11 +59,25 @@ interface SettingsRepository {
 
     suspend fun updateImageFormat(imageFormat: ImageOutputFormat)
 
+    suspend fun updateMirrorMode(mirrorMode: MirrorMode)
+
     suspend fun updateMaxVideoDuration(durationMillis: Long)
 
     suspend fun updateVideoQuality(videoQuality: VideoQuality)
 
     suspend fun updateAudioEnabled(isAudioEnabled: Boolean)
 
-    suspend fun updateConcurrentCameraMode(concurrentCameraMode: ConcurrentCameraMode)
+    /**
+     * Updates the user preference for enabling or disabling location geotagging.
+     *
+     * @param locationEnabled `true` to record geographic coordinates with captured media, `false` otherwise.
+     */
+    suspend fun updateLocationEnabled(locationEnabled: Boolean)
+
+    /**
+     * Updates the user preference for the composition grid drawn over the camera preview.
+     *
+     * @param gridType The [GridType] to draw, or [GridType.NONE] to hide the grid.
+     */
+    suspend fun updateGridType(gridType: GridType)
 }

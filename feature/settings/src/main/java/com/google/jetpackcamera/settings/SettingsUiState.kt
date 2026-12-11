@@ -17,21 +17,23 @@ package com.google.jetpackcamera.settings
 
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
-import com.google.jetpackcamera.model.ConcurrentCameraMode
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
+import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.UNLIMITED_VIDEO_DURATION
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.DisabledRationale.DeviceUnsupportedRationale
 import com.google.jetpackcamera.settings.DisabledRationale.LensUnsupportedRationale
 import com.google.jetpackcamera.settings.model.DEFAULT_CAMERA_APP_SETTINGS
-import com.google.jetpackcamera.settings.ui.CONCURRENT_CAMERA_ENABLED_TAG
+import com.google.jetpackcamera.settings.ui.CAPTURE_SUB_MODE_ACTIVE_TAG
 import com.google.jetpackcamera.settings.ui.DEVICE_UNSUPPORTED_TAG
 import com.google.jetpackcamera.settings.ui.FPS_UNSUPPORTED_TAG
 import com.google.jetpackcamera.settings.ui.LENS_UNSUPPORTED_TAG
+import com.google.jetpackcamera.settings.ui.PERMISSION_LOCATION_NOT_GRANTED_TAG
 import com.google.jetpackcamera.settings.ui.PERMISSION_RECORD_AUDIO_NOT_GRANTED_TAG
 import com.google.jetpackcamera.settings.ui.STABILIZATION_UNSUPPORTED_TAG
 import com.google.jetpackcamera.settings.ui.ULTRA_HDR_ENABLED_TAG
@@ -45,20 +47,22 @@ internal const val SIXTY_SECONDS_DURATION = 60_000L
  * Defines the current state of the [SettingsScreen].
  */
 sealed interface SettingsUiState {
-    data object Disabled : SettingsUiState
+    data object Loading : SettingsUiState
     data class Enabled(
         val aspectRatioUiState: AspectRatioUiState,
         val cameraEffectUiState: CameraEffectUiState,
         val darkModeUiState: DarkModeUiState,
         val flashUiState: FlashUiState,
         val fpsUiState: FpsUiState,
+        val gridTypeUiState: GridTypeUiState,
         val lensFlipUiState: FlipLensUiState,
+        val mirrorModeUiState: MirrorModeUiState,
         val stabilizationUiState: StabilizationUiState,
         val maxVideoDurationUiState: MaxVideoDurationUiState.Enabled,
         val videoQualityUiState: VideoQualityUiState,
         val audioUiState: AudioUiState,
-        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState,
-        val concurrentCameraUiState: ConcurrentCameraUiState
+        val locationUiState: LocationUiState,
+        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState
     ) : SettingsUiState
 }
 
@@ -80,6 +84,17 @@ sealed interface DisabledRationale {
     ) : DisabledRationale {
         override val reasonTextResId: Int = R.string.permission_record_audio_unsupported
         override val testTag = PERMISSION_RECORD_AUDIO_NOT_GRANTED_TAG
+    }
+
+    /**
+     * Rationale indicating that location geotagging is unavailable because location
+     * permissions have not been granted.
+     */
+    data class PermissionLocationNotGrantedRationale(
+        override val affectedSettingNameResId: Int
+    ) : DisabledRationale {
+        override val reasonTextResId: Int = R.string.permission_location_unsupported
+        override val testTag = PERMISSION_LOCATION_NOT_GRANTED_TAG
     }
 
     /**
@@ -106,17 +121,21 @@ sealed interface DisabledRationale {
     }
 
     data class VideoQualityUnsupportedRationale(
-        override val affectedSettingNameResId: Int,
-        val currentDynamicRange: Int = R.string.video_quality_rationale_suffix_default
+        override val affectedSettingNameResId: Int
     ) : DisabledRationale {
         override val reasonTextResId = R.string.video_quality_unsupported
         override val testTag = VIDEO_QUALITY_UNSUPPORTED_TAG
     }
 
-    data class ConcurrentCameraActiveRationale(override val affectedSettingNameResId: Int) :
-        DisabledRationale {
-        override val reasonTextResId: Int = R.string.concurrent_camera_enabled
-        override val testTag = CONCURRENT_CAMERA_ENABLED_TAG
+    /**
+     * Text will be [affectedSettingNameResId] is unsupported in [captureSubModeLabelResId] mode.
+     */
+    data class CaptureSubModeActiveRationale(
+        override val affectedSettingNameResId: Int,
+        val captureSubModeLabelResId: Int
+    ) : DisabledRationale {
+        override val reasonTextResId: Int = R.string.capture_sub_mode_active
+        override val testTag = CAPTURE_SUB_MODE_ACTIVE_TAG
     }
 
     data class UltraHdrUnsupportedRationale(override val affectedSettingNameResId: Int) :
@@ -137,13 +156,6 @@ sealed interface DisabledRationale {
             override val reasonTextResId: Int = R.string.rear_lens_unsupported
             override val testTag = LENS_UNSUPPORTED_TAG
         }
-    }
-
-    data class ConcurrentCameraDisabledRationale(
-        override val reasonTextResId: Int,
-        override val testTag: String
-    ) : DisabledRationale {
-        override val affectedSettingNameResId = R.string.concurrent_camera_rationale_prefix
     }
 }
 
@@ -219,6 +231,26 @@ sealed interface AudioUiState {
     data class Disabled(val disabledRationale: DisabledRationale) : AudioUiState
 }
 
+/**
+ * Represents the UI state of the location geotagging setting.
+ */
+sealed interface LocationUiState {
+    /** The location setting is not displayed. */
+    data object Hidden : LocationUiState
+
+    /** The location setting is enabled and interactive. */
+    sealed interface Enabled : LocationUiState {
+        /** Location geotagging is enabled. */
+        data object On : Enabled
+
+        /** Location geotagging is disabled. */
+        data object Off : Enabled
+    }
+
+    /** The location setting is disabled due to missing permissions. */
+    data class Disabled(val disabledRationale: DisabledRationale) : LocationUiState
+}
+
 sealed interface FlashUiState {
     data class Enabled(
         val currentFlashMode: FlashMode,
@@ -240,29 +272,6 @@ sealed interface LowLightBoostPriorityUiState {
     data class Disabled(val disabledRationale: DisabledRationale) : LowLightBoostPriorityUiState
 }
 
-/**
- * UI State for the Concurrent Camera setting.
- */
-sealed interface ConcurrentCameraUiState {
-    /**
-     * State when concurrent camera is supported by the device.
-     *
-     * @property currentConcurrentCameraMode the currently selected concurrent camera mode.
-     * @property additionalContext additional context or information about the state.
-     */
-    data class Enabled(
-        val currentConcurrentCameraMode: ConcurrentCameraMode,
-        val additionalContext: String = ""
-    ) : ConcurrentCameraUiState
-
-    /**
-     * State when concurrent camera is unsupported or disabled due to constraints.
-     *
-     * @property disabledRationale rationale explaining why the setting is disabled.
-     */
-    data class Disabled(val disabledRationale: DisabledRationale) : ConcurrentCameraUiState
-}
-
 // ////////////////////////////////////////////////////////////
 //
 // Settings that DON'T currently depend on constraints
@@ -270,8 +279,15 @@ sealed interface ConcurrentCameraUiState {
 // ////////////////////////////////////////////////////////////
 
 sealed interface AspectRatioUiState {
-    data class Enabled(val currentAspectRatio: AspectRatio, val additionalContext: String = "") :
-        AspectRatioUiState
+    data class Enabled(
+        val currentAspectRatio: AspectRatio,
+        val additionalContext: String = "",
+        val nineSixteenState: SingleSelectableState = SingleSelectableState.Selectable,
+        val threeFourState: SingleSelectableState = SingleSelectableState.Selectable,
+        val oneOneState: SingleSelectableState = SingleSelectableState.Selectable
+    ) : AspectRatioUiState
+
+    data class Disabled(val disabledRationale: DisabledRationale) : AspectRatioUiState
 }
 
 sealed interface CameraEffectUiState {
@@ -287,6 +303,22 @@ sealed interface CameraEffectUiState {
 sealed interface DarkModeUiState {
     data class Enabled(val currentDarkMode: DarkMode, val additionalContext: String = "") :
         DarkModeUiState
+}
+
+/**
+ * State for the setting that mirrors captured photos and videos from the front camera.
+ */
+sealed interface MirrorModeUiState {
+    /** @property currentMirrorMode The current [MirrorMode]. */
+    data class Enabled(val currentMirrorMode: MirrorMode) : MirrorModeUiState
+}
+
+/**
+ * State for the setting that selects the composition grid drawn over the camera preview.
+ */
+sealed interface GridTypeUiState {
+    /** @property currentGridType The current [GridType]. */
+    data class Enabled(val currentGridType: GridType) : GridTypeUiState
 }
 
 sealed interface MaxVideoDurationUiState {
@@ -332,6 +364,11 @@ val TYPICAL_SETTINGS_UISTATE = SettingsUiState.Enabled(
     } else {
         AudioUiState.Enabled.Mute()
     },
+    locationUiState = LocationUiState.Disabled(
+        DisabledRationale.PermissionLocationNotGrantedRationale(
+            R.string.save_location_rationale_prefix
+        )
+    ),
     flashUiState =
     FlashUiState.Enabled(
         currentFlashMode = DEFAULT_CAMERA_APP_SETTINGS.flashMode,
@@ -351,6 +388,8 @@ val TYPICAL_SETTINGS_UISTATE = SettingsUiState.Enabled(
         )
     ),
     lensFlipUiState = FlipLensUiState.Enabled(DEFAULT_CAMERA_APP_SETTINGS.cameraLensFacing),
+    mirrorModeUiState = MirrorModeUiState.Enabled(DEFAULT_CAMERA_APP_SETTINGS.mirrorMode),
+    gridTypeUiState = GridTypeUiState.Enabled(DEFAULT_CAMERA_APP_SETTINGS.gridType),
     maxVideoDurationUiState = MaxVideoDurationUiState.Enabled(UNLIMITED_VIDEO_DURATION),
     stabilizationUiState =
     StabilizationUiState.Disabled(
@@ -361,8 +400,5 @@ val TYPICAL_SETTINGS_UISTATE = SettingsUiState.Enabled(
     ),
     lowLightBoostPriorityUiState = LowLightBoostPriorityUiState.Enabled(
         DEFAULT_CAMERA_APP_SETTINGS.lowLightBoostPriority
-    ),
-    concurrentCameraUiState = ConcurrentCameraUiState.Disabled(
-        DeviceUnsupportedRationale(R.string.concurrent_camera_rationale_prefix)
     )
 )

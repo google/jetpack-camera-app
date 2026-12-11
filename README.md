@@ -61,6 +61,27 @@ Pixel 8 (API 34) emulators which can be used to run instrumentation tests with:
 `$ ./gradlew pixel2Api28StableDebugAndroidTest` and
 `$ ./gradlew pixel8Api34StableDebugAndroidTest`
 
+# Versioning 🏷️
+
+The app version follows [Semantic Versioning](https://semver.org/) and has the form
+`<major>.<minor>.<revision>`, for example `1.0.393`. The major and minor version are set in
+[`version.properties`](version.properties). The revision is the number of commits in the history of
+the commit that was built (`git rev-list --count HEAD`), so every commit merged into `main` has a
+higher revision. The revision is computed during the build and requires the full git history.
+
+Some builds use a different form:
+
+* Pull request builds on GitHub Actions use `<major>.<minor>.0-pr.<number>`, for example
+  `1.0.0-pr.662`, because they are built from a merge commit that is not on `main`. Their version
+  code is the commit count of the `main` commit they merge into, so they install over earlier
+  builds of `main`, and the build of the merged change installs over them.
+* Builds from shallow clones or source archives, where the revision is unknown, use
+  `<major>.<minor>.0-unknown` and version code 1.
+* Builds with uncommitted changes append `+modified`, for example `1.0.393+modified`.
+
+The version name of an installed build can be read with
+`adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
+
 # Features ✨🧰✨
 
 This section provides a detailed overview of the camera app's features, highlighting its
@@ -70,6 +91,7 @@ relevant considerations to help you understand and utilize the app effectively.
 - [Standard Camera Features](#standard-camera-features)
     * [Viewfinder](#viewfinder)
     * [Aspect Ratio](#aspect-ratio)
+    * [Composition Grid](#composition-grid)
     * [Image Capture](#image-capture)
     * [Tap to Focus](#tap-to-focus)
     * [Flip Camera](#flip-camera)
@@ -136,6 +158,20 @@ Sets the proportions of the preview and the captured image or video.
 1. Open the camera app settings and select Set Aspect Ratio
 2. Or open the quick dropdown in the preview screen and look for the aspect ratio icon
 3. Select/toggle among the desired aspect ratios (e.g., 16:9, 4:3, 1:1).
+
+---
+
+### Composition Grid
+
+Draws guide lines over the viewfinder to help frame shots. The available grid types are 3 × 3,
+4 × 4, and Golden Ratio. The grid only appears in the preview. It is not saved in captured photos
+or videos, and it hides along with the other camera controls.
+
+#### How to Enable / Use
+
+1. Open the camera app settings and select Set Grid Type.
+2. Choose No Grid, 3 × 3, 4 × 4, or Golden Ratio.
+3. Return to the viewfinder to see the selected grid.
 
 ---
 
@@ -380,7 +416,8 @@ This feature offers multiple stabilization modes to enhance video smoothness and
 following stabilization modes are offered as options by JCA
 
 * **Auto:** Automatically enables stabilization based on the device's capabilities and current
-  recording settings.
+  recording settings. In image-only capture mode, “Auto” uses optical stabilization if the lens
+  supports it and does not turn on preview stabilization, which crops the captured image.
 * **On:** Activates stabilization for both the preview and recorded video streams, providing a
   smooth viewing experience during capture and playback.
 * **High Quality:** Applies a high-quality stabilization algorithm to the recorded video stream,

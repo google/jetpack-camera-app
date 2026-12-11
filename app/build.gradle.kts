@@ -34,8 +34,9 @@ android {
         applicationId = "com.google.jetpackcamera"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // The version name and versionCode are derived from version.properties and the git history;
+        // see androidComponents below. Every build type uses the revision as its versionCode, so
+        // installing a build of an older commit over a newer one fails as a version downgrade.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
@@ -101,6 +102,18 @@ android {
     }
 }
 
+val jcaVersion = jcaVersion()
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.versionName.set(jcaVersion.versionName)
+            // The commit count is unknown in shallow clones and source archives; those builds use 1.
+            output.versionCode.set(jcaVersion.versionCode)
+        }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.tracing)
     implementation(project(":core:common"))
@@ -134,6 +147,8 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.truth)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.rules)
@@ -144,12 +159,15 @@ dependencies {
     androidTestImplementation(project(":ui:uistate"))
     androidTestImplementation(project(":ui:components:capture"))
     androidTestImplementation(project(":ui:debug"))
+    androidTestImplementation(project(":core:camera:concurrent"))
+    androidTestImplementation(project(":core:camera:night"))
     androidTestUtil(libs.androidx.orchestrator)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
 
     // Hilt
+    implementation(libs.hilt.navigation.compose)
     implementation(libs.dagger.hilt.android)
     kapt(libs.dagger.hilt.compiler)
 
@@ -161,10 +179,10 @@ dependencies {
 
     // Access settings & model data
     implementation(project(":data:settings"))
-    implementation(project(":core:settings:datastore-prefs"))
+    implementation(project(":core:settings:datastore-proto"))
     implementation(project(":core:settings"))
+
     implementation(project(":core:model"))
-    implementation(libs.androidx.datastore.preferences)
 
     // Camera Preview
     implementation(project(":feature:preview"))
@@ -185,15 +203,27 @@ dependencies {
     implementation(project(":ui:components:capture"))
     implementation(project(":ui:debug"))
 
+    implementation(project(":core:camera"))
+
     // Low Light implementations
     implementation(project(":core:camera:low-light:low-light-di"))
     implementation(project(":core:camera:low-light-playservices-di"))
 
     // Postprocess implementations
     implementation(project(":core:camera:postprocess:postprocess-di"))
-
     implementation(project(":core:camera:low-light-playservices"))
     implementation(project(":core:camera:effects:single-stream"))
+
+    // Concurrent camera sub-mode implementation
+    implementation(project(":core:camera:concurrent:concurrent-di"))
+
+    // Night mode sub-mode implementation
+    implementation(project(":core:camera:night:night-di"))
+
+    // Location implementations
+    implementation(project(":core:location"))
+    implementation(project(":core:location:location-di"))
+    implementation(project(":core:location:location-manager-di"))
 }
 
 // Allow references to generated code

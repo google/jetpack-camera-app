@@ -50,9 +50,6 @@ android {
     }
     kotlin {
         jvmToolchain(17)
-        compilerOptions {
-            freeCompilerArgs.add("-Xcontext-receivers")
-        }
     }
     buildFeatures {
         buildConfig = true
@@ -125,6 +122,8 @@ dependencies {
     testImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.compose.accessibility)
+    androidTestImplementation(libs.accessibility.test.framework)
 
     // Futures
     implementation(libs.futures.ktx)
@@ -133,6 +132,7 @@ dependencies {
 
     // Project dependencies
     implementation(project(":core:common"))
+    implementation(project(":core:model"))
     implementation(project(":data:media"))
     implementation(project(":ui:controller"))
     implementation(project(":ui:controller:impl"))

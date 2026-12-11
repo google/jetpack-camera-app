@@ -16,10 +16,18 @@
 package com.google.jetpackcamera.core.camera
 
 import android.net.Uri
+import com.google.jetpackcamera.model.CameraError
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostState
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.VideoQuality
+
+/**
+ * Default maximum number of image captures allowed in flight concurrently in a standard
+ * single-camera session, matching CameraX's internal `CaptureNode.MAX_IMAGES` capacity.
+ */
+const val DEFAULT_MAX_IN_FLIGHT_CAPTURES = 4
 
 /**
  * Represents the state of the camera.
@@ -31,12 +39,23 @@ import com.google.jetpackcamera.model.VideoQuality
  * @param sessionFirstFrameTimestamp The timestamp of the first frame of the current camera session.
  * @param isTorchEnabled Whether the torch is currently enabled.
  * @param isCameraRunning Whether the camera is currently running.
+ * @param inFlightCapturesCount The number of still image captures currently in progress.
+ * @param maxInFlightCaptures The maximum number of concurrent still image captures supported by
+ * the active camera session.
+ * @param isSessionRestarting Whether the camera session is starting or restarting. This is `true`
+ * from when the restart is requested, while the previous session can still be running, until the
+ * next session is bound. A still image capture requested meanwhile is held and taken by the next
+ * session.
  * @param stabilizationMode The current video stabilization mode. This value is updated from the
  * camera's [android.hardware.camera2.TotalCaptureResult].
  * @param lowLightBoostState The current state of the low light boost feature.
+ * @param captureSubModeState The current runtime state of the active capture sub-mode.
  * @param debugInfo Information for debugging purposes.
  * @param videoQualityInfo Information about the current video quality.
  * @param focusState The current focus state of the camera.
+ * @param cameraError The current camera error, if any.
+ * @param isPreviewLandscape Whether the camera preview output is landscape after applying target
+ * rotation, or `null` before a camera is bound.
  */
 data class CameraState(
     val videoRecordingState: VideoRecordingState = VideoRecordingState.Inactive(),
@@ -45,12 +64,51 @@ data class CameraState(
     val sessionFirstFrameTimestamp: Long = 0L,
     val isTorchEnabled: Boolean = false,
     val isCameraRunning: Boolean = false,
+    val inFlightCapturesCount: Int = 0,
+    val maxInFlightCaptures: Int = DEFAULT_MAX_IN_FLIGHT_CAPTURES,
+    val isSessionRestarting: Boolean = false,
     val stabilizationMode: StabilizationMode = StabilizationMode.OFF,
     val lowLightBoostState: LowLightBoostState = LowLightBoostState.Inactive,
+    val captureSubModeState: CaptureSubModeState = CaptureSubModeState.Idle,
     val debugInfo: DebugInfo = DebugInfo(null, null),
     val videoQualityInfo: VideoQualityInfo = VideoQualityInfo(VideoQuality.UNSPECIFIED, 0, 0),
-    val focusState: FocusState = FocusState.Unspecified
-)
+    val focusState: FocusState = FocusState.Unspecified,
+    val cameraError: CameraError? = null,
+    val isPreviewLandscape: Boolean? = null
+) {
+    /**
+     * Whether the active camera session has reached its maximum concurrent in-flight image
+     * capture capacity.
+     */
+    val isCaptureAtCapacity: Boolean
+        get() = inFlightCapturesCount >= maxInFlightCaptures
+
+    /**
+     * Whether a capture started now runs on the current camera session: the camera is running, the
+     * session is not restarting, and there is capacity for another still image capture.
+     */
+    val canStartCapture: Boolean
+        get() = isCameraRunning && !isSessionRestarting && !isCaptureAtCapacity
+}
+
+/**
+ * Represents the runtime state of a capture sub-mode during a camera session.
+ */
+sealed interface CaptureSubModeState {
+    /**
+     * No capture sub-mode is active, or the active sub-mode is running without errors.
+     */
+    data object Idle : CaptureSubModeState
+
+    /**
+     * An error occurred while resolving or binding [subModeId], causing the session to fall back
+     * to the base camera.
+     *
+     * @param subModeId The [CaptureSubModeId] that failed.
+     * @param error The [Throwable] that caused the failure.
+     */
+    data class Error(val subModeId: CaptureSubModeId, val error: Throwable?) : CaptureSubModeState
+}
 
 /**
  * Contains debugging information about the camera.

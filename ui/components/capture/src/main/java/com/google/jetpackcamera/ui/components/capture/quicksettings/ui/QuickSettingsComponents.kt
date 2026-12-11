@@ -17,8 +17,6 @@ package com.google.jetpackcamera.ui.components.capture.quicksettings.ui
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -37,7 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,19 +45,22 @@ import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CaptureMode
@@ -77,6 +78,8 @@ import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_FLASH_O
 import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_FLASH_OPTION_ON
 import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_HDR_OPTION_OFF
 import com.google.jetpackcamera.ui.components.capture.BTN_QUICK_SETTINGS_HDR_OPTION_ON
+import com.google.jetpackcamera.ui.components.capture.IndicatorPillIcon
+import com.google.jetpackcamera.ui.components.capture.LocalCameraControlBackgroundStyle
 import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_DROP_DOWN
 import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_RATIO_1_1_BUTTON
 import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_RATIO_3_4_BUTTON
@@ -87,16 +90,24 @@ import com.google.jetpackcamera.ui.components.capture.ROW_QUICK_SETTINGS_CAPTURE
 import com.google.jetpackcamera.ui.components.capture.ROW_QUICK_SETTINGS_FLASH
 import com.google.jetpackcamera.ui.components.capture.ROW_QUICK_SETTINGS_HDR
 import com.google.jetpackcamera.ui.components.capture.SETTINGS_BUTTON
+import com.google.jetpackcamera.ui.components.capture.containerColor
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutDefaults
+import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutSolution
 import com.google.jetpackcamera.ui.components.capture.quicksettings.CameraAspectRatio
 import com.google.jetpackcamera.ui.components.capture.quicksettings.CameraCaptureMode
 import com.google.jetpackcamera.ui.components.capture.quicksettings.CameraDynamicRange
 import com.google.jetpackcamera.ui.components.capture.quicksettings.CameraFlashMode
 import com.google.jetpackcamera.ui.components.capture.quicksettings.QuickSettingsEnum
+import com.google.jetpackcamera.ui.components.capture.rememberLastNonNull
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
+
+private object Tokens {
+    val SettingRowLabelEndPadding = 12.dp
+}
 
 // ////////////////////////////////////////////////////
 //
@@ -104,20 +115,40 @@ import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
 //
 // ////////////////////////////////////////////////////
 /**
- * Button to toggle open quick settings.
+ * Circular medium icon button (`56.dp × 56.dp` at full scale) that toggles the quick settings
+ * panel.
+ *
+ * The container background adapts to viewfinder overlap via [LocalCameraControlBackgroundStyle]
+ * (`20%` white over a black background, `60%` black over the viewfinder). When disabled, the
+ * container keeps its overlap-aware background color while the icon dims to `38%` opacity. Both
+ * container and icon scale down uniformly when the adaptive layout solver compacts the bottom
+ * toolbar row.
  *
  * @param isOpen Whether the quick settings panel is currently open.
- * @param modifier The modifier for this component.
  * @param onClick The behavior for when this button is clicked.
+ * @param modifier The modifier for this component.
+ * @param enabled Whether this button is enabled.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ToggleQuickSettingsButton(isOpen: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val buttonSize = IconButtonDefaults.mediumContainerSize(
-        IconButtonDefaults.IconButtonWidthOption.Narrow
+fun ToggleQuickSettingsButton(
+    isOpen: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val layoutSolution = LocalCameraLayoutSolution.current
+    val toolbarScale = layoutSolution?.toolbarHeight?.let { toolbarHeight ->
+        (toolbarHeight / CameraLayoutDefaults.BottomToolbarHeight).coerceIn(0f, 1f)
+    } ?: 1f
+    val baseButtonSize = IconButtonDefaults.mediumContainerSize()
+    val buttonSize = DpSize(
+        width = baseButtonSize.width * toolbarScale,
+        height = baseButtonSize.height * toolbarScale
     )
     val openDescription = stringResource(R.string.quick_settings_toggle_open_description)
     val closedDescription = stringResource(R.string.quick_settings_toggle_closed_description)
+    val containerColor = LocalCameraControlBackgroundStyle.current.containerColor
     IconButton(
         modifier = modifier
             .size(buttonSize)
@@ -131,14 +162,18 @@ fun ToggleQuickSettingsButton(isOpen: Boolean, onClick: () -> Unit, modifier: Mo
                 }
             },
         onClick = onClick,
+        enabled = enabled,
         colors = IconButtonDefaults.iconButtonColors(
             // Set the background color of the button
-            containerColor = Color.White.copy(alpha = 0.08f),
+            containerColor = containerColor,
             // Set the color of the icon inside the button
-            contentColor = Color.White
+            contentColor = Color.White,
+            disabledContainerColor = containerColor,
+            disabledContentColor = Color.White.copy(alpha = 0.38f)
         )
     ) {
         Icon(
+            modifier = Modifier.size(IconButtonDefaults.mediumIconSize * toolbarScale),
             painter = painterResource(R.drawable.settings_photo_camera_icon),
             contentDescription = null
         )
@@ -159,6 +194,10 @@ internal fun QuickNavSettings(onNavigateToSettings: () -> Unit, modifier: Modifi
         Button(
             modifier = Modifier.testTag(SETTINGS_BUTTON),
             onClick = onNavigateToSettings,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primaryFixed,
+                contentColor = MaterialTheme.colorScheme.onPrimaryFixed
+            ),
             content = { Text(text = stringResource(R.string.quick_settings_more_text)) }
         )
     }
@@ -169,7 +208,8 @@ internal fun QuickNavSettings(onNavigateToSettings: () -> Unit, modifier: Modifi
  *
  * @param modifier The [Modifier] to be applied to this row.
  * @param onSetCaptureMode Callback invoked when a new capture mode is selected.
- * @param captureModeUiState The current [CaptureModeUiState] representing available and selected modes.
+ * @param captureModeUiState The current [CaptureModeUiState] representing available and selected
+ * modes.
  */
 @Composable
 internal fun CaptureModeRow(
@@ -210,10 +250,12 @@ internal fun CaptureModeRow(
 }
 
 /**
- * A row component in the quick settings menu that allows the user to toggle HDR (High Dynamic Range) settings.
+ * A row component in the quick settings menu that allows the user to toggle HDR (High Dynamic
+ * Range) settings.
  *
  * @param modifier The [Modifier] to be applied to this row.
- * @param onClick Callback invoked when HDR is toggled, providing the selected [DynamicRange] and [ImageOutputFormat].
+ * @param onClick Callback invoked when HDR is toggled, providing the selected [DynamicRange] and
+ * [ImageOutputFormat].
  * @param hdrUiState The current [HdrUiState] representing HDR availability and selection.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -256,7 +298,7 @@ internal fun HdrRow(
         enumMapper = { hdrEnabled ->
             if (hdrEnabled) CameraDynamicRange.HDR else CameraDynamicRange.SDR
         },
-        isItemEnabled = { isSupported }
+        isItemEnabled = { item -> !item.value || isSupported }
     )
 }
 
@@ -265,7 +307,8 @@ internal fun HdrRow(
  *
  * @param modifier The [Modifier] to be applied to this row.
  * @param onSetAspectRatio Callback invoked when a new aspect ratio is selected.
- * @param aspectRatioUiState The current [AspectRatioUiState] representing available and selected aspect ratios.
+ * @param aspectRatioUiState The current [AspectRatioUiState] representing available and selected
+ * aspect ratios.
  */
 @Composable
 internal fun AspectRatioRow(
@@ -274,12 +317,14 @@ internal fun AspectRatioRow(
     aspectRatioUiState: AspectRatioUiState
 ) {
     if (aspectRatioUiState is AspectRatioUiState.Available) {
+        val currentAspectRatio = aspectRatioUiState.selectedAspectRatio.toCameraAspectRatio()
         QuickSettingsListRow(
             modifier = modifier.testTag(ROW_QUICK_SETTINGS_ASPECT_RATIO),
             title = stringResource(id = R.string.quick_settings_title_aspect_ratio),
             stateSubtitle = stringResource(
                 id = aspectRatioUiState.selectedAspectRatio.toSubtitleStringRes()
             ),
+            stateContentDescription = stringResource(currentAspectRatio.getDescriptionResId()),
             items = aspectRatioUiState.availableAspectRatios,
             selectedItem = aspectRatioUiState.selectedAspectRatio,
             onItemClick = onSetAspectRatio,
@@ -290,13 +335,7 @@ internal fun AspectRatioRow(
                     AspectRatio.ONE_ONE -> QUICK_SETTINGS_RATIO_1_1_BUTTON
                 }
             },
-            enumMapper = { ratio ->
-                when (ratio) {
-                    AspectRatio.THREE_FOUR -> CameraAspectRatio.THREE_FOUR
-                    AspectRatio.NINE_SIXTEEN -> CameraAspectRatio.NINE_SIXTEEN
-                    AspectRatio.ONE_ONE -> CameraAspectRatio.ONE_ONE
-                }
-            }
+            enumMapper = AspectRatio::toCameraAspectRatio
         )
     }
 }
@@ -306,7 +345,8 @@ internal fun AspectRatioRow(
  *
  * @param modifier The [Modifier] to be applied to this row.
  * @param onSetFlashMode Callback invoked when a new flash mode is selected.
- * @param flashModeUiState The current [FlashModeUiState] representing available and selected flash modes.
+ * @param flashModeUiState The current [FlashModeUiState] representing available and selected flash
+ * modes.
  */
 @Composable
 internal fun FlashRow(
@@ -366,6 +406,7 @@ private fun <T> QuickSettingsListRow(
     enumMapper: (T) -> QuickSettingsEnum,
     testTagMapper: (T) -> String,
     modifier: Modifier = Modifier,
+    stateContentDescription: String? = null,
     isItemEnabled: (
         SingleSelectableUiState<T>
     ) -> Boolean = { it is SingleSelectableUiState.SelectableUi }
@@ -373,7 +414,8 @@ private fun <T> QuickSettingsListRow(
     SettingRow(
         modifier = modifier,
         title = title,
-        stateSubtitle = stateSubtitle
+        stateSubtitle = stateSubtitle,
+        stateContentDescription = stateContentDescription
     ) {
         items.forEachIndexed { index, selectableItem ->
             val value = selectableItem.value
@@ -407,27 +449,34 @@ private fun SettingRow(
     title: String,
     stateSubtitle: String,
     modifier: Modifier = Modifier,
+    stateContentDescription: String? = null,
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(2.dp),
     buttons: @Composable RowScope.() -> Unit
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp, horizontal = 16.dp),
+            .padding(vertical = 4.dp, horizontal = 16.dp)
+            .semantics { isTraversalGroup = true },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
+                .padding(end = Tokens.SettingRowLabelEndPadding)
                 .semantics(mergeDescendants = true) {}
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                style = MaterialTheme.typography.labelMedium
             )
             Text(
+                modifier = if (stateContentDescription != null) {
+                    Modifier.semantics { contentDescription = stateContentDescription }
+                } else {
+                    Modifier
+                },
                 text = stateSubtitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primaryFixed
@@ -435,6 +484,7 @@ private fun SettingRow(
         }
 
         Row(
+            modifier = Modifier.selectableGroup(),
             horizontalArrangement = horizontalArrangement,
             verticalAlignment = Alignment.CenterVertically,
             content = buttons
@@ -470,7 +520,8 @@ private fun QuickSettingToggleSelectorButton(
  * @param accessibilityText The content description for accessibility purposes.
  * @param painter The [Painter] for the icon displayed inside the button.
  * @param modifier The [Modifier] to be applied to this composable.
- * @param isSelected A boolean indicating whether the button is currently in a highlighted (selected) state.
+ * @param isSelected A boolean indicating whether the button is currently in a highlighted
+ * (selected) state.
  * @param enabled A boolean indicating whether the button is interactive.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -486,16 +537,17 @@ private fun QuickSettingToggleSelectorButton(
 ) {
     ToggleButton(
         modifier = modifier
-            .minimumInteractiveComponentSize(),
+            .minimumInteractiveComponentSize()
+            .semantics { role = Role.RadioButton },
         checked = isSelected,
         enabled = enabled,
         onCheckedChange = { _ -> onClick() },
         shapes = shapes,
         colors = ToggleButtonDefaults.colors(
             containerColor = MaterialTheme.colorScheme.onSecondaryFixedVariant,
-            checkedContainerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimary
+            checkedContainerColor = MaterialTheme.colorScheme.primaryFixed,
+            contentColor = MaterialTheme.colorScheme.secondaryFixed,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimaryFixed
         ),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
     ) {
@@ -516,23 +568,23 @@ private fun QuickSettingToggleSelectorButton(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HdrIndicator(hdrUiState: HdrUiState, modifier: Modifier = Modifier) {
-    val enum =
-        if (hdrUiState is HdrUiState.Available &&
+    val isHdrActive =
+        hdrUiState is HdrUiState.Available &&
             hdrUiState.isSupported &&
             (
                 hdrUiState.selectedDynamicRange == DEFAULT_HDR_DYNAMIC_RANGE ||
                     hdrUiState.selectedImageFormat == DEFAULT_HDR_IMAGE_OUTPUT
                 )
-        ) {
-            CameraDynamicRange.HDR
-        } else {
-            CameraDynamicRange.SDR
-        }
-    Icon(
-        modifier = modifier.size(IconButtonDefaults.smallIconSize),
-        painter = enum.getPainter(),
-        contentDescription = stringResource(enum.getDescriptionResId())
-    )
+    IndicatorPillIcon(
+        visible = isHdrActive,
+        modifier = modifier
+    ) {
+        Icon(
+            modifier = Modifier.size(IconButtonDefaults.smallIconSize),
+            painter = CameraDynamicRange.HDR.getPainter(),
+            contentDescription = stringResource(CameraDynamicRange.HDR.getDescriptionResId())
+        )
+    }
 }
 
 /**
@@ -543,21 +595,24 @@ fun HdrIndicator(hdrUiState: HdrUiState, modifier: Modifier = Modifier) {
  */
 @Composable
 fun FlashModeIndicator(flashModeUiState: FlashModeUiState, modifier: Modifier = Modifier) {
-    when (flashModeUiState) {
-        is FlashModeUiState.Unavailable ->
-            TopBarQuickSettingIcon(
-                modifier = modifier,
-                enum = CameraFlashMode.OFF,
-                enabled = false
-            )
-
-        is FlashModeUiState.Available ->
-            TopBarQuickSettingIcon(
-                modifier = modifier,
-                enum = flashModeUiState.selectedFlashMode.toCameraFlashMode(
-                    flashModeUiState.isLowLightBoostActive
-                )
-            )
+    val activeFlashMode = if (
+        flashModeUiState is FlashModeUiState.Available &&
+        flashModeUiState.selectedFlashMode != FlashMode.OFF
+    ) {
+        flashModeUiState.selectedFlashMode.toCameraFlashMode(
+            flashModeUiState.isLowLightBoostActive
+        )
+    } else {
+        null
+    }
+    val displayedFlashMode = rememberLastNonNull(activeFlashMode)
+    IndicatorPillIcon(
+        visible = activeFlashMode != null,
+        modifier = modifier
+    ) {
+        if (displayedFlashMode != null) {
+            TopBarQuickSettingIcon(enum = displayedFlashMode)
+        }
     }
 }
 
@@ -566,29 +621,12 @@ fun FlashModeIndicator(flashModeUiState: FlashModeUiState, modifier: Modifier = 
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TopBarQuickSettingIcon(
-    enum: QuickSettingsEnum,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit = {}
-) {
-    val contentColor = Color.White.let {
-        if (!enabled) it.copy(alpha = 0.38f) else it
-    }
-    CompositionLocalProvider(LocalContentColor provides contentColor) {
-        Icon(
-            painter = enum.getPainter(),
-            contentDescription = stringResource(id = enum.getDescriptionResId()),
-            modifier = modifier
-                .size(IconButtonDefaults.smallIconSize)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                    enabled = enabled
-                )
-        )
-    }
+private fun TopBarQuickSettingIcon(enum: QuickSettingsEnum, modifier: Modifier = Modifier) {
+    Icon(
+        painter = enum.getPainter(),
+        contentDescription = stringResource(id = enum.getDescriptionResId()),
+        modifier = modifier.size(IconButtonDefaults.smallIconSize)
+    )
 }
 
 private fun FlashMode.toCameraFlashMode(isActive: Boolean) = when (this) {
@@ -601,6 +639,12 @@ private fun FlashMode.toCameraFlashMode(isActive: Boolean) = when (this) {
             false -> CameraFlashMode.LOW_LIGHT_BOOST_INACTIVE
         }
     }
+}
+
+private fun AspectRatio.toCameraAspectRatio(): CameraAspectRatio = when (this) {
+    AspectRatio.THREE_FOUR -> CameraAspectRatio.THREE_FOUR
+    AspectRatio.NINE_SIXTEEN -> CameraAspectRatio.NINE_SIXTEEN
+    AspectRatio.ONE_ONE -> CameraAspectRatio.ONE_ONE
 }
 
 @StringRes
@@ -716,4 +760,46 @@ private fun PreviewSettingRowDark() {
             }
         }
     }
+}
+
+/**
+ * Shows a [ToggleQuickSettingsButton] over a gray gradient, using the
+ * [LocalCameraControlBackgroundStyle] provided by the caller.
+ *
+ * @param enabled whether the button is interactive. When `false`, the container keeps its
+ * overlap-aware background color while the icon is dimmed.
+ */
+@Composable
+private fun PreviewToggleQuickSettingsButton(enabled: Boolean = true) {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        Box(
+            modifier = Modifier
+                .background(Brush.verticalGradient(colors = listOf(Color.Gray, Color.DarkGray)))
+                .padding(8.dp)
+        ) {
+            ToggleQuickSettingsButton(
+                isOpen = false,
+                onClick = {},
+                enabled = enabled
+            )
+        }
+    }
+}
+
+/**
+ * Preview of the [ToggleQuickSettingsButton] in its enabled state.
+ */
+@Preview
+@Composable
+internal fun ToggleQuickSettingsButtonEnabledPreview() {
+    PreviewToggleQuickSettingsButton(enabled = true)
+}
+
+/**
+ * Preview of the [ToggleQuickSettingsButton] in its disabled state.
+ */
+@Preview
+@Composable
+internal fun ToggleQuickSettingsButtonDisabledPreview() {
+    PreviewToggleQuickSettingsButton(enabled = false)
 }

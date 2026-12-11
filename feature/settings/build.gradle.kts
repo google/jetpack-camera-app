@@ -59,6 +59,7 @@ android {
 
     @Suppress("UnstableApiUsage")
     testOptions {
+        unitTests.isIncludeAndroidResources = true
         managedDevices {
             localDevices {
                 create("pixel2Api28") {
@@ -94,6 +95,9 @@ dependencies {
 
     // Compose - Testing
     androidTestImplementation(libs.compose.junit)
+    debugImplementation(libs.compose.test.manifest)
+    testImplementation(libs.compose.test.manifest)
+    testImplementation(libs.compose.junit)
 
     // Testing
     testImplementation(libs.junit)
@@ -102,11 +106,14 @@ dependencies {
     testImplementation(libs.androidx.rules)
     testImplementation(libs.truth)
     testImplementation(libs.robolectric)
-    testImplementation(project(":core:settings:datastore-prefs"))
-    testImplementation(project(":core:settings:datastore-prefs:testing"))
-    testImplementation(libs.androidx.datastore.preferences)
+    testImplementation(project(":data:settings:testing"))
+    testImplementation(project(":core:location:testing"))
+    androidTestImplementation(project(":data:settings:testing"))
+    androidTestImplementation(project(":core:location:testing"))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.compose.accessibility)
+    androidTestImplementation(libs.accessibility.test.framework)
     androidTestImplementation(libs.truth)
 
     implementation(libs.androidx.core.ktx)
@@ -123,12 +130,11 @@ dependencies {
 
     implementation(project(":data:settings"))
     implementation(project(":core:settings"))
-    androidTestImplementation(project(":core:settings:datastore-prefs"))
-    androidTestImplementation(project(":core:settings:datastore-prefs:testing"))
-    androidTestImplementation(libs.androidx.datastore.preferences)
     implementation(project(":core:model"))
     implementation(project(":core:camera"))
     implementation(project(":core:camera:effects:single-stream"))
+    implementation(project(":core:location"))
+    implementation(project(":core:location:location-di"))
 }
 
 // Allow references to generated code

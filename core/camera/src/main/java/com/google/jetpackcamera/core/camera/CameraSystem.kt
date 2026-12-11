@@ -16,19 +16,22 @@
 package com.google.jetpackcamera.core.camera
 
 import android.content.ContentResolver
+import android.location.Location
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.SurfaceRequest
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CameraZoomRatio
 import com.google.jetpackcamera.model.CaptureMode
-import com.google.jetpackcamera.model.ConcurrentCameraMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.DynamicRange
+import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
+import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.SaveLocation
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.TestPattern
@@ -49,6 +52,7 @@ interface CameraSystem {
      */
     suspend fun initialize(
         cameraAppSettings: CameraAppSettings,
+        externalCaptureMode: ExternalCaptureMode = ExternalCaptureMode.Standard,
         cameraPropertiesJSONCallback: (result: String) -> Unit
     )
 
@@ -74,12 +78,14 @@ interface CameraSystem {
      *
      * @param contentResolver The [ContentResolver] to use for saving the image.
      * @param saveLocation The location to save the captured image.
+     * @param location The geographic [Location] to attach to image EXIF metadata, or `null` to omit.
      * @param onCaptureStarted A callback that is invoked when the capture starts.
      * @return An [ImageCapture.OutputFileResults] object containing the result of the capture.
      */
     suspend fun takePicture(
         contentResolver: ContentResolver,
         saveLocation: SaveLocation,
+        location: Location? = null,
         onCaptureStarted: (() -> Unit) = {}
     ): ImageCapture.OutputFileResults
 
@@ -87,10 +93,12 @@ interface CameraSystem {
      * Starts video recording.
      *
      * @param saveLocation The location to save the recorded video.
+     * @param location The geographic [Location] to attach to video ISO-6709 metadata, or `null` to omit.
      * @param onVideoRecord A callback to handle video recording events.
      */
     suspend fun startVideoRecording(
         saveLocation: SaveLocation,
+        location: Location? = null,
         onVideoRecord: (OnVideoRecordEvent) -> Unit
     )
 
@@ -175,6 +183,13 @@ interface CameraSystem {
     suspend fun setVideoQuality(videoQuality: VideoQuality)
 
     /**
+     * Sets whether captured photos and videos are mirrored.
+     *
+     * @param mirrorMode The [MirrorMode] to set.
+     */
+    suspend fun setMirrorMode(mirrorMode: MirrorMode)
+
+    /**
      * Sets the low light boost priority.
      *
      * @param lowLightBoostPriority The [LowLightBoostPriority] to set.
@@ -218,13 +233,6 @@ interface CameraSystem {
     fun setDeviceRotation(deviceRotation: DeviceRotation)
 
     /**
-     * Sets the concurrent camera mode.
-     *
-     * @param concurrentCameraMode The [ConcurrentCameraMode] to set.
-     */
-    suspend fun setConcurrentCameraMode(concurrentCameraMode: ConcurrentCameraMode)
-
-    /**
      * Sets the image output format.
      *
      * @param imageFormat The [ImageOutputFormat] to set.
@@ -265,6 +273,25 @@ interface CameraSystem {
      * @param captureMode The [CaptureMode] to set.
      */
     suspend fun setCaptureMode(captureMode: CaptureMode)
+
+    /**
+     * Sets the active capture sub-mode for the camera.
+     *
+     * The capture mode is never changed by this call; set it with [setCaptureMode] first. If the
+     * sub-mode's parent capture mode doesn't match, or the sub-mode is unsupported or incompatible
+     * with the current settings, the default sub-mode is used instead.
+     *
+     * While a sub-mode is active, its feature policy applies. When it ends, settings the policy
+     * changed return to their earlier values, or to the values last set during the sub-mode.
+     *
+     * @param captureSubModeId The [CaptureSubModeId] to set.
+     */
+    suspend fun setCaptureSubMode(captureSubModeId: CaptureSubModeId)
+
+    /**
+     * Clears any currently active camera error from [CameraState].
+     */
+    fun clearCameraError()
 
     /**
      * Represents the events required for screen flash.
@@ -313,6 +340,7 @@ interface CameraSystem {
                 cameraSystem::setMaxVideoDuration
             )
             applyDiff(new, CameraAppSettings::videoQuality, cameraSystem::setVideoQuality)
+            applyDiff(new, CameraAppSettings::mirrorMode, cameraSystem::setMirrorMode)
             applyDiff(new, CameraAppSettings::dynamicRange, cameraSystem::setDynamicRange)
             applyDiff(new, CameraAppSettings::imageFormat, cameraSystem::setImageFormat)
             applyDiff(new, CameraAppSettings::audioEnabled, cameraSystem::setAudioEnabled)
@@ -323,8 +351,8 @@ interface CameraSystem {
             )
             applyDiff(
                 new,
-                CameraAppSettings::concurrentCameraMode,
-                cameraSystem::setConcurrentCameraMode
+                CameraAppSettings::captureSubModeId,
+                cameraSystem::setCaptureSubMode
             )
         }
     }

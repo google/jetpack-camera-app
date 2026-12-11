@@ -16,6 +16,7 @@
 package com.google.jetpackcamera.settings.ui
 
 import android.content.res.Configuration
+import android.icu.text.MessageFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
@@ -59,15 +61,13 @@ import androidx.compose.ui.text.toUpperCase
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.jetpackcamera.core.camera.effects.SingleStreamEffectKey
 import com.google.jetpackcamera.model.AspectRatio
-import com.google.jetpackcamera.model.CameraEffectId
-import com.google.jetpackcamera.model.ConcurrentCameraMode
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
-import com.google.jetpackcamera.model.NONE_EFFECT_ID
+import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.TARGET_FPS_15
 import com.google.jetpackcamera.model.TARGET_FPS_30
@@ -77,16 +77,17 @@ import com.google.jetpackcamera.model.UNLIMITED_VIDEO_DURATION
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.AspectRatioUiState
 import com.google.jetpackcamera.settings.AudioUiState
-import com.google.jetpackcamera.settings.CameraEffectUiState
-import com.google.jetpackcamera.settings.ConcurrentCameraUiState
 import com.google.jetpackcamera.settings.DarkModeUiState
 import com.google.jetpackcamera.settings.DisabledRationale
 import com.google.jetpackcamera.settings.FIVE_SECONDS_DURATION
 import com.google.jetpackcamera.settings.FlashUiState
 import com.google.jetpackcamera.settings.FlipLensUiState
 import com.google.jetpackcamera.settings.FpsUiState
+import com.google.jetpackcamera.settings.GridTypeUiState
+import com.google.jetpackcamera.settings.LocationUiState
 import com.google.jetpackcamera.settings.LowLightBoostPriorityUiState
 import com.google.jetpackcamera.settings.MaxVideoDurationUiState
+import com.google.jetpackcamera.settings.MirrorModeUiState
 import com.google.jetpackcamera.settings.R
 import com.google.jetpackcamera.settings.SIXTY_SECONDS_DURATION
 import com.google.jetpackcamera.settings.SingleSelectableState
@@ -188,6 +189,61 @@ fun DarkModeSetting(
     )
 }
 
+/**
+ * Setting row and dialog for selecting the composition grid drawn over the camera preview.
+ *
+ * @param gridTypeUiState The current [GridTypeUiState].
+ * @param setGridType Callback invoked with the [GridType] selected in the dialog.
+ * @param modifier The [Modifier] applied to the setting row.
+ */
+@Composable
+fun GridTypeSetting(
+    gridTypeUiState: GridTypeUiState,
+    setGridType: (GridType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentGridType = when (gridTypeUiState) {
+        is GridTypeUiState.Enabled -> gridTypeUiState.currentGridType
+    }
+    BasicPopupSetting(
+        modifier = modifier.testTag(BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG),
+        title = stringResource(id = R.string.grid_type_title),
+        leadingIcon = null,
+        enabled = true,
+        description = gridTypeLabel(currentGridType),
+        popupContents = {
+            Column(Modifier.selectableGroup()) {
+                for (gridType in GridType.entries) {
+                    SingleChoiceSelector(
+                        modifier = Modifier.testTag(gridType.optionTestTag()),
+                        text = gridTypeLabel(gridType),
+                        selected = currentGridType == gridType,
+                        enabled = true,
+                        onClick = { setGridType(gridType) }
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun gridTypeLabel(gridType: GridType): String = when (gridType) {
+    GridType.NONE -> stringResource(id = R.string.grid_type_selector_none)
+    GridType.THREE_BY_THREE ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows, 3, 3)
+    GridType.FOUR_BY_FOUR ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows, 4, 4)
+    GridType.GOLDEN_RATIO -> stringResource(id = R.string.grid_type_selector_golden_ratio)
+}
+
+private fun GridType.optionTestTag(): String = when (this) {
+    GridType.NONE -> BTN_DIALOG_GRID_TYPE_OPTION_NONE_TAG
+    GridType.THREE_BY_THREE -> BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG
+    GridType.FOUR_BY_FOUR -> BTN_DIALOG_GRID_TYPE_OPTION_FOUR_BY_FOUR_TAG
+    GridType.GOLDEN_RATIO -> BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
+}
+
 @Composable
 fun DefaultCameraFacing(
     modifier: Modifier = Modifier,
@@ -247,10 +303,7 @@ fun FlashModeSetting(
                 )
             }
 
-            is FlashUiState.Disabled -> stringResource(
-                flashUiState.disabledRationale.reasonTextResId,
-                stringResource(flashUiState.disabledRationale.affectedSettingNameResId)
-            )
+            is FlashUiState.Disabled -> disabledRationaleString(flashUiState.disabledRationale)
         },
         popupContents = {
             if (flashUiState is FlashUiState.Enabled) {
@@ -259,8 +312,7 @@ fun FlashModeSetting(
                         modifier = Modifier.testTag(BTN_DIALOG_FLASH_OPTION_AUTO_TAG),
                         text = stringResource(id = R.string.flash_mode_selector_auto),
                         selected = flashUiState.currentFlashMode == FlashMode.AUTO,
-                        enabled = flashUiState.autoSelectableState is
-                            SingleSelectableState.Selectable,
+                        selectableState = flashUiState.autoSelectableState,
                         onClick = { setFlashMode(FlashMode.AUTO) }
                     )
 
@@ -268,8 +320,7 @@ fun FlashModeSetting(
                         modifier = Modifier.testTag(BTN_DIALOG_FLASH_OPTION_ON_TAG),
                         text = stringResource(id = R.string.flash_mode_selector_on),
                         selected = flashUiState.currentFlashMode == FlashMode.ON,
-                        enabled = flashUiState.onSelectableState is
-                            SingleSelectableState.Selectable,
+                        selectableState = flashUiState.onSelectableState,
                         onClick = { setFlashMode(FlashMode.ON) }
                     )
 
@@ -277,8 +328,7 @@ fun FlashModeSetting(
                         modifier = Modifier.testTag(BTN_DIALOG_FLASH_OPTION_LLB_TAG),
                         text = stringResource(id = R.string.flash_mode_selector_llb),
                         selected = flashUiState.currentFlashMode == FlashMode.LOW_LIGHT_BOOST,
-                        enabled = flashUiState.lowLightSelectableState is
-                            SingleSelectableState.Selectable,
+                        selectableState = flashUiState.lowLightSelectableState,
                         onClick = { setFlashMode(FlashMode.LOW_LIGHT_BOOST) }
                     )
 
@@ -295,6 +345,16 @@ fun FlashModeSetting(
     )
 }
 
+/**
+ * A setting item that opens a single-choice dialog for selecting the camera [AspectRatio].
+ *
+ * The row displays the currently selected ratio as its description, and the dialog presents
+ * the available aspect ratios (3:4, 1:1, 9:16) as radio button options.
+ *
+ * @param aspectRatioUiState The current [AspectRatioUiState] containing the selected aspect ratio.
+ * @param setAspectRatio Callback invoked when the user selects a new [AspectRatio].
+ * @param modifier [Modifier] to be applied to the setting row.
+ */
 @Composable
 fun AspectRatioSetting(
     aspectRatioUiState: AspectRatioUiState,
@@ -305,13 +365,8 @@ fun AspectRatioSetting(
         modifier = modifier.testTag(BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO_TAG),
         title = stringResource(id = R.string.aspect_ratio_title),
         leadingIcon = null,
-        description =
-        if (aspectRatioUiState is AspectRatioUiState.Enabled) {
-            when (aspectRatioUiState.currentAspectRatio) {
-                AspectRatio.NINE_SIXTEEN -> stringResource(
-                    id = R.string.aspect_ratio_description_9_16
-                )
-
+        description = when (aspectRatioUiState) {
+            is AspectRatioUiState.Enabled -> when (aspectRatioUiState.currentAspectRatio) {
                 AspectRatio.THREE_FOUR -> stringResource(
                     id = R.string.aspect_ratio_description_3_4
                 )
@@ -319,91 +374,41 @@ fun AspectRatioSetting(
                 AspectRatio.ONE_ONE -> stringResource(
                     id = R.string.aspect_ratio_description_1_1
                 )
-            }
-        } else {
-            TODO("aspect ratio currently has no disabled criteria")
-        },
-        enabled = true,
-        popupContents = {
-            Column(Modifier.selectableGroup()) {
-                SingleChoiceSelector(
-                    modifier = Modifier.testTag(BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_TAG),
-                    text = stringResource(id = R.string.aspect_ratio_selector_9_16),
-                    selected = aspectRatioUiState.currentAspectRatio == AspectRatio.NINE_SIXTEEN,
-                    enabled = true,
-                    onClick = { setAspectRatio(AspectRatio.NINE_SIXTEEN) }
-                )
-                SingleChoiceSelector(
-                    modifier = Modifier.testTag(BTN_DIALOG_ASPECT_RATIO_OPTION_3_4_TAG),
-                    text = stringResource(id = R.string.aspect_ratio_selector_3_4),
-                    selected = aspectRatioUiState.currentAspectRatio == AspectRatio.THREE_FOUR,
-                    enabled = true,
-                    onClick = { setAspectRatio(AspectRatio.THREE_FOUR) }
-                )
-                SingleChoiceSelector(
-                    modifier = Modifier.testTag(BTN_DIALOG_ASPECT_RATIO_OPTION_1_1_TAG),
-                    text = stringResource(id = R.string.aspect_ratio_selector_1_1),
-                    selected = aspectRatioUiState.currentAspectRatio == AspectRatio.ONE_ONE,
-                    enabled = true,
-                    onClick = { setAspectRatio(AspectRatio.ONE_ONE) }
-                )
-            }
-        }
-    )
-}
 
-@Composable
-fun CameraEffectSetting(
-    cameraEffectUiState: CameraEffectUiState,
-    setCameraEffect: (CameraEffectId) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    BasicPopupSetting(
-        modifier = modifier.testTag(BTN_OPEN_DIALOG_SETTING_STREAM_CONFIG_TAG),
-        title = stringResource(id = R.string.stream_config_title),
-        leadingIcon = null,
-        enabled = cameraEffectUiState is CameraEffectUiState.Enabled,
-        description = when (cameraEffectUiState) {
-            is CameraEffectUiState.Enabled -> {
-                if (cameraEffectUiState.currentCameraEffect == NONE_EFFECT_ID) {
-                    stringResource(id = R.string.stream_config_description_multi_stream)
-                } else {
-                    stringResource(id = R.string.stream_config_description_single_stream)
-                }
+                AspectRatio.NINE_SIXTEEN -> stringResource(
+                    id = R.string.aspect_ratio_description_9_16
+                )
             }
 
-            is CameraEffectUiState.Disabled -> {
-                disabledRationaleString(disabledRationale = cameraEffectUiState.disabledRationale)
-            }
+            is AspectRatioUiState.Disabled ->
+                disabledRationaleString(aspectRatioUiState.disabledRationale)
         },
+        enabled = aspectRatioUiState is AspectRatioUiState.Enabled,
         popupContents = {
-            Column(Modifier.selectableGroup()) {
-                if (cameraEffectUiState is CameraEffectUiState.Enabled) {
+            if (aspectRatioUiState is AspectRatioUiState.Enabled) {
+                Column(Modifier.selectableGroup()) {
                     SingleChoiceSelector(
-                        modifier = Modifier.testTag(
-                            BTN_DIALOG_STREAM_CONFIG_OPTION_MULTI_STREAM_CAPTURE_TAG
-                        ),
-                        text = stringResource(
-                            id = R.string.stream_config_selector_multi_stream
-                        ),
-                        selected = cameraEffectUiState.currentCameraEffect == NONE_EFFECT_ID,
-                        enabled = true,
-                        onClick = { setCameraEffect(NONE_EFFECT_ID) }
+                        modifier = Modifier.testTag(BTN_DIALOG_ASPECT_RATIO_OPTION_3_4_TAG),
+                        text = stringResource(id = R.string.aspect_ratio_selector_3_4),
+                        selected = aspectRatioUiState.currentAspectRatio == AspectRatio.THREE_FOUR,
+                        selectableState = aspectRatioUiState.threeFourState,
+                        onClick = { setAspectRatio(AspectRatio.THREE_FOUR) }
                     )
-                    if (cameraEffectUiState.supportedEffects.contains(SingleStreamEffectKey.id)) {
-                        SingleChoiceSelector(
-                            modifier = Modifier.testTag(
-                                BTN_DIALOG_STREAM_CONFIG_OPTION_SINGLE_STREAM_TAG
-                            ),
-                            text = stringResource(
-                                id = R.string.stream_config_selector_single_stream
-                            ),
-                            selected = cameraEffectUiState.currentCameraEffect ==
-                                SingleStreamEffectKey.id,
-                            enabled = true,
-                            onClick = { setCameraEffect(SingleStreamEffectKey.id) }
-                        )
-                    }
+                    SingleChoiceSelector(
+                        modifier = Modifier.testTag(BTN_DIALOG_ASPECT_RATIO_OPTION_1_1_TAG),
+                        text = stringResource(id = R.string.aspect_ratio_selector_1_1),
+                        selected = aspectRatioUiState.currentAspectRatio == AspectRatio.ONE_ONE,
+                        selectableState = aspectRatioUiState.oneOneState,
+                        onClick = { setAspectRatio(AspectRatio.ONE_ONE) }
+                    )
+                    SingleChoiceSelector(
+                        modifier = Modifier.testTag(BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_TAG),
+                        text = stringResource(id = R.string.aspect_ratio_selector_9_16),
+                        selected = aspectRatioUiState.currentAspectRatio ==
+                            AspectRatio.NINE_SIXTEEN,
+                        selectableState = aspectRatioUiState.nineSixteenState,
+                        onClick = { setAspectRatio(AspectRatio.NINE_SIXTEEN) }
+                    )
                 }
             }
         }
@@ -490,7 +495,13 @@ fun MaxVideoDurationSetting(
         leadingIcon = null,
         description = when (val maxDuration = maxVideoDurationUiState.currentMaxDurationMillis) {
             UNLIMITED_VIDEO_DURATION -> stringResource(R.string.duration_description_none)
-            else -> stringResource(R.string.duration_description_seconds, (maxDuration / 1000))
+            else -> {
+                val seconds = (maxDuration / 1000).toInt()
+                MessageFormat.format(
+                    stringResource(R.string.duration_description_seconds),
+                    mapOf("count" to seconds)
+                )
+            }
         },
         popupContents = {
             Column(Modifier.selectableGroup()) {
@@ -512,12 +523,13 @@ fun MaxVideoDurationSetting(
                     THIRTY_SECONDS_DURATION,
                     SIXTY_SECONDS_DURATION
                 ).forEach { maxDuration ->
+                    val seconds = (maxDuration / 1000).toInt()
                     SingleChoiceSelector(
                         modifier = Modifier.testTag(getMaxVideoDurationTestTag(maxDuration)),
                         enabled = true,
-                        text = stringResource(
-                            R.string.duration_description_seconds,
-                            (maxDuration / 1000)
+                        text = MessageFormat.format(
+                            stringResource(R.string.duration_description_seconds),
+                            mapOf("count" to seconds)
                         ),
                         selected = maxVideoDurationUiState.currentMaxDurationMillis == maxDuration,
                         onClick = { setMaxDuration(maxDuration) }
@@ -572,7 +584,7 @@ fun TargetFpsSetting(
                         text = stringResource(id = R.string.fps_selector_auto),
                         selected = fpsUiState.currentSelection == TARGET_FPS_AUTO,
                         onClick = { setTargetFps(TARGET_FPS_AUTO) },
-                        enabled = fpsUiState.fpsAutoState is SingleSelectableState.Selectable
+                        selectableState = fpsUiState.fpsAutoState
                     )
                     listOf(TARGET_FPS_15, TARGET_FPS_30, TARGET_FPS_60).forEach { fpsOption ->
                         SingleChoiceSelector(
@@ -580,20 +592,10 @@ fun TargetFpsSetting(
                             text = "%d".format(fpsOption),
                             selected = fpsUiState.currentSelection == fpsOption,
                             onClick = { setTargetFps(fpsOption) },
-                            enabled = when (fpsOption) {
-                                TARGET_FPS_15 ->
-                                    fpsUiState.fpsFifteenState is
-                                        SingleSelectableState.Selectable
-
-                                TARGET_FPS_30 ->
-                                    fpsUiState.fpsThirtyState is
-                                        SingleSelectableState.Selectable
-
-                                TARGET_FPS_60 ->
-                                    fpsUiState.fpsSixtyState is
-                                        SingleSelectableState.Selectable
-
-                                else -> false
+                            selectableState = when (fpsOption) {
+                                TARGET_FPS_15 -> fpsUiState.fpsFifteenState
+                                TARGET_FPS_30 -> fpsUiState.fpsThirtyState
+                                else -> fpsUiState.fpsSixtyState
                             }
                         )
                     }
@@ -698,8 +700,7 @@ fun StabilizationSetting(
                             secondaryText = stringResource(
                                 id = R.string.stabilization_selector_auto_info
                             ),
-                            enabled = stabilizationUiState.stabilizationAutoState is
-                                SingleSelectableState.Selectable,
+                            selectableState = stabilizationUiState.stabilizationAutoState,
                             selected = stabilizationUiState.currentStabilizationMode
                                 == StabilizationMode.AUTO,
                             onClick = {
@@ -715,8 +716,7 @@ fun StabilizationSetting(
                             secondaryText = stringResource(
                                 id = R.string.stabilization_selector_on_info
                             ),
-                            enabled = stabilizationUiState.stabilizationOnState is
-                                SingleSelectableState.Selectable,
+                            selectableState = stabilizationUiState.stabilizationOnState,
                             selected = stabilizationUiState.currentStabilizationMode
                                 == StabilizationMode.ON,
                             onClick = {
@@ -736,8 +736,7 @@ fun StabilizationSetting(
                             secondaryText = stringResource(
                                 id = R.string.stabilization_selector_high_quality_info
                             ),
-                            enabled = stabilizationUiState.stabilizationHighQualityState
-                                == SingleSelectableState.Selectable,
+                            selectableState = stabilizationUiState.stabilizationHighQualityState,
 
                             selected = stabilizationUiState.currentStabilizationMode
                                 == StabilizationMode.HIGH_QUALITY,
@@ -757,8 +756,7 @@ fun StabilizationSetting(
                             secondaryText = stringResource(
                                 id = R.string.stabilization_selector_optical_info
                             ),
-                            enabled = stabilizationUiState.stabilizationOpticalState
-                                == SingleSelectableState.Selectable,
+                            selectableState = stabilizationUiState.stabilizationOpticalState,
 
                             selected = stabilizationUiState.currentStabilizationMode
                                 == StabilizationMode.OPTICAL,
@@ -824,8 +822,7 @@ fun VideoQualitySetting(
                     ),
                     selected = (videQualityUiState as VideoQualityUiState.Enabled)
                         .currentVideoQuality == VideoQuality.UNSPECIFIED,
-                    enabled = videQualityUiState.videoQualityAutoState is
-                        SingleSelectableState.Selectable,
+                    selectableState = videQualityUiState.videoQualityAutoState,
                     onClick = { setVideoQuality(VideoQuality.UNSPECIFIED) }
                 )
                 listOf(VideoQuality.SD, VideoQuality.HD, VideoQuality.FHD, VideoQuality.UHD)
@@ -839,13 +836,49 @@ fun VideoQualitySetting(
                                 )
                             ),
                             selected = videQualityUiState.currentVideoQuality == videoQuality,
-                            enabled = videQualityUiState.getSelectableState(videoQuality) is
-                                SingleSelectableState.Selectable,
+                            selectableState = videQualityUiState.getSelectableState(videoQuality),
                             onClick = { setVideoQuality(videoQuality) }
                         )
                     }
             }
         }
+    )
+}
+
+/**
+ * A settings item that renders a toggle switch for mirroring front camera photos and videos.
+ *
+ * The switch is on for any [MirrorMode] other than [MirrorMode.OFF]. Turning it on selects
+ * [MirrorMode.ON_FRONT_ONLY].
+ *
+ * @param modifier Modifier to be applied to the setting layout.
+ * @param mirrorModeUiState The current [MirrorModeUiState].
+ * @param setMirrorMode Callback invoked with the selected [MirrorMode] when the user toggles the
+ *   switch.
+ */
+@Composable
+fun MirrorFrontCameraSetting(
+    modifier: Modifier = Modifier,
+    mirrorModeUiState: MirrorModeUiState,
+    setMirrorMode: (MirrorMode) -> Unit
+) {
+    val isMirrored = when (mirrorModeUiState) {
+        is MirrorModeUiState.Enabled -> mirrorModeUiState.currentMirrorMode != MirrorMode.OFF
+    }
+    SwitchSettingUI(
+        modifier = modifier.testTag(BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG),
+        title = stringResource(id = R.string.mirror_front_camera_title),
+        description = if (isMirrored) {
+            stringResource(R.string.mirror_front_camera_description_on)
+        } else {
+            stringResource(R.string.mirror_front_camera_description_off)
+        },
+        leadingIcon = null,
+        onSwitchChanged = { on ->
+            setMirrorMode(if (on) MirrorMode.ON_FRONT_ONLY else MirrorMode.OFF)
+        },
+        settingValue = isMirrored,
+        enabled = true
     )
 }
 
@@ -882,54 +915,47 @@ fun RecordingAudioSetting(
 }
 
 /**
- * A setting component that allows the user to enable or disable concurrent camera mode.
+ * A settings item that renders a toggle switch for enabling or disabling location geotagging.
  *
- * @param modifier the [Modifier] to be applied to this setting.
- * @param concurrentCameraUiState the current UI state of the concurrent camera setting.
- * @param setConcurrentCameraMode callback to update the concurrent camera mode.
+ * @param modifier Modifier to be applied to the setting layout.
+ * @param locationUiState The current [LocationUiState] controlling title, rationale, and state.
+ * @param onLocationToggled Callback invoked when the user toggles the switch.
  */
 @Composable
-internal fun ConcurrentCameraSetting(
+fun LocationSetting(
     modifier: Modifier = Modifier,
-    concurrentCameraUiState: ConcurrentCameraUiState,
-    setConcurrentCameraMode: (ConcurrentCameraMode) -> Unit
+    locationUiState: LocationUiState,
+    onLocationToggled: (Boolean) -> Unit
 ) {
+    if (locationUiState is LocationUiState.Hidden) return
+
     SwitchSettingUI(
-        modifier = modifier.testTag(BTN_SWITCH_SETTING_CONCURRENT_CAMERA_TAG),
-        title = stringResource(id = R.string.concurrent_camera_title),
-        description = when (concurrentCameraUiState) {
-            is ConcurrentCameraUiState.Enabled -> {
-                when (concurrentCameraUiState.currentConcurrentCameraMode) {
-                    ConcurrentCameraMode.DUAL -> stringResource(
-                        R.string.concurrent_camera_description_on
-                    )
-
-                    ConcurrentCameraMode.OFF -> stringResource(
-                        R.string.concurrent_camera_description_off
-                    )
-                }
+        modifier = modifier.testTag(BTN_SWITCH_SETTING_LOCATION_TAG),
+        title = stringResource(id = R.string.location_setting_title),
+        description = when (locationUiState) {
+            is LocationUiState.Enabled.On -> {
+                stringResource(R.string.location_setting_description_on)
             }
 
-            is ConcurrentCameraUiState.Disabled -> {
-                disabledRationaleString(
-                    disabledRationale = concurrentCameraUiState.disabledRationale
-                )
+            is LocationUiState.Enabled.Off -> {
+                stringResource(R.string.location_setting_description_off)
             }
+
+            is LocationUiState.Disabled -> {
+                disabledRationaleString(disabledRationale = locationUiState.disabledRationale)
+            }
+
+            LocationUiState.Hidden -> ""
         },
         leadingIcon = null,
-        onSwitchChanged = { on ->
-            setConcurrentCameraMode(
-                if (on) ConcurrentCameraMode.DUAL else ConcurrentCameraMode.OFF
-            )
+        onSwitchChanged = onLocationToggled,
+        settingValue = when (locationUiState) {
+            is LocationUiState.Enabled.On -> true
+            is LocationUiState.Disabled,
+            is LocationUiState.Enabled.Off,
+            LocationUiState.Hidden -> false
         },
-        settingValue = when (concurrentCameraUiState) {
-            is ConcurrentCameraUiState.Enabled ->
-                concurrentCameraUiState.currentConcurrentCameraMode ==
-                    ConcurrentCameraMode.DUAL
-
-            is ConcurrentCameraUiState.Disabled -> false
-        },
-        enabled = concurrentCameraUiState is ConcurrentCameraUiState.Enabled
+        enabled = true // always clickable to allow on-demand permission prompts
     )
 }
 
@@ -982,12 +1008,12 @@ fun BasicPopupSetting(
             modifier = Modifier.semantics { testTagsAsResourceId = true },
             onDismissRequest = { popupStatus.value = false },
             confirmButton = {
-                Text(
-                    text = "Close",
-                    modifier = Modifier
-                        .testTag(CLOSE_BUTTON)
-                        .clickable { popupStatus.value = false }
-                )
+                TextButton(
+                    onClick = { popupStatus.value = false },
+                    modifier = Modifier.testTag(CLOSE_BUTTON)
+                ) {
+                    Text(text = stringResource(R.string.dialog_close))
+                }
             },
             title = { Text(text = title) },
             text = {
@@ -1040,9 +1066,7 @@ fun SwitchSettingUI(
             Switch(
                 enabled = enabled,
                 checked = settingValue,
-                onCheckedChange = { value ->
-                    onSwitchChanged(value)
-                }
+                onCheckedChange = null
             )
         }
     )
@@ -1087,6 +1111,34 @@ fun SettingUI(
 }
 
 /**
+ * A [SingleChoiceSelector] that is enabled when [selectableState] is selectable. A disabled option
+ * shows the reason it is disabled in place of [secondaryText], so it is also read by
+ * accessibility services.
+ */
+@Composable
+fun SingleChoiceSelector(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    selectableState: SingleSelectableState,
+    modifier: Modifier = Modifier,
+    secondaryText: String? = null
+) {
+    SingleChoiceSelector(
+        text = text,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        secondaryText = when (selectableState) {
+            is SingleSelectableState.Disabled ->
+                disabledRationaleString(selectableState.disabledRationale)
+            SingleSelectableState.Selectable -> secondaryText
+        },
+        enabled = selectableState is SingleSelectableState.Selectable
+    )
+}
+
+/**
  * A component for a single-choice selector for a multiple choice list
  */
 @Composable
@@ -1116,7 +1168,7 @@ fun SingleChoiceSelector(
             leadingIcon = {
                 RadioButton(
                     selected = selected,
-                    onClick = onClick,
+                    onClick = null,
                     enabled = enabled
                 )
             },
@@ -1161,12 +1213,7 @@ fun disabledRationaleString(disabledRationale: DisabledRationale): String =
             stringResource(disabledRationale.affectedSettingNameResId)
         )
 
-        is DisabledRationale.ConcurrentCameraDisabledRationale -> stringResource(
-            disabledRationale.reasonTextResId,
-            stringResource(disabledRationale.affectedSettingNameResId)
-        )
-
-        is DisabledRationale.ConcurrentCameraActiveRationale -> stringResource(
+        is DisabledRationale.PermissionLocationNotGrantedRationale -> stringResource(
             disabledRationale.reasonTextResId,
             stringResource(disabledRationale.affectedSettingNameResId)
         )
@@ -1174,6 +1221,12 @@ fun disabledRationaleString(disabledRationale: DisabledRationale): String =
         is DisabledRationale.UltraHdrUnsupportedRationale -> stringResource(
             disabledRationale.reasonTextResId,
             stringResource(disabledRationale.affectedSettingNameResId)
+        )
+
+        is DisabledRationale.CaptureSubModeActiveRationale -> stringResource(
+            disabledRationale.reasonTextResId,
+            stringResource(disabledRationale.affectedSettingNameResId),
+            stringResource(disabledRationale.captureSubModeLabelResId)
         )
     }
 

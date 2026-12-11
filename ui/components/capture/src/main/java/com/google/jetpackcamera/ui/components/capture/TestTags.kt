@@ -17,8 +17,17 @@ package com.google.jetpackcamera.ui.components.capture
 
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import com.google.jetpackcamera.model.CaptureSubModeId
+
 const val CAPTURE_BUTTON = "CaptureButton"
+internal const val CAPTURE_BUTTON_RING_BORDER = "CaptureButtonRingBorder"
 const val CAPTURE_MODE_TOGGLE_BUTTON = "CaptureModeToggleButton"
+const val CAPTURE_MODE_CAROUSEL = "CaptureModeCarousel"
+
+/** Test tag of the [CaptureModeCarousel] option that selects this sub-mode. */
+val CaptureSubModeId.carouselOptionTag: String
+    get() = "CaptureSubModeOption_$value"
+
 const val FLIP_CAMERA_BUTTON = "FlipCameraButton"
 const val SNACKBAR_NODE_TAG = "SnackbarNodeTag"
 
@@ -48,12 +57,19 @@ const val ZOOM_BUTTON_5_TAG = "ZoomButton5Tag"
 
 const val ELAPSED_TIME_TAG = "ElapsedTimeTag"
 const val VIDEO_QUALITY_TAG = "VideoQualityTag"
+const val STABILIZATION_TAG = "StabilizationTag"
 
 // quick settings tags
 // todo(kc): rename quick_settings_drop_down to something more appropriate?
 const val QUICK_SETTINGS_DROP_DOWN = "QuickSettingsDropDown"
 const val SETTINGS_BUTTON = "SettingsButton"
 
+// Note on Quick Settings container vs. content tags:
+// - QUICK_SETTINGS_BOTTOM_SHEET is intended for the compact bottom-sheet container.
+// - QUICK_SETTINGS_SIDE_SHEET_TAG is reserved for the adaptive side sheet container.
+// - A shared QUICK_SETTINGS_CONTENT_TAG will identify QuickSettingsContent across both hosts once
+//   downstream UI and CameraITS tests migrate off expecting QUICK_SETTINGS_BOTTOM_SHEET on all
+//   form factors. Until then, QuickSettingsContent retains QUICK_SETTINGS_BOTTOM_SHEET.
 const val QUICK_SETTINGS_BOTTOM_SHEET = "QuickSettingsBottomSheet"
 const val QUICK_SETTINGS_DRAG_HANDLE = "QuickSettingsDragHandle"
 const val QUICK_SETTINGS_SCRIM = "QuickSettingsScrim"
@@ -83,3 +99,23 @@ const val ROW_QUICK_SETTINGS_CAPTURE_MODE = "row_quick_settings_capture_mode"
 const val ROW_QUICK_SETTINGS_HDR = "row_quick_settings_hdr"
 const val ROW_QUICK_SETTINGS_ASPECT_RATIO = "row_quick_settings_aspect_ratio"
 const val ROW_QUICK_SETTINGS_FLASH = "row_quick_settings_flash"
+
+const val CAMERA_ERROR_DIALOG_TAG = "dialog_camera_error"
+const val CAMERA_ERROR_DIALOG_TITLE_TAG = "text_camera_error_title"
+const val CAMERA_ERROR_DIALOG_BODY_TAG = "text_camera_error_body"
+const val CAMERA_ERROR_DIALOG_CONFIRM_BUTTON_TAG = "btn_camera_error_confirm"
+
+/** Test tag for the start-aligned adaptive side rail on the capture screen. */
+const val START_SIDE_RAIL_TAG = "rail_capture_start"
+
+/** Test tag for the end-aligned adaptive side rail on the capture screen. */
+const val END_SIDE_RAIL_TAG = "rail_capture_end"
+
+/** Test tag for the compact controls container on the capture screen. */
+const val COMPACT_CONTROLS_TAG = "container_capture_controls_compact"
+
+/** Test tag for the adaptive Quick Settings side sheet surface on medium and expanded layouts. */
+const val QUICK_SETTINGS_SIDE_SHEET_TAG = "sheet_quick_settings_side"
+
+/** Test tag for the composition grid drawn over the camera preview. */
+const val GRID_OVERLAY_TAG = "overlay_grid"

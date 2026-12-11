@@ -19,7 +19,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CameraEffectTarget
 import com.google.jetpackcamera.model.CaptureMode
-import com.google.jetpackcamera.model.ConcurrentCameraMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.ImageOutputFormat
@@ -27,6 +27,7 @@ import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraConstraints
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
+import com.google.jetpackcamera.settings.model.OptionVisibility
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -239,31 +240,6 @@ internal class HdrUiStateAdapterTest {
     }
 
     @Test
-    fun from_videoOnlyMode_concurrentCameraOn_returnsAvailableWithIsSupportedFalse() {
-        // Given in VIDEO_ONLY capture mode with Concurrent Camera ON, even though HDR video is supported
-        val appSettings = defaultCameraAppSettings.copy(
-            captureMode = CaptureMode.VIDEO_ONLY,
-            concurrentCameraMode = ConcurrentCameraMode.DUAL
-        )
-        val systemConstraints = CameraSystemConstraints(
-            perLensConstraints = mapOf(
-                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
-                    supportedDynamicRanges = setOf(DynamicRange.SDR, DynamicRange.HLG10)
-                )
-            )
-        )
-
-        // When
-        val hdrUiState =
-            HdrUiState.from(appSettings, systemConstraints)
-
-        // Then HDR is available but not supported because of the concurrent camera conflict
-        assertThat(hdrUiState).isInstanceOf(HdrUiState.Available::class.java)
-        val availableState = hdrUiState as HdrUiState.Available
-        assertThat(availableState.isSupported).isFalse()
-    }
-
-    @Test
     fun from_imageOnlyMode_hdrUnsupportedOnCurrentLensOnly_returnsUnavailable() {
         // Given in IMAGE_ONLY capture mode
         // Current lens (BACK) does NOT support HDR, but FRONT lens DOES support HDR
@@ -370,6 +346,167 @@ internal class HdrUiStateAdapterTest {
                     supportedImageFormatsMap = mapOf(
                         false to setOf(ImageOutputFormat.JPEG, ImageOutputFormat.JPEG_ULTRA_HDR),
                         true to setOf(ImageOutputFormat.JPEG)
+                    )
+                )
+            )
+        )
+
+        val hdrUiState = HdrUiState.from(appSettings, systemConstraints)
+
+        assertThat(hdrUiState).isEqualTo(HdrUiState.Unavailable)
+    }
+
+    @Test
+    fun from_imageOnlyMode_hiddenImageFormat_hdrUnavailable() {
+        val appSettings = defaultCameraAppSettings.copy(
+            captureMode = CaptureMode.IMAGE_ONLY,
+            imageFormat = ImageOutputFormat.JPEG
+        )
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedImageFormatsMap = mapOf(
+                        false to setOf(ImageOutputFormat.JPEG, ImageOutputFormat.JPEG_ULTRA_HDR)
+                    )
+                )
+            )
+        )
+
+        val hdrUiState = HdrUiState.from(
+            cameraAppSettings = appSettings,
+            systemConstraints = systemConstraints,
+            imageFormatOptionVisibility = OptionVisibility.Hidden
+        )
+
+        assertThat(hdrUiState).isEqualTo(HdrUiState.Unavailable)
+    }
+
+    @Test
+    fun from_imageOnlyMode_optionsEnabledWithUltraHdr_hdrAvailable() {
+        val appSettings = defaultCameraAppSettings.copy(
+            captureMode = CaptureMode.IMAGE_ONLY,
+            imageFormat = ImageOutputFormat.JPEG
+        )
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedImageFormatsMap = mapOf(
+                        false to setOf(ImageOutputFormat.JPEG, ImageOutputFormat.JPEG_ULTRA_HDR)
+                    )
+                )
+            )
+        )
+
+        val hdrUiState = HdrUiState.from(
+            cameraAppSettings = appSettings,
+            systemConstraints = systemConstraints,
+            imageFormatOptionVisibility = OptionVisibility.Only(
+                setOf(ImageOutputFormat.JPEG, ImageOutputFormat.JPEG_ULTRA_HDR)
+            )
+        )
+
+        assertThat(hdrUiState).isInstanceOf(HdrUiState.Available::class.java)
+    }
+
+    @Test
+    fun from_videoOnlyMode_hiddenDynamicRange_hdrUnavailable() {
+        val appSettings = defaultCameraAppSettings.copy(
+            captureMode = CaptureMode.VIDEO_ONLY,
+            dynamicRange = DynamicRange.SDR
+        )
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedDynamicRanges = setOf(DynamicRange.SDR, DynamicRange.HLG10)
+                )
+            )
+        )
+
+        val hdrUiState = HdrUiState.from(
+            cameraAppSettings = appSettings,
+            systemConstraints = systemConstraints,
+            dynamicRangeOptionVisibility = OptionVisibility.Hidden
+        )
+
+        assertThat(hdrUiState).isEqualTo(HdrUiState.Unavailable)
+    }
+
+    @Test
+    fun from_videoOnlyMode_optionsEnabledWithHlg10_hdrAvailable() {
+        val appSettings = defaultCameraAppSettings.copy(
+            captureMode = CaptureMode.VIDEO_ONLY,
+            dynamicRange = DynamicRange.SDR
+        )
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedDynamicRanges = setOf(DynamicRange.SDR, DynamicRange.HLG10)
+                )
+            )
+        )
+
+        val hdrUiState = HdrUiState.from(
+            cameraAppSettings = appSettings,
+            systemConstraints = systemConstraints,
+            dynamicRangeOptionVisibility = OptionVisibility.Only(
+                setOf(DynamicRange.SDR, DynamicRange.HLG10)
+            )
+        )
+
+        assertThat(hdrUiState).isInstanceOf(HdrUiState.Available::class.java)
+    }
+
+    @Test
+    fun from_imageOnlyMode_activeSubModeSupportsUltraHdr_returnsAvailable() {
+        val subModeId = CaptureSubModeId("night")
+        val appSettings = defaultCameraAppSettings.copy(
+            captureMode = CaptureMode.IMAGE_ONLY,
+            activeCaptureSubModeId = subModeId,
+            imageFormat = ImageOutputFormat.JPEG_ULTRA_HDR
+        )
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedImageFormatsMap = mapOf(
+                        false to setOf(ImageOutputFormat.JPEG)
+                    ),
+                    supportedImageFormatsBySubMode = mapOf(
+                        subModeId to setOf(
+                            ImageOutputFormat.JPEG,
+                            ImageOutputFormat.JPEG_ULTRA_HDR
+                        )
+                    )
+                )
+            )
+        )
+
+        val hdrUiState = HdrUiState.from(appSettings, systemConstraints)
+
+        assertThat(hdrUiState).isInstanceOf(HdrUiState.Available::class.java)
+        val availableState = hdrUiState as HdrUiState.Available
+        assertThat(availableState.selectedImageFormat).isEqualTo(ImageOutputFormat.JPEG_ULTRA_HDR)
+        assertThat(availableState.isSupported).isTrue()
+    }
+
+    @Test
+    fun from_imageOnlyMode_activeSubModeSupportsJpegOnly_returnsUnavailable() {
+        val subModeId = CaptureSubModeId("night")
+        val appSettings = defaultCameraAppSettings.copy(
+            captureMode = CaptureMode.IMAGE_ONLY,
+            activeCaptureSubModeId = subModeId,
+            imageFormat = ImageOutputFormat.JPEG
+        )
+        val systemConstraints = CameraSystemConstraints(
+            perLensConstraints = mapOf(
+                appSettings.cameraLensFacing to emptyCameraConstraints.copy(
+                    supportedImageFormatsMap = mapOf(
+                        false to setOf(
+                            ImageOutputFormat.JPEG,
+                            ImageOutputFormat.JPEG_ULTRA_HDR
+                        )
+                    ),
+                    supportedImageFormatsBySubMode = mapOf(
+                        subModeId to setOf(ImageOutputFormat.JPEG)
                     )
                 )
             )
