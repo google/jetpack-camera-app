@@ -21,6 +21,8 @@ import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import android.util.Size
 import android.view.Display
 import android.view.Surface
@@ -54,7 +56,10 @@ import com.google.jetpackcamera.core.camera.OnVideoRecordEvent.OnVideoRecorded
 import com.google.jetpackcamera.core.camera.effects.CameraEffectFeatureKey
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessor
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessorFeatureKey
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessor
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessorFeatureKey
 import com.google.jetpackcamera.core.camera.postprocess.di.PostProcessModule.Companion.provideImagePostProcessorMap
+import com.google.jetpackcamera.core.camera.postprocess.di.PostProcessModule.Companion.provideVideoPostProcessorMap
 import com.google.jetpackcamera.core.camera.submode.CameraSessionBinding
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeFeatureKey
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider
@@ -335,6 +340,125 @@ class CameraXCameraSystemTest {
     }
 
     @Test
+    fun recordVideo_withPostProcessor_postProcessIsCalled(): Unit = runBlocking {
+        // Arrange.
+        var pendingDuringPostProcess: Int? = null
+        val videoPostProcessor = FakeVideoPostProcessor { uri ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                pendingDuringPostProcess = queryIsPending(uri)
+            }
+        }
+        val cameraSystem =
+            createAndInitCameraXCameraSystem(fakeVideoPostProcessor = videoPostProcessor)
+        cameraSystem.startCameraAndWaitUntilRunning()
+
+        // Act.
+        val recordingComplete = CompletableDeferred<Uri>()
+        cameraSystem.startRecording {
+            when (it) {
+                is OnVideoRecorded -> recordingComplete.complete(it.savedUri)
+                is OnVideoRecordError -> recordingComplete.completeExceptionally(it.error)
+            }
+        }
+        cameraSystem.stopVideoRecording()
+
+        // Assert.
+        val savedUri = recordingComplete.await()
+        assertThat(videoPostProcessor.postProcessVideoCalled).isTrue()
+        assertThat(videoPostProcessor.savedUri).isEqualTo(savedUri)
+        assertThat(savedUri).isNotEqualTo(Uri.EMPTY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            assertThat(pendingDuringPostProcess).isEqualTo(1)
+            assertThat(queryIsPending(savedUri)).isEqualTo(0)
+        }
+    }
+
+    @Test
+    fun recordVideo_withFailingPostProcessor_videoStillSavedAndErrorReported(): Unit = runBlocking {
+        // Arrange.
+        val videoPostProcessor = FakeVideoPostProcessor(shouldError = true)
+        val cameraSystem =
+            createAndInitCameraXCameraSystem(fakeVideoPostProcessor = videoPostProcessor)
+        cameraSystem.startCameraAndWaitUntilRunning()
+
+        // Act.
+        val errorResult = CompletableDeferred<Throwable>()
+        cameraSystem.startRecording {
+            when (it) {
+                is OnVideoRecorded -> errorResult.completeExceptionally(
+                    AssertionError(
+                        "Expected OnVideoRecordError, got OnVideoRecorded(${it.savedUri})"
+                    )
+                )
+
+                is OnVideoRecordError -> errorResult.complete(it.error)
+            }
+        }
+        cameraSystem.stopVideoRecording()
+
+        // Assert.
+        val error = errorResult.await()
+        assertThat(error).isInstanceOf(RuntimeException::class.java)
+        assertThat(videoPostProcessor.postProcessVideoCalled).isTrue()
+        val savedUri = videoPostProcessor.savedUri
+        assertThat(savedUri).isNotNull()
+        if (savedUri != null) {
+            filesToDelete.add(savedUri)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                assertThat(queryIsPending(savedUri)).isEqualTo(0)
+            }
+        }
+    }
+
+    @Test
+    fun recordVideo_noPostProcessor(): Unit = runBlocking {
+        // Arrange.
+        val videoPostProcessor = FakeVideoPostProcessor()
+        val cameraSystem = createAndInitCameraXCameraSystem()
+        cameraSystem.startCameraAndWaitUntilRunning()
+
+        // Act.
+        val recordingComplete = CompletableDeferred<Unit>()
+        cameraSystem.startRecording {
+            when (it) {
+                is OnVideoRecorded -> recordingComplete.complete(Unit)
+                is OnVideoRecordError -> recordingComplete.completeExceptionally(it.error)
+            }
+        }
+        cameraSystem.stopVideoRecording()
+
+        // Assert.
+        recordingComplete.await()
+        assertThat(videoPostProcessor.postProcessVideoCalled).isFalse()
+    }
+
+    @Test
+    fun recordVideo_cacheSaveLocation_withPostProcessor_postProcessIsCalled(): Unit = runBlocking {
+        // Arrange.
+        val videoPostProcessor = FakeVideoPostProcessor()
+        val cameraSystem =
+            createAndInitCameraXCameraSystem(fakeVideoPostProcessor = videoPostProcessor)
+        cameraSystem.startCameraAndWaitUntilRunning()
+
+        // Act.
+        val recordingComplete = CompletableDeferred<Uri>()
+        cameraSystem.startRecording(saveLocation = SaveLocation.Cache(null)) {
+            when (it) {
+                is OnVideoRecorded -> recordingComplete.complete(it.savedUri)
+                is OnVideoRecordError -> recordingComplete.completeExceptionally(it.error)
+            }
+        }
+        cameraSystem.stopVideoRecording()
+
+        // Assert.
+        val savedUri = recordingComplete.await()
+        assertThat(videoPostProcessor.postProcessVideoCalled).isTrue()
+        assertThat(videoPostProcessor.savedUri).isEqualTo(savedUri)
+        assertThat(savedUri.scheme).isEqualTo(ContentResolver.SCHEME_FILE)
+        assertThat(File(savedUri.path!!).length()).isGreaterThan(0L)
+    }
+
+    @Test
     fun setStabilizationMode_on_updatesCameraState(): Unit = runBlocking {
         runSetStabilizationModeTest(StabilizationMode.ON)
     }
@@ -501,6 +625,7 @@ class CameraXCameraSystemTest {
     private suspend fun createAndInitCameraXCameraSystem(
         appSettings: CameraAppSettings = DEFAULT_CAMERA_APP_SETTINGS,
         fakeImagePostProcessor: FakeImagePostProcessor? = null,
+        fakeVideoPostProcessor: FakeVideoPostProcessor? = null,
         captureSubModeProvider: CaptureSubModeProvider? = null,
         extraCaptureSubModeProviders:
         Map<CaptureSubModeFeatureKey, Provider<CaptureSubModeProvider>> = emptyMap(),
@@ -526,7 +651,8 @@ class CameraXCameraSystemTest {
             } ?: emptyMap()
             ) + extraCaptureSubModeProviders,
         defaultCaptureSubModes = defaultCaptureSubModes,
-        cameraFeaturePolicy = cameraFeaturePolicy
+        cameraFeaturePolicy = cameraFeaturePolicy,
+        videoPostProcessors = getFakeVideoPostProcessorMap(fakeVideoPostProcessor)
     ).apply {
         initialize(
             appSettings.applyExternalCaptureMode(externalCaptureMode),
@@ -549,10 +675,11 @@ class CameraXCameraSystemTest {
     }
 
     private suspend fun CameraXCameraSystem.startRecording(
+        saveLocation: SaveLocation = SaveLocation.Default,
         onVideoRecord: (OnVideoRecordEvent) -> Unit
     ) {
         // Start recording
-        startVideoRecording(SaveLocation.Default) { event ->
+        startVideoRecording(saveLocation) { event ->
             // Track files that need to be deleted
             if (event is OnVideoRecorded) {
                 val videoUri = event.savedUri
@@ -633,6 +760,35 @@ class CameraXCameraSystemTest {
                 )
             )
         )
+    }
+
+    private fun getFakeVideoPostProcessorMap(
+        videoPostProcessor: FakeVideoPostProcessor?
+    ): Map<VideoPostProcessorFeatureKey, @JvmSuppressWildcards Provider<VideoPostProcessor>> {
+        if (videoPostProcessor == null) {
+            return emptyMap()
+        }
+        return provideVideoPostProcessorMap(
+            entries = setOf(
+                AbstractMap.SimpleImmutableEntry(
+                    FakeVideoPostProcessorFeatureKey,
+                    Provider { videoPostProcessor }
+                )
+            )
+        )
+    }
+
+    private fun queryIsPending(uri: Uri): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return contentResolver.query(
+            uri,
+            arrayOf(MediaStore.Video.Media.IS_PENDING),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else null
+        }
     }
 
     @Test
@@ -2588,6 +2744,8 @@ class CameraXCameraSystemTest {
 
 object FakeImagePostProcessorFeatureKey : ImagePostProcessorFeatureKey
 
+object FakeVideoPostProcessorFeatureKey : VideoPostProcessorFeatureKey
+
 private val FAKE_CAPTURE_SUB_MODE_ID = CaptureSubModeId("fake_sub_mode")
 private val SECOND_FAKE_CAPTURE_SUB_MODE_ID = CaptureSubModeId("second_fake_sub_mode")
 
@@ -2644,5 +2802,19 @@ class FakeImagePostProcessor(val shouldError: Boolean = false) : ImagePostProces
         postProcessImageCalled = true
         savedUri = uri
         if (shouldError) throw RuntimeException("Post process failed")
+    }
+}
+
+class FakeVideoPostProcessor(
+    val shouldError: Boolean = false,
+    private val onPostProcess: suspend (Uri) -> Unit = {}
+) : VideoPostProcessor {
+    var postProcessVideoCalled = false
+    var savedUri: Uri? = null
+    override suspend fun postProcessVideo(uri: Uri) {
+        postProcessVideoCalled = true
+        savedUri = uri
+        onPostProcess(uri)
+        if (shouldError) throw RuntimeException("Video post process failed")
     }
 }

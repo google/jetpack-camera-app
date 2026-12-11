@@ -17,6 +17,8 @@ package com.google.jetpackcamera.core.camera.postprocess.di
 
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessor
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessorFeatureKey
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessor
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessorFeatureKey
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -36,6 +38,14 @@ interface PostProcessModule {
             >
         >
 
+    @Multibinds
+    fun videoPostProcessorEntries(): Set<
+        Map.Entry<
+            VideoPostProcessorFeatureKey,
+            @JvmSuppressWildcards Provider<VideoPostProcessor>
+            >
+        >
+
     companion object {
         @Provides
         @Singleton
@@ -49,6 +59,21 @@ interface PostProcessModule {
         ): Map<
             ImagePostProcessorFeatureKey,
             @JvmSuppressWildcards Provider<ImagePostProcessor>
+            > =
+            entries.associate { it.key to it.value }
+
+        @Provides
+        @Singleton
+        fun provideVideoPostProcessorMap(
+            entries: @JvmSuppressWildcards Set<
+                Map.Entry<
+                    VideoPostProcessorFeatureKey,
+                    @JvmSuppressWildcards Provider<VideoPostProcessor>
+                    >
+                >
+        ): Map<
+            VideoPostProcessorFeatureKey,
+            @JvmSuppressWildcards Provider<VideoPostProcessor>
             > =
             entries.associate { it.key to it.value }
     }

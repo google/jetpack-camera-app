@@ -29,6 +29,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.location.Location
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -61,7 +62,6 @@ import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.FileDescriptorOutputOptions
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.MediaStoreOutputOptions
-import androidx.camera.video.PendingRecording
 import androidx.camera.video.QualitySelector
 import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
@@ -100,6 +100,7 @@ import com.google.jetpackcamera.model.VideoQuality.UHD
 import com.google.jetpackcamera.settings.model.CameraConstraints
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.concurrent.Executor
 import javax.inject.Provider
 import kotlin.coroutines.ContinuationInterceptor
@@ -109,6 +110,9 @@ import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -598,8 +602,11 @@ suspend fun CameraSessionContext.processTransientSettingEvents(
         val videoRecordingState = transientPair.second
 
         // todo(): handle torch on Auto FlashMode
-        // enable torch only while recording is in progress
-        if ((videoRecordingState !is VideoRecordingState.Inactive) &&
+        // enable torch only while recording is starting or actively in progress
+        if ((
+                videoRecordingState is VideoRecordingState.Starting ||
+                    videoRecordingState is VideoRecordingState.Active
+                ) &&
             newTransientSettings.flashMode == FlashMode.ON &&
             !isFrontFacing
         ) {
@@ -1204,47 +1211,37 @@ private fun getPendingRecording(
     captureTypeSuffix: String,
     saveLocation: SaveLocation,
     location: Location?,
+    hasVideoPostProcessors: Boolean,
     onVideoRecord: (OnVideoRecordEvent) -> Unit
-): PendingRecording? {
+): PreparedVideoRecording? {
     Log.d(TAG, "getPendingRecording")
     return when (saveLocation) {
         is SaveLocation.Explicit ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                try {
-                    context.applicationContext.contentResolver.openFileDescriptor(
-                        saveLocation.locationUri,
-                        "rw"
-                    )?.let { pfd ->
-                        videoCaptureUseCase.output.prepareRecording(
-                            context,
-                            FileDescriptorOutputOptions.Builder(pfd)
-                                .setLocation(location)
-                                .build()
-                        )
-                    } ?: run {
-                        onVideoRecord(
-                            OnVideoRecordEvent.OnVideoRecordError(
-                                FileNotFoundException(
-                                    "Failed to open file descriptor " +
-                                        "for URI: ${saveLocation.locationUri}"
-                                )
-                            )
-                        )
-                        null
-                    }
-                } catch (e: Exception) {
-                    onVideoRecord(
-                        OnVideoRecordEvent.OnVideoRecordError(e)
-                    )
-                    null
-                }
+                prepareExplicitVideoRecordingApi26(
+                    context = context,
+                    videoCaptureUseCase = videoCaptureUseCase,
+                    maxDurationMillis = maxDurationMillis,
+                    saveLocation = saveLocation,
+                    location = location,
+                    onVideoRecord = onVideoRecord
+                )
             } else {
                 if (saveLocation.locationUri.scheme == "file") {
                     saveLocation.locationUri.path?.let { path ->
                         val fileOutputOptions = FileOutputOptions.Builder(File(path))
+                            .setDurationLimitMillis(maxDurationMillis)
                             .setLocation(location)
                             .build()
-                        videoCaptureUseCase.output.prepareRecording(context, fileOutputOptions)
+                        PreparedVideoRecording(
+                            pendingRecording = videoCaptureUseCase.output.prepareRecording(
+                                context,
+                                fileOutputOptions
+                            ),
+                            finalizationTarget = VideoFinalizationTarget(
+                                fallbackUri = saveLocation.locationUri
+                            )
+                        )
                     } ?: run {
                         onVideoRecord(
                             OnVideoRecordEvent.OnVideoRecordError(
@@ -1266,48 +1263,88 @@ private fun getPendingRecording(
         is SaveLocation.Default -> {
             val outputFilename =
                 filePathGenerator.generateVideoFilename(suffixText = captureTypeSuffix)
-            val mediaUrl = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             val contentResolver = context.contentResolver
 
-            val contentValues =
-                ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, outputFilename)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            // When video post-processors are registered on API 29+, create the MediaStore row with
+            // IS_PENDING = 1 and record via FileDescriptorOutputOptions so CameraX does not clear
+            // IS_PENDING before post-processing finishes.
+            if (hasVideoPostProcessors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    val pending = createPendingMediaStoreVideo(
+                        contentResolver = contentResolver,
+                        displayName = outputFilename,
+                        relativePath = filePathGenerator.relativeVideoOutputPath
+                    )
+                    val options = FileDescriptorOutputOptions.Builder(pending.pfd)
+                        .setDurationLimitMillis(maxDurationMillis)
+                        .setLocation(location)
+                        .build()
+                    val pendingRecording = try {
+                        videoCaptureUseCase.output.prepareRecording(context, options)
+                    } catch (e: Exception) {
+                        pending.pfd.close()
+                        deletePendingMediaStoreVideo(contentResolver, pending.uri)
+                        throw e
+                    }
+                    PreparedVideoRecording(
+                        pendingRecording = pendingRecording,
+                        fdToCloseOnStart = pending.pfd,
+                        finalizationTarget = VideoFinalizationTarget(
+                            fallbackUri = pending.uri,
+                            pendingMediaStoreUri = pending.uri
+                        )
+                    )
+                } catch (e: Exception) {
+                    onVideoRecord(OnVideoRecordEvent.OnVideoRecordError(e))
+                    null
+                }
+            } else {
+                val mediaUrl = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                val contentValues =
+                    ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME, outputFilename)
+                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
 
-                    // API 28 fix -- Manually set output directory and final output filename
-                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
-                        val volumePath = filePathGenerator.absoluteVideoOutputPath
-                        if (volumePath.isNotEmpty()) {
-                            put(MediaStore.MediaColumns.DATA, "$volumePath/$outputFilename")
-                            Log.d(
-                                TAG,
-                                "API 28- Video Fix: Setting _DATA to $volumePath/$outputFilename"
-                            )
-                        } else {
-                            Log.d(
-                                TAG,
-                                "API 28- Fix: Could not determine volume path, cannot set _DATA column"
+                        // API 28 fix -- Manually set output directory and final output filename
+                        if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) {
+                            val volumePath = filePathGenerator.absoluteVideoOutputPath
+                            if (volumePath.isNotEmpty()) {
+                                put(MediaStore.MediaColumns.DATA, "$volumePath/$outputFilename")
+                                Log.d(
+                                    TAG,
+                                    "API 28- Video Fix: Setting _DATA to $volumePath/$outputFilename"
+                                )
+                            } else {
+                                Log.d(
+                                    TAG,
+                                    "API 28- Fix: Could not determine volume path, cannot set _DATA column"
+                                )
+                            }
+                        }
+
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { // Android 10+
+                            put(
+                                MediaStore.Video.Media.RELATIVE_PATH,
+                                filePathGenerator.relativeVideoOutputPath
                             )
                         }
                     }
-
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) { // Android 10+
-                        put(
-                            MediaStore.Video.Media.RELATIVE_PATH,
-                            filePathGenerator.relativeVideoOutputPath
-                        )
-                    }
-                }
-            val mediaStoreOutput =
-                MediaStoreOutputOptions.Builder(
-                    contentResolver,
-                    mediaUrl
+                val mediaStoreOutput =
+                    MediaStoreOutputOptions.Builder(
+                        contentResolver,
+                        mediaUrl
+                    )
+                        .setDurationLimitMillis(maxDurationMillis)
+                        .setContentValues(contentValues)
+                        .setLocation(location)
+                        .build()
+                PreparedVideoRecording(
+                    pendingRecording = videoCaptureUseCase.output.prepareRecording(
+                        context,
+                        mediaStoreOutput
+                    )
                 )
-                    .setDurationLimitMillis(maxDurationMillis)
-                    .setContentValues(contentValues)
-                    .setLocation(location)
-                    .build()
-            videoCaptureUseCase.output.prepareRecording(context, mediaStoreOutput)
+            }
         }
 
         is SaveLocation.Cache -> {
@@ -1330,7 +1367,15 @@ private fun getPendingRecording(
                     .build()
 
                 // 4. Prepare the recording
-                videoCaptureUseCase.output.prepareRecording(context, fileOutputOptions)
+                PreparedVideoRecording(
+                    pendingRecording = videoCaptureUseCase.output.prepareRecording(
+                        context,
+                        fileOutputOptions
+                    ),
+                    finalizationTarget = VideoFinalizationTarget(
+                        fallbackUri = Uri.fromFile(tempFile)
+                    )
+                )
             } catch (e: Exception) {
                 onVideoRecord(
                     OnVideoRecordEvent.OnVideoRecordError(e)
@@ -1341,14 +1386,95 @@ private fun getPendingRecording(
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.O)
+private fun prepareExplicitVideoRecordingApi26(
+    context: Context,
+    videoCaptureUseCase: VideoCapture<Recorder>,
+    maxDurationMillis: Long,
+    saveLocation: SaveLocation.Explicit,
+    location: Location?,
+    onVideoRecord: (OnVideoRecordEvent) -> Unit
+): PreparedVideoRecording? {
+    return try {
+        val pfd = context.applicationContext.contentResolver.openFileDescriptor(
+            saveLocation.locationUri,
+            "rw"
+        )
+        if (pfd == null) {
+            onVideoRecord(
+                OnVideoRecordEvent.OnVideoRecordError(
+                    FileNotFoundException(
+                        "Failed to open file descriptor for URI: ${saveLocation.locationUri}"
+                    )
+                )
+            )
+            return null
+        }
+        val options = FileDescriptorOutputOptions.Builder(pfd)
+            .setDurationLimitMillis(maxDurationMillis)
+            .setLocation(location)
+            .build()
+        val pendingRecording = try {
+            videoCaptureUseCase.output.prepareRecording(context, options)
+        } catch (e: Exception) {
+            pfd.close()
+            throw e
+        }
+        PreparedVideoRecording(
+            pendingRecording = pendingRecording,
+            fdToCloseOnStart = pfd,
+            finalizationTarget = VideoFinalizationTarget(
+                fallbackUri = saveLocation.locationUri
+            )
+        )
+    } catch (e: SecurityException) {
+        // External callers may grant write-only access; record to a local cache temp file so
+        // recording and post-processing can access the file read-write, then stream to the
+        // target URI on finalization.
+        Log.d(TAG, "Explicit URI does not allow rw access; falling back to cache temp file", e)
+        try {
+            val tempFile = File.createTempFile(
+                "JCA_VID_CAPTURE_EXPLICIT_TEMP_",
+                ".mp4",
+                context.applicationContext.cacheDir
+            )
+            val fileOutputOptions = FileOutputOptions.Builder(tempFile)
+                .setDurationLimitMillis(maxDurationMillis)
+                .setLocation(location)
+                .build()
+            val pendingRecording = try {
+                videoCaptureUseCase.output.prepareRecording(context, fileOutputOptions)
+            } catch (prepareError: Exception) {
+                tempFile.delete()
+                throw prepareError
+            }
+            PreparedVideoRecording(
+                pendingRecording = pendingRecording,
+                finalizationTarget = VideoFinalizationTarget(
+                    fallbackUri = saveLocation.locationUri,
+                    explicitTempFile = tempFile,
+                    explicitCopyTargetUri = saveLocation.locationUri
+                )
+            )
+        } catch (fallbackError: Exception) {
+            onVideoRecord(OnVideoRecordEvent.OnVideoRecordError(fallbackError))
+            null
+        }
+    } catch (e: Exception) {
+        onVideoRecord(OnVideoRecordEvent.OnVideoRecordError(e))
+        null
+    }
+}
+
 @OptIn(ExperimentalPersistentRecording::class)
 private suspend fun CameraSessionContext.startVideoRecordingInternal(
     context: Context,
-    pendingRecord: PendingRecording,
+    prepared: PreparedVideoRecording,
     maxDurationMillis: Long,
     initialRecordingSettings: InitialRecordingSettings,
     onVideoRecord: (OnVideoRecordEvent) -> Unit
 ): Recording {
+    val pendingRecord = prepared.pendingRecording
     // set the camerastate to starting
     currentCameraState.update { old ->
         old.copy(videoRecordingState = VideoRecordingState.Starting(initialRecordingSettings))
@@ -1376,65 +1502,17 @@ private suspend fun CameraSessionContext.startVideoRecordingInternal(
             currentCoroutineContext()[ContinuationInterceptor] as?
                 CoroutineDispatcher
             )?.asExecutor() ?: ContextCompat.getMainExecutor(context)
-    return pendingRecord.start(callbackExecutor) { onVideoRecordEvent ->
-        Log.d(TAG, onVideoRecordEvent.toString())
-        when (onVideoRecordEvent) {
-            is VideoRecordEvent.Start -> {
-                currentCameraState.update { old ->
-                    old.copy(
-                        videoRecordingState = VideoRecordingState.Active.Recording(
-                            audioStreamState = onVideoRecordEvent.recordingStats.audioStats
-                                .toAudioStreamState(),
-                            maxDurationMillis = maxDurationMillis,
-                            elapsedTimeNanos = onVideoRecordEvent.recordingStats
-                                .recordedDurationNanos
-                        )
-                    )
-                }
-            }
+    val finalizationTarget = prepared.finalizationTarget
+    val effectivePostProcessScope = postProcessScope ?: CoroutineScope(SupervisorJob() + ioContext)
+    val needsAsyncFinalization =
+        videoPostProcessors.isNotEmpty() || finalizationTarget.requiresPostFinalization
 
-            is VideoRecordEvent.Pause -> {
-                currentCameraState.update { old ->
-                    old.copy(
-                        videoRecordingState = VideoRecordingState.Active.Paused(
-                            audioStreamState = onVideoRecordEvent.recordingStats.audioStats
-                                .toAudioStreamState(),
-                            maxDurationMillis = maxDurationMillis,
-                            elapsedTimeNanos = onVideoRecordEvent.recordingStats
-                                .recordedDurationNanos
-                        )
-                    )
-                }
-            }
-
-            is VideoRecordEvent.Resume -> {
-                currentCameraState.update { old ->
-                    old.copy(
-                        videoRecordingState = VideoRecordingState.Active.Recording(
-                            audioStreamState = onVideoRecordEvent.recordingStats.audioStats
-                                .toAudioStreamState(),
-                            maxDurationMillis = maxDurationMillis,
-                            elapsedTimeNanos = onVideoRecordEvent.recordingStats
-                                .recordedDurationNanos
-                        )
-                    )
-                }
-            }
-
-            is VideoRecordEvent.Status -> {
-                currentCameraState.update { old ->
-                    // don't want to change state from paused to recording if status changes while paused
-                    if (old.videoRecordingState is VideoRecordingState.Active.Paused) {
-                        old.copy(
-                            videoRecordingState = VideoRecordingState.Active.Paused(
-                                audioStreamState = onVideoRecordEvent.recordingStats.audioStats
-                                    .toAudioStreamState(),
-                                maxDurationMillis = maxDurationMillis,
-                                elapsedTimeNanos = onVideoRecordEvent.recordingStats
-                                    .recordedDurationNanos
-                            )
-                        )
-                    } else {
+    return try {
+        pendingRecord.start(callbackExecutor) { onVideoRecordEvent ->
+            Log.d(TAG, onVideoRecordEvent.toString())
+            when (onVideoRecordEvent) {
+                is VideoRecordEvent.Start -> {
+                    currentCameraState.update { old ->
                         old.copy(
                             videoRecordingState = VideoRecordingState.Active.Recording(
                                 audioStreamState = onVideoRecordEvent.recordingStats.audioStats
@@ -1446,64 +1524,170 @@ private suspend fun CameraSessionContext.startVideoRecordingInternal(
                         )
                     }
                 }
-            }
 
-            is VideoRecordEvent.Finalize -> {
-                when (onVideoRecordEvent.error) {
-                    ERROR_NONE -> {
-                        // update recording state to inactive with the final values of the recording.
-                        currentCameraState.update { old ->
+                is VideoRecordEvent.Pause -> {
+                    currentCameraState.update { old ->
+                        old.copy(
+                            videoRecordingState = VideoRecordingState.Active.Paused(
+                                audioStreamState = onVideoRecordEvent.recordingStats.audioStats
+                                    .toAudioStreamState(),
+                                maxDurationMillis = maxDurationMillis,
+                                elapsedTimeNanos = onVideoRecordEvent.recordingStats
+                                    .recordedDurationNanos
+                            )
+                        )
+                    }
+                }
+
+                is VideoRecordEvent.Resume -> {
+                    currentCameraState.update { old ->
+                        old.copy(
+                            videoRecordingState = VideoRecordingState.Active.Recording(
+                                audioStreamState = onVideoRecordEvent.recordingStats.audioStats
+                                    .toAudioStreamState(),
+                                maxDurationMillis = maxDurationMillis,
+                                elapsedTimeNanos = onVideoRecordEvent.recordingStats
+                                    .recordedDurationNanos
+                            )
+                        )
+                    }
+                }
+
+                is VideoRecordEvent.Status -> {
+                    currentCameraState.update { old ->
+                        // don't want to change state from paused to recording if status changes while paused
+                        if (old.videoRecordingState is VideoRecordingState.Active.Paused) {
                             old.copy(
-                                videoRecordingState = VideoRecordingState.Inactive(
-                                    finalElapsedTimeNanos = onVideoRecordEvent.recordingStats
+                                videoRecordingState = VideoRecordingState.Active.Paused(
+                                    audioStreamState = onVideoRecordEvent.recordingStats.audioStats
+                                        .toAudioStreamState(),
+                                    maxDurationMillis = maxDurationMillis,
+                                    elapsedTimeNanos = onVideoRecordEvent.recordingStats
                                         .recordedDurationNanos
                                 )
                             )
-                        }
-                        onVideoRecord(
-                            OnVideoRecordEvent.OnVideoRecorded(
-                                onVideoRecordEvent.outputResults.outputUri
-                            )
-                        )
-                    }
-
-                    ERROR_DURATION_LIMIT_REACHED -> {
-                        currentCameraState.update { old ->
+                        } else {
                             old.copy(
-                                videoRecordingState = VideoRecordingState.Inactive(
-                                    finalElapsedTimeNanos = maxDurationMillis.milliseconds
-                                        .inWholeNanoseconds
-                                )
-                            )
-                        }
-
-                        onVideoRecord(
-                            OnVideoRecordEvent.OnVideoRecorded(
-                                onVideoRecordEvent.outputResults.outputUri
-                            )
-                        )
-                    }
-
-                    else -> {
-                        onVideoRecord(
-                            OnVideoRecordEvent.OnVideoRecordError(
-                                RuntimeException(
-                                    "Recording finished with error: ${onVideoRecordEvent.error}",
-                                    onVideoRecordEvent.cause
-                                )
-                            )
-                        )
-                        currentCameraState.update { old ->
-                            old.copy(
-                                videoRecordingState = VideoRecordingState.Inactive(
-                                    finalElapsedTimeNanos = onVideoRecordEvent.recordingStats
+                                videoRecordingState = VideoRecordingState.Active.Recording(
+                                    audioStreamState = onVideoRecordEvent.recordingStats.audioStats
+                                        .toAudioStreamState(),
+                                    maxDurationMillis = maxDurationMillis,
+                                    elapsedTimeNanos = onVideoRecordEvent.recordingStats
                                         .recordedDurationNanos
                                 )
                             )
                         }
                     }
                 }
+
+                is VideoRecordEvent.Finalize -> {
+                    when (onVideoRecordEvent.error) {
+                        ERROR_NONE, ERROR_DURATION_LIMIT_REACHED -> {
+                            val finalElapsedTimeNanos =
+                                if (onVideoRecordEvent.error == ERROR_DURATION_LIMIT_REACHED) {
+                                    maxDurationMillis.milliseconds.inWholeNanoseconds
+                                } else {
+                                    onVideoRecordEvent.recordingStats.recordedDurationNanos
+                                }
+                            if (needsAsyncFinalization) {
+                                currentCameraState.update { old ->
+                                    old.copy(
+                                        videoRecordingState = VideoRecordingState.Finalizing(
+                                            finalElapsedTimeNanos = finalElapsedTimeNanos
+                                        )
+                                    )
+                                }
+                                effectivePostProcessScope.launch {
+                                    finalizeAndPostProcessVideo(
+                                        context = context,
+                                        cameraXOutputUri =
+                                        onVideoRecordEvent.outputResults.outputUri,
+                                        target = finalizationTarget,
+                                        videoPostProcessors = videoPostProcessors,
+                                        ioContext = ioContext,
+                                        finalElapsedTimeNanos = finalElapsedTimeNanos,
+                                        currentCameraState = currentCameraState,
+                                        onVideoRecord = onVideoRecord
+                                    )
+                                }
+                            } else {
+                                val resolvedUri = resolveFinalVideoUri(
+                                    resolveVideoProcessingUri(
+                                        onVideoRecordEvent.outputResults.outputUri,
+                                        finalizationTarget
+                                    ),
+                                    finalizationTarget
+                                )
+                                currentCameraState.update { old ->
+                                    old.copy(
+                                        videoRecordingState = VideoRecordingState.Inactive(
+                                            finalElapsedTimeNanos = finalElapsedTimeNanos
+                                        )
+                                    )
+                                }
+                                onVideoRecord(OnVideoRecordEvent.OnVideoRecorded(resolvedUri))
+                            }
+                        }
+
+                        else -> {
+                            val error = RuntimeException(
+                                "Recording finished with error: ${onVideoRecordEvent.error}",
+                                onVideoRecordEvent.cause
+                            )
+                            val finalElapsedTimeNanos =
+                                onVideoRecordEvent.recordingStats.recordedDurationNanos
+                            if (finalizationTarget.requiresPostFinalization) {
+                                currentCameraState.update { old ->
+                                    old.copy(
+                                        videoRecordingState = VideoRecordingState.Finalizing(
+                                            finalElapsedTimeNanos = finalElapsedTimeNanos
+                                        )
+                                    )
+                                }
+                                effectivePostProcessScope.launch {
+                                    cleanupFailedVideoRecording(
+                                        context = context,
+                                        target = finalizationTarget,
+                                        ioContext = ioContext,
+                                        finalElapsedTimeNanos = finalElapsedTimeNanos,
+                                        error = error,
+                                        currentCameraState = currentCameraState,
+                                        onVideoRecord = onVideoRecord
+                                    )
+                                }
+                            } else {
+                                onVideoRecord(OnVideoRecordEvent.OnVideoRecordError(error))
+                                currentCameraState.update { old ->
+                                    old.copy(
+                                        videoRecordingState = VideoRecordingState.Inactive(
+                                            finalElapsedTimeNanos = finalElapsedTimeNanos
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
+        }
+    } catch (e: Exception) {
+        withContext(ioContext.minusKey(Job) + NonCancellable) {
+            finalizationTarget.pendingMediaStoreUri?.let {
+                deletePendingMediaStoreVideo(context.contentResolver, it)
+            }
+            finalizationTarget.explicitTempFile?.delete()
+        }
+        currentCameraState.update { old ->
+            old.copy(videoRecordingState = VideoRecordingState.Inactive())
+        }
+        throw e
+    } finally {
+        // Per FileDescriptorOutputOptions docs, the caller owns and may safely close the
+        // ParcelFileDescriptor as soon as PendingRecording.start() returns.
+        try {
+            prepared.fdToCloseOnStart?.close()
+        } catch (e: IOException) {
+            Log.w(TAG, "Failed to close recording ParcelFileDescriptor", e)
         }
     }
 }
@@ -1522,19 +1706,37 @@ private suspend fun CameraSessionContext.runVideoRecording(
 ) = coroutineScope {
     var currentSettings = transientSettings.filterNotNull().first()
 
-    getPendingRecording(
-        context,
-        videoCapture,
-        maxDurationMillis,
-        filePathGenerator,
-        captureTypeSuffix,
-        saveLocation,
-        location,
-        onVideoRecord
-    )?.let {
+    var prepared: PreparedVideoRecording? = null
+    try {
+        withContext(ioContext.minusKey(Job)) {
+            prepared = getPendingRecording(
+                context = context,
+                videoCaptureUseCase = videoCapture,
+                maxDurationMillis = maxDurationMillis,
+                filePathGenerator = filePathGenerator,
+                captureTypeSuffix = captureTypeSuffix,
+                saveLocation = saveLocation,
+                location = location,
+                hasVideoPostProcessors = videoPostProcessors.isNotEmpty(),
+                onVideoRecord = onVideoRecord
+            )
+        }
+    } catch (e: CancellationException) {
+        prepared?.let { cancelledPrepared ->
+            discardPreparedVideoRecording(
+                context = context,
+                fdToClose = cancelledPrepared.fdToCloseOnStart,
+                target = cancelledPrepared.finalizationTarget,
+                ioContext = ioContext
+            )
+        }
+        throw e
+    }
+
+    prepared?.let { preparedRecording ->
         startVideoRecordingInternal(
             context = context,
-            pendingRecord = it,
+            prepared = preparedRecording,
             maxDurationMillis = maxDurationMillis,
             onVideoRecord = onVideoRecord,
             initialRecordingSettings = InitialRecordingSettings(
@@ -1585,6 +1787,15 @@ suspend fun CameraSessionContext.processVideoControlEvents(
     for (event in videoCaptureControlEvents) {
         when (event) {
             is VideoCaptureControlEvent.StartRecordingEvent -> {
+                if (currentCameraState.value.videoRecordingState
+                        is VideoRecordingState.Finalizing
+                ) {
+                    Log.w(
+                        TAG,
+                        "A recording is still finalizing, ignoring StartRecordingEvent"
+                    )
+                    continue
+                }
                 if (videoCapture == null) {
                     throw RuntimeException(
                         "Attempted video recording with null videoCapture"

@@ -50,6 +50,8 @@ import com.google.jetpackcamera.core.camera.lowlight.LowLightBoostEffectProvider
 import com.google.jetpackcamera.core.camera.lowlight.LowLightBoostFeatureKey
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessor
 import com.google.jetpackcamera.core.camera.postprocess.ImagePostProcessorFeatureKey
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessor
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessorFeatureKey
 import com.google.jetpackcamera.core.camera.submode.CameraSessionBinding
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeFeatureKey
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider
@@ -96,7 +98,10 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Provider
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -146,11 +151,22 @@ class CameraXCameraSystem(
      * [CaptureSubModeProvider.maxInFlightCaptures]. Host apps that leave the capture screen after
      * each photo can set this to 1 to disable the shutter until it is saved.
      */
-    private val maxInFlightCaptures: Int = DEFAULT_MAX_IN_FLIGHT_CAPTURES
+    private val maxInFlightCaptures: Int = DEFAULT_MAX_IN_FLIGHT_CAPTURES,
+    /**
+     * Registered [VideoPostProcessor]s invoked after a video recording finalizes and before the
+     * output is published to callers.
+     */
+    val videoPostProcessors:
+    Map<VideoPostProcessorFeatureKey, @JvmSuppressWildcards Provider<VideoPostProcessor>> =
+        emptyMap()
 ) : CameraSystem {
     // Strip any Job so that withContext() keeps the work a child of the calling coroutine.
     private val defaultCoroutineContext = defaultCoroutineContext.minusKey(Job)
     private val ioCoroutineContext = ioCoroutineContext.minusKey(Job)
+
+    // Outlives individual camera sessions so video post-processing and publication cannot be
+    // cancelled mid-write by a session restart or UI lifecycle transition.
+    private val postProcessScope = CoroutineScope(SupervisorJob() + this.ioCoroutineContext)
 
     init {
         require(maxInFlightCaptures >= 1) {
@@ -739,7 +755,10 @@ class CameraXCameraSystem(
                             captureSubModeProviders = subModeProviderMap,
                             sessionSettings = sessionSettings,
                             perLensConstraints = systemConstraints.perLensConstraints,
-                            maxInFlightCaptures = maxInFlightCaptures
+                            maxInFlightCaptures = maxInFlightCaptures,
+                            ioContext = ioCoroutineContext,
+                            postProcessScope = postProcessScope,
+                            videoPostProcessors = videoPostProcessors
                         )
                     ) {
                         try {
@@ -905,13 +924,18 @@ class CameraXCameraSystem(
             }
         }
         // Post-process after the capture has ended, so that a pending session restart doesn't
-        // wait for post-processing.
-        outputFileResults.savedUri?.let {
-            for ((key, value) in imagePostProcessors) {
-                value.get().postProcessImage(it)
-                Log.d(TAG, "Post processed image with $key")
+        // wait for post-processing. Run on the I/O dispatcher inside NonCancellable so callers
+        // don't block the calling dispatcher or interrupt an in-flight rewrite.
+        outputFileResults.savedUri?.let { savedUri ->
+            if (imagePostProcessors.isNotEmpty()) {
+                withContext(ioCoroutineContext + NonCancellable) {
+                    for ((key, value) in imagePostProcessors) {
+                        value.get().postProcessImage(savedUri)
+                        Log.d(TAG, "Post processed image with $key")
+                    }
+                }
             }
-            Log.d(TAG, "Saved image to $it")
+            Log.d(TAG, "Saved image to $savedUri")
         }
         return outputFileResults
     }

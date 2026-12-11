@@ -31,7 +31,8 @@ import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
  *
  * @return An [ElapsedTimeUiState.Enabled] state containing the elapsed time in nanoseconds.
  *         - For [VideoRecordingState.Active], it provides the ongoing elapsed time.
- *         - For [VideoRecordingState.Inactive], it provides the final duration of the last recording.
+ *         - For [VideoRecordingState.Inactive] and [VideoRecordingState.Finalizing], it provides
+ *           the final duration of the last recording.
  *         - For [VideoRecordingState.Starting], it provides an initial value of 0.
  */
 fun ElapsedTimeUiState.Companion.from(cameraState: CameraState): ElapsedTimeUiState {
@@ -44,6 +45,9 @@ fun ElapsedTimeUiState.Companion.from(cameraState: CameraState): ElapsedTimeUiSt
             )
 
         is VideoRecordingState.Inactive ->
+            ElapsedTimeUiState.Enabled(videoRecordingState.finalElapsedTimeNanos)
+
+        is VideoRecordingState.Finalizing ->
             ElapsedTimeUiState.Enabled(videoRecordingState.finalElapsedTimeNanos)
 
         is VideoRecordingState.Starting -> ElapsedTimeUiState.Enabled(0L)

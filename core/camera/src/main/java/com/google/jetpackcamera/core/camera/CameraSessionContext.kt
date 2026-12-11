@@ -20,6 +20,8 @@ import androidx.camera.core.SurfaceRequest
 import androidx.camera.lifecycle.ProcessCameraProvider
 import com.google.jetpackcamera.core.camera.effects.CameraEffectFeatureKey
 import com.google.jetpackcamera.core.camera.lowlight.LowLightBoostEffectProvider
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessor
+import com.google.jetpackcamera.core.camera.postprocess.VideoPostProcessorFeatureKey
 import com.google.jetpackcamera.core.camera.submode.CameraSessionScope
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeFeatureKey
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider
@@ -28,6 +30,7 @@ import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.settings.model.CameraConstraints
 import javax.inject.Provider
 import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,5 +66,21 @@ data class CameraSessionContext(
      * effective limit is the lower of this and the active capture sub-mode's
      * [com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider.maxInFlightCaptures].
      */
-    val maxInFlightCaptures: Int = DEFAULT_MAX_IN_FLIGHT_CAPTURES
+    val maxInFlightCaptures: Int = DEFAULT_MAX_IN_FLIGHT_CAPTURES,
+    /**
+     * The [CoroutineContext] used for blocking I/O work during video finalization and
+     * post-processing.
+     */
+    val ioContext: CoroutineContext = backgroundContext,
+    /**
+     * A long-lived [CoroutineScope] that outlives individual camera session restarts, used to run
+     * video post-processing and publication without cancellation.
+     */
+    val postProcessScope: CoroutineScope? = null,
+    /**
+     * Registered [VideoPostProcessor]s invoked after video finalization and before publication.
+     */
+    val videoPostProcessors:
+    Map<VideoPostProcessorFeatureKey, @JvmSuppressWildcards Provider<VideoPostProcessor>> =
+        emptyMap()
 ) : CameraSessionScope

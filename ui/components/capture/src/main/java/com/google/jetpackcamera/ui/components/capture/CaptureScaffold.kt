@@ -1174,7 +1174,7 @@ fun CaptureScaffold(
                 initialRecordingSettings = null
             }
 
-            is VideoRecordingState.Active -> {}
+            is VideoRecordingState.Active, is VideoRecordingState.Finalizing -> {}
         }
     }
 
