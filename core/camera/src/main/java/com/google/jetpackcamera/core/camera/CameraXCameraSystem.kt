@@ -930,26 +930,32 @@ class CameraXCameraSystem(
                 }
             }
 
-            withContext(stillCaptureContext) {
-                val progress = bound.useCase.newProgressPublisher()
-                try {
-                    bound.useCase.takePicture(
-                        outputFileOptions,
-                        onCaptureStarted = {
-                            progress.onCaptureStarted()
-                            onCaptureStarted()
-                        },
-                        onCaptureProcessProgressed = progress::onCaptureProcessProgressed
-                    )
-                } finally {
-                    // Clear the progress last, so that it stays published until the capture has
-                    // finished writing its output.
+            try {
+                withContext(stillCaptureContext) {
+                    val progress = bound.useCase.newProgressPublisher()
                     try {
-                        closeable?.close()
+                        bound.useCase.takePicture(
+                            outputFileOptions,
+                            onCaptureStarted = {
+                                progress.onCaptureStarted()
+                                onCaptureStarted()
+                            },
+                            onCaptureProcessProgressed = progress::onCaptureProcessProgressed
+                        )
                     } finally {
-                        progress.clear()
+                        // Clear the progress last, so that it stays published until the capture
+                        // has finished writing its output.
+                        try {
+                            closeable?.close()
+                        } finally {
+                            progress.clear()
+                        }
                     }
                 }
+            } finally {
+                // A capture that is cancelled before it reaches the capture context never runs
+                // the block above. Closing an output that is already closed has no effect.
+                closeable?.close()
             }
         }
         // Post-process after the capture has ended, so that a pending session restart doesn't
