@@ -1672,6 +1672,203 @@ class CaptureScaffoldTest {
         assertThat(scaffoldState!!.isQuickSettingsOpen).isFalse()
     }
 
+    @Test
+    fun captureScaffold_resetsLockedRecordingOnStartingActiveInactive_andRestoresInitialSettings() {
+        val lockUpdates = mutableListOf<Boolean>()
+        val restoredAudioEnabled = mutableListOf<Boolean>()
+        val restoredLensFacings = mutableListOf<LensFacing>()
+        val restoredZooms = mutableMapOf<LensToZoom, Float>()
+
+        val captureController = FakeCaptureController(
+            setLockedRecordingAction = { lockUpdates += it },
+            setAudioEnabledAction = { restoredAudioEnabled += it }
+        )
+        val quickSettingsController = FakeQuickSettingsController(
+            setLensFacingAction = { restoredLensFacings += it }
+        )
+        val zoomController = FakeZoomController(
+            setZoomRatioAction = { zoomRatio ->
+                restoredZooms[zoomRatio.changeType.lensToZoom] = zoomRatio.changeType.value
+            }
+        )
+
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                zoomUiState = ZoomUiState.Enabled(primaryZoomRange = Range(1f, 5f))
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    captureController = captureController,
+                    quickSettingsController = quickSettingsController,
+                    zoomController = zoomController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Starting(
+                    initialRecordingSettings = InitialRecordingSettings(
+                        isAudioEnabled = false,
+                        lensFacing = LensFacing.BACK,
+                        zoomRatios = mapOf(LensFacing.BACK to 2.0f)
+                    )
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.Starting
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Active.Recording(
+                    maxDurationMillis = 0L,
+                    audioStreamState = AudioStreamState.Active(0.0),
+                    elapsedTimeNanos = 1_000_000_000L
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.LockedRecording
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Inactive(),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
+                    captureMode = CaptureMode.STANDARD,
+                    isEnabled = true
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(lockUpdates).contains(false)
+        assertThat(restoredAudioEnabled).containsExactly(false)
+        assertThat(restoredLensFacings).containsExactly(LensFacing.BACK)
+        assertThat(restoredZooms[LensToZoom.PRIMARY]).isEqualTo(2.0f)
+    }
+
+    @Test
+    fun captureScaffold_resetsLockedRecordingOnDirectActiveToInactive_whenControlsHidden() {
+        val lockUpdates = mutableListOf<Boolean>()
+        val captureController = FakeCaptureController(
+            setLockedRecordingAction = { lockUpdates += it }
+        )
+
+        var controlsVisible by mutableStateOf(false)
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                videoRecordingState = VideoRecordingState.Active.Recording(
+                    maxDurationMillis = 0L,
+                    audioStreamState = AudioStreamState.Active(0.0),
+                    elapsedTimeNanos = 1_000_000_000L
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.LockedRecording
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    controlsVisible = controlsVisible,
+                    captureController = captureController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertDoesNotExist()
+        assertThat(lockUpdates).isEmpty()
+
+        // Active -> Inactive while controls are hidden still resets locked state via scaffold.
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Inactive(),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).containsExactly(false)
+
+        // Repeat with blocksPreview = true where CaptureButton is not composed either.
+        lockUpdates.clear()
+        composeTestRule.runOnIdle {
+            controlsVisible = true
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Active.Recording(
+                    maxDurationMillis = 0L,
+                    audioStreamState = AudioStreamState.Active(0.0),
+                    elapsedTimeNanos = 2_000_000_000L
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.LockedRecording,
+                cameraErrorUiState = CameraErrorUiState.Showing(
+                    error = CameraError.CameraInUse,
+                    blocksPreview = true
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertDoesNotExist()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Inactive(),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).containsExactly(false)
+    }
+
+    @Test
+    fun captureScaffold_doesNotResetLockedRecordingOnInitialIdleOrSkeleton() {
+        val lockUpdates = mutableListOf<Boolean>()
+        val captureController = FakeCaptureController(
+            setLockedRecordingAction = { lockUpdates += it }
+        )
+
+        var captureUiState by mutableStateOf(LOADING_CAPTURE_UI_STATE_SKELETON)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    captureController = captureController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
+                    captureMode = CaptureMode.VIDEO_ONLY,
+                    isEnabled = true
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            captureUiState = LOADING_CAPTURE_UI_STATE_SKELETON
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(lockUpdates).isEmpty()
+    }
+
     private companion object {
         const val TOP_START_BUTTON_TAG = "test_top_start_button"
         const val TOP_BAR_LEADING_TAG = "test_top_bar_leading"

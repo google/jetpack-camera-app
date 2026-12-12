@@ -469,6 +469,16 @@ object CaptureScaffoldDefaults {
     /**
      * Default shutter / capture button wired to [CaptureController], sized for [controlSize] via
      * [CaptureButtonDefaults.diameterFor].
+     *
+     * @param uiState Current capture button UI state.
+     * @param captureController Controller receiving image capture and video recording commands.
+     * @param modifier Modifier applied to the capture button.
+     * @param onDismissQuickSettings Invoked before starting a photo capture or video recording so
+     *   open quick settings sheets dismiss cleanly.
+     * @param onIncrementZoom Callback invoked on vertical drag-to-zoom gestures above the button.
+     * @param controlSize Sizing tier used to derive the shutter button diameter.
+     * @param useLockSwitch Whether to show and enable the drag-to-lock switch UI and gesture
+     *   during press-and-hold video recording.
      */
     @Composable
     fun CaptureButton(
@@ -477,7 +487,8 @@ object CaptureScaffoldDefaults {
         modifier: Modifier = Modifier,
         onDismissQuickSettings: () -> Unit = {},
         onIncrementZoom: (Float) -> Unit = {},
-        controlSize: ControlSize = LocalControlSize.current
+        controlSize: ControlSize = LocalControlSize.current,
+        useLockSwitch: Boolean = true
     ) {
         com.google.jetpackcamera.ui.components.capture.CaptureButton(
             modifier = modifier,
@@ -495,7 +506,8 @@ object CaptureScaffoldDefaults {
             onStopVideoRecording = { captureController?.stopVideoRecording() },
             onLockVideoRecording = { isLocked ->
                 captureController?.setLockedRecording(isLocked)
-            }
+            },
+            useLockSwitch = useLockSwitch
         )
     }
 
@@ -1146,19 +1158,33 @@ fun CaptureScaffold(
         }
     }
 
+    val currentCaptureController by rememberUpdatedState(captureController)
     var initialRecordingSettings by remember { mutableStateOf<InitialRecordingSettings?>(null) }
-    LaunchedEffect(isVideoRecordingStarting.value, isVideoRecordingInactive.value) {
+    // Clear lock here too so custom CaptureControllers are reset even when the capture button
+    // isn't composed (controlsVisible = false or a preview-blocking error).
+    var wasRecording by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        isVideoRecordingStarting.value,
+        isVideoRecordingActive.value,
+        isVideoRecordingInactive.value
+    ) {
         when (val recordingState = currentCaptureUiStateProvider().videoRecordingState) {
             is VideoRecordingState.Starting -> {
+                wasRecording = true
                 initialRecordingSettings = recordingState.initialRecordingSettings
             }
 
             is VideoRecordingState.Inactive -> {
+                // Must run before the suspending zoom restore below, which can be cancelled.
+                if (wasRecording) {
+                    wasRecording = false
+                    currentCaptureController?.setLockedRecording(false)
+                }
                 initialRecordingSettings?.let {
                     val oldPrimaryLensFacing = it.lensFacing
                     val oldZoomRatios = it.zoomRatios
                     val oldAudioEnabled = it.isAudioEnabled
-                    captureController?.setAudioEnabled(oldAudioEnabled)
+                    currentCaptureController?.setAudioEnabled(oldAudioEnabled)
                     quickSettingsController?.setLensFacing(oldPrimaryLensFacing)
                     zoomStateManager.apply {
                         absoluteZoom(
@@ -1174,7 +1200,9 @@ fun CaptureScaffold(
                 initialRecordingSettings = null
             }
 
-            is VideoRecordingState.Active -> {}
+            is VideoRecordingState.Active -> {
+                wasRecording = true
+            }
         }
     }
 
@@ -1238,7 +1266,8 @@ fun CaptureScaffold(
         onTapToFocusLambda,
         onScaleZoomLambda,
         surfaceRequest,
-        onRequestWindowColorMode
+        onRequestWindowColorMode,
+        controlsVisible
     ) {
         @Composable { slotModifier: Modifier ->
             if (!blocksPreview) {
@@ -1250,7 +1279,9 @@ fun CaptureScaffold(
                     onScaleZoom = { zoomRatio -> onScaleZoomLambda(zoomRatio) },
                     surfaceRequest = surfaceRequest,
                     onRequestWindowColorMode = onRequestWindowColorMode,
-                    focusMeteringUiState = focusMeteringState.value
+                    focusMeteringUiState = focusMeteringState.value,
+                    // The grid is hidden along with the other camera controls.
+                    showGrid = controlsVisible
                 )
             }
         }

@@ -192,4 +192,148 @@ class CaptureButtonUiStateAdapterTest {
         // A restart is usually brief, so the button does not dim straight away.
         assertThat((uiState as CaptureButtonUiState.Enabled.Idle).debounceVisualDisable).isTrue()
     }
+
+    @Test
+    fun from_cameraNotRunning_recordingActiveLocked_returnsLockedRecording() {
+        val cameraState = CameraState(
+            isCameraRunning = false,
+            videoRecordingState = VideoRecordingState.Active.Recording(
+                0L,
+                AudioStreamState.Active(0.0),
+                0L
+            )
+        )
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = true
+        )
+
+        assertThat(uiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.LockedRecording)
+        assertThat(uiState.isEnabled).isTrue()
+    }
+
+    @Test
+    fun from_cameraNotRunning_recordingPausedLocked_returnsLockedRecording() {
+        val cameraState = CameraState(
+            isCameraRunning = false,
+            videoRecordingState = VideoRecordingState.Active.Paused(
+                0L,
+                AudioStreamState.Active(0.0),
+                0L
+            )
+        )
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = true
+        )
+
+        assertThat(uiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.LockedRecording)
+        assertThat(uiState.isEnabled).isTrue()
+    }
+
+    @Test
+    fun from_cameraNotRunning_recordingActivePressed_returnsPressedRecording() {
+        val cameraState = CameraState(
+            isCameraRunning = false,
+            videoRecordingState = VideoRecordingState.Active.Recording(
+                0L,
+                AudioStreamState.Active(0.0),
+                0L
+            )
+        )
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = false
+        )
+
+        assertThat(uiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.PressedRecording)
+        assertThat(uiState.isEnabled).isTrue()
+    }
+
+    @Test
+    fun from_cameraNotRunning_recordingPausedPressed_returnsPressedRecording() {
+        val cameraState = CameraState(
+            isCameraRunning = false,
+            videoRecordingState = VideoRecordingState.Active.Paused(
+                0L,
+                AudioStreamState.Active(0.0),
+                0L
+            )
+        )
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = false
+        )
+
+        assertThat(uiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.PressedRecording)
+        assertThat(uiState.isEnabled).isTrue()
+    }
+
+    @Test
+    fun from_cameraNotRunning_recordingStarting_returnsStarting() {
+        val cameraState = CameraState(
+            isCameraRunning = false,
+            videoRecordingState = VideoRecordingState.Starting(null)
+        )
+
+        val lockedUiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = true
+        )
+        val unlockedUiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = false
+        )
+
+        assertThat(lockedUiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.Starting)
+        assertThat(lockedUiState.isEnabled).isTrue()
+        assertThat(unlockedUiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.Starting)
+        assertThat(unlockedUiState.isEnabled).isTrue()
+    }
+
+    @Test
+    fun from_cameraNotRunning_recordingActiveAndSessionRestartingLocked_returnsLockedRecording() {
+        val cameraState = CameraState(
+            isCameraRunning = false,
+            isSessionRestarting = true,
+            videoRecordingState = VideoRecordingState.Active.Recording(
+                0L,
+                AudioStreamState.Active(0.0),
+                0L
+            )
+        )
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = true
+        )
+
+        assertThat(uiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.LockedRecording)
+        assertThat(uiState.isEnabled).isTrue()
+    }
+
+    @Test
+    fun from_cameraNotRunning_inactiveAndCaptureAtCapacity_returnsIdleDisabledWithDebounce() {
+        val cameraState = CameraState(
+            isCameraRunning = false,
+            inFlightCapturesCount = DEFAULT_MAX_IN_FLIGHT_CAPTURES,
+            maxInFlightCaptures = DEFAULT_MAX_IN_FLIGHT_CAPTURES,
+            videoRecordingState = VideoRecordingState.Inactive()
+        )
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = false
+        )
+
+        assertThat(uiState).isInstanceOf(CaptureButtonUiState.Enabled.Idle::class.java)
+        assertThat(uiState.isEnabled).isFalse()
+        assertThat((uiState as CaptureButtonUiState.Enabled.Idle).debounceVisualDisable).isTrue()
+    }
 }
