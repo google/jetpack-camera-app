@@ -40,6 +40,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
@@ -239,6 +240,34 @@ class CaptureButtonTest {
         ).assertContentDescriptionEquals("Recording video")
         composeTestRule.onNodeWithTag(CAPTURE_BUTTON, useUnmergedTree = true)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+    }
+
+    @SdkSuppress(minSdkVersion = 34)
+    @Test
+    fun captureButton_pressedRecording_useLockSwitchFalse_omitsLockSwitchAndPassesAccessibility() {
+        setCenteredContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureButton(
+                    modifier = Modifier.testTag(CAPTURE_BUTTON),
+                    onImageCapture = {},
+                    onStartRecording = {},
+                    onStopRecording = {},
+                    onLockVideoRecording = {},
+                    onIncrementZoom = {},
+                    captureButtonUiState = CaptureButtonUiState.Enabled.Recording.PressedRecording,
+                    useLockSwitch = false
+                )
+            }
+        }
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertExists()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertWidthIsEqualTo(86.dp)
+        composeTestRule.onNodeWithTag(
+            CAPTURE_BUTTON
+        ).assertContentDescriptionEquals("Recording video")
+        composeTestRule.onNodeWithContentDescription(
+            composeTestRule.activity.getString(R.string.capture_button_lock_video_recording)
+        ).assertDoesNotExist()
     }
 
     @SdkSuppress(minSdkVersion = 34)

@@ -163,11 +163,15 @@ class CaptureControllerImpl(
     override fun startVideoRecording() {
         if (externalCaptureMode == ExternalCaptureMode.ImageCapture) {
             Log.d(TAG, "externalVideoRecording")
+            setLockedRecording(false)
             captureEvents.trySend(VideoCaptureEvent.VideoCaptureExternalUnsupported)
             return
         }
         Log.d(TAG, "startVideoRecording")
-        recordingJob = scope.launch {
+        // If the job is cancelled before the start request is dispatched, onVideoRecord never
+        // fires, so invokeOnCompletion below must clear the lock instead.
+        val startDispatched = atomic(false)
+        val job = scope.launch {
             val (saveLocation, _) = nextSaveLocation(
                 saveMode,
                 externalCaptureMode,
@@ -178,6 +182,7 @@ class CaptureControllerImpl(
                     saveLocation,
                     locationProvider?.currentLocationOrNull()
                 ) {
+                    setLockedRecording(false)
                     when (it) {
                         is OnVideoRecordEvent.OnVideoRecorded -> {
                             Log.d(TAG, "cameraSystem.startRecording OnVideoRecorded")
@@ -200,13 +205,23 @@ class CaptureControllerImpl(
                         }
                     }
                 }
+                startDispatched.value = true
                 Log.d(TAG, "cameraSystem.startRecording success")
             } catch (exception: IllegalStateException) {
                 Log.d(TAG, "cameraSystem.startVideoRecording error", exception)
+                setLockedRecording(false)
             }
         }
+        job.invokeOnCompletion { cause ->
+            if (cause != null && !startDispatched.value) {
+                setLockedRecording(false)
+            }
+        }
+        recordingJob = job
     }
 
+    // Lock is intentionally not cleared here; onVideoRecord clears it on finalize so the button
+    // doesn't briefly show PressedRecording while the recording stops.
     override fun stopVideoRecording() {
         Log.d(TAG, "stopVideoRecording")
         recordingJob?.cancel()
