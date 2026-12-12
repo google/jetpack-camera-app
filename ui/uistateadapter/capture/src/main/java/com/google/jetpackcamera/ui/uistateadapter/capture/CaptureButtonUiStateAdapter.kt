@@ -24,7 +24,9 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
  * Creates a [CaptureButtonUiState] based on the current camera settings and state.
  *
  * This function determines the UI state for the capture button based on the capture mode, video
- * recording status, and whether the recording has been locked.
+ * recording status, and whether the recording has been locked. Active and starting video recordings
+ * retain their recording UI state even if [CameraState.isCameraRunning] is momentarily `false`
+ * (for example, during a persistent-recording lens flip or camera session rebind).
  *
  * @param cameraAppSettings The current application settings, used to determine the capture mode.
  * @param cameraState The current state of the camera, used to check video recording status.
@@ -32,6 +34,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
  *
  * @return A [CaptureButtonUiState] representing the current state of the capture button.
  *         - [CaptureButtonUiState.Enabled.Idle] if not recording.
+ *         - [CaptureButtonUiState.Enabled.Recording.Starting] if a video recording is starting.
  *         - [CaptureButtonUiState.Enabled.Recording.PressedRecording] if recording is active but not locked.
  *         - [CaptureButtonUiState.Enabled.Recording.LockedRecording] if recording is active and locked.
  */
@@ -39,28 +42,25 @@ fun CaptureButtonUiState.Companion.from(
     cameraAppSettings: CameraAppSettings,
     cameraState: CameraState,
     lockedState: Boolean
-): CaptureButtonUiState = if (cameraState.isCameraRunning) {
-    when (cameraState.videoRecordingState) {
-        // if not currently recording, check capturemode to determine idle capture button UI
-        is VideoRecordingState.Inactive ->
-            CaptureButtonUiState.Enabled.Idle(
-                captureMode = cameraAppSettings.captureMode,
-                isEnabled = cameraState.canStartCapture,
-                debounceVisualDisable = !cameraState.isCaptureAtCapacity
-            )
+): CaptureButtonUiState = when (cameraState.videoRecordingState) {
+    // if not currently recording, check capturemode to determine idle capture button UI
+    is VideoRecordingState.Inactive ->
+        CaptureButtonUiState.Enabled.Idle(
+            captureMode = cameraAppSettings.captureMode,
+            isEnabled = cameraState.canStartCapture,
+            // Brief camera restarts dim after a delay; hitting capture capacity dims immediately.
+            debounceVisualDisable = !cameraState.isCameraRunning ||
+                !cameraState.isCaptureAtCapacity
+        )
 
-        // display different capture button UI depending on if recording is pressed or locked
-        is VideoRecordingState.Active.Recording, is VideoRecordingState.Active.Paused ->
-            if (lockedState) {
-                CaptureButtonUiState.Enabled.Recording.LockedRecording
-            } else {
-                CaptureButtonUiState.Enabled.Recording.PressedRecording
-            }
+    // display different capture button UI depending on if recording is pressed or locked
+    is VideoRecordingState.Active.Recording, is VideoRecordingState.Active.Paused ->
+        if (lockedState) {
+            CaptureButtonUiState.Enabled.Recording.LockedRecording
+        } else {
+            CaptureButtonUiState.Enabled.Recording.PressedRecording
+        }
 
-        is VideoRecordingState.Starting ->
-            CaptureButtonUiState.Enabled.Recording.Starting
-    }
-} else {
-    CaptureButtonUiState
-        .Enabled.Idle(captureMode = cameraAppSettings.captureMode, isEnabled = false)
+    is VideoRecordingState.Starting ->
+        CaptureButtonUiState.Enabled.Recording.Starting
 }
