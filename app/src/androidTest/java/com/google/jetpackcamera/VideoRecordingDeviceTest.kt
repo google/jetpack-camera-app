@@ -18,6 +18,7 @@ package com.google.jetpackcamera
 import android.app.Activity
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -27,16 +28,22 @@ import androidx.test.uiautomator.UiDevice
 import com.google.common.truth.Truth
 import com.google.jetpackcamera.feature.postcapture.ui.VIEWER_POST_CAPTURE_VIDEO
 import com.google.jetpackcamera.ui.components.capture.CAPTURE_BUTTON
+import com.google.jetpackcamera.ui.components.capture.FLIP_CAMERA_BUTTON
+import com.google.jetpackcamera.ui.components.capture.R as CaptureR
 import com.google.jetpackcamera.ui.uistateadapter.capture.R as StateR
 import com.google.jetpackcamera.utils.CacheParam
+import com.google.jetpackcamera.utils.DEFAULT_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.IMAGE_PREFIX
 import com.google.jetpackcamera.utils.MOVIES_DIR_PATH
 import com.google.jetpackcamera.utils.TEST_REQUIRED_PERMISSIONS
 import com.google.jetpackcamera.utils.VIDEO_CAPTURE_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.VIDEO_PREFIX
+import com.google.jetpackcamera.utils.assumeFlipCameraAvailable
 import com.google.jetpackcamera.utils.deleteFilesInDirAfterTimestamp
 import com.google.jetpackcamera.utils.doesMediaExist
 import com.google.jetpackcamera.utils.expectedNumFiles
+import com.google.jetpackcamera.utils.getCurrentLensFacing
+import com.google.jetpackcamera.utils.getResString
 import com.google.jetpackcamera.utils.getSingleImageCaptureIntent
 import com.google.jetpackcamera.utils.getTestUri
 import com.google.jetpackcamera.utils.longClickForVideoRecording
@@ -103,6 +110,41 @@ internal class VideoRecordingDeviceTest {
 
             verifyVideoCaptureSuccess()
 
+            deleteFilesInDirAfterTimestamp(MOVIES_DIR_PATH, instrumentation, timeStamp)
+        }
+
+    @Test
+    fun flip_camera_during_locked_video_capture_preserves_locked_state(): Unit =
+        runMainActivityMediaStoreAutoDeleteScenarioTest(
+            mediaUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            expectedNumFiles = cacheParam.expectedNumFiles(),
+            extras = cacheParam.extras
+        ) {
+            val timeStamp = System.currentTimeMillis()
+            composeTestRule.waitForCaptureButton()
+            composeTestRule.assumeFlipCameraAvailable()
+
+            val initialLensFacing = composeTestRule.getCurrentLensFacing()
+            val stopVideoDesc = getResString(CaptureR.string.capture_button_stop_video_recording)
+
+            composeTestRule.pressAndDragToLockVideoRecording()
+            composeTestRule.onNodeWithTag(CAPTURE_BUTTON)
+                .assertExists()
+                .assertContentDescriptionEquals(stopVideoDesc)
+
+            // Flip camera lens mid-recording and wait for the flipped lens to become active.
+            composeTestRule.onNodeWithTag(FLIP_CAMERA_BUTTON).assertExists().performClick()
+            composeTestRule.waitUntil(timeoutMillis = DEFAULT_TIMEOUT_MILLIS) {
+                composeTestRule.getCurrentLensFacing() == initialLensFacing.flip()
+            }
+
+            // Capture button must remain in LockedRecording stop state and stop on a single tap.
+            composeTestRule.onNodeWithTag(CAPTURE_BUTTON)
+                .assertExists()
+                .assertContentDescriptionEquals(stopVideoDesc)
+                .performClick()
+
+            verifyVideoCaptureSuccess()
             deleteFilesInDirAfterTimestamp(MOVIES_DIR_PATH, instrumentation, timeStamp)
         }
 
