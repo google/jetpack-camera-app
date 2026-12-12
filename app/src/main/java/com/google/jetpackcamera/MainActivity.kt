@@ -18,6 +18,7 @@ package com.google.jetpackcamera
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.hardware.Camera
 import android.net.Uri
 import android.os.Build
@@ -25,12 +26,15 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
+import android.view.Surface as AndroidSurface
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -81,6 +86,58 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 private const val TAG = "MainActivity"
+private const val LARGE_SCREEN_MIN_WIDTH_DP = 600
+
+/**
+ * Resolves whether the physical display's natural orientation ([AndroidSurface.ROTATION_0]) is
+ * landscape based on the current [surfaceRotation] and physical display dimensions
+ * ([displayWidth] x [displayHeight]).
+ */
+@VisibleForTesting
+internal fun isNaturalLandscapeDisplay(
+    surfaceRotation: Int,
+    displayWidth: Int,
+    displayHeight: Int
+): Boolean = if (
+    surfaceRotation == AndroidSurface.ROTATION_0 ||
+    surfaceRotation == AndroidSurface.ROTATION_180
+) {
+    displayWidth > displayHeight
+} else {
+    displayHeight > displayWidth
+}
+
+/**
+ * Resolves the Activity's [ActivityInfo] screen orientation policy for the current window posture.
+ *
+ * Full-screen portrait-natural compact handhelds (`!isInMultiWindowMode && !isNaturalLandscape &&
+ * smallestScreenWidthDp < 600`) lock the window to [ActivityInfo.SCREEN_ORIENTATION_NOSENSOR] so
+ * the UI counter-rotates via sensor gravity without triggering a system window rotation.
+ * Multi-window panes, large screens (`smallestScreenWidthDp >= 600`), and landscape-natural
+ * displays (including small tablets or landscape-natural foldables whose `smallestScreenWidthDp`
+ * drops below `600` at large Display size settings) use
+ * [ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED] so the OS does not pin them to landscape or apply
+ * 1:1 portrait compatibility letterboxing.
+ *
+ * Note: Full-screen portrait-natural short compact displays (e.g. flip cover screens with
+ * `smallestScreenWidthDp < 600`) intentionally remain under
+ * [ActivityInfo.SCREEN_ORIENTATION_NOSENSOR] for now so their UI stays unrotated; this behavior
+ * should be aligned with UX/design and verified manually on device.
+ */
+@VisibleForTesting
+internal fun resolveRequestedOrientation(
+    isInMultiWindowMode: Boolean,
+    smallestScreenWidthDp: Int,
+    isNaturalLandscape: Boolean = false
+): Int = if (
+    !isInMultiWindowMode &&
+    !isNaturalLandscape &&
+    smallestScreenWidthDp < LARGE_SCREEN_MIN_WIDTH_DP
+) {
+    ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
+} else {
+    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+}
 
 /**
  * Activity for the JetpackCameraApp.
@@ -103,6 +160,15 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.attributes = window.attributes.apply {
+                rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+            }
+        }
+        updateRequestedOrientation(resources.configuration)
+        addOnMultiWindowModeChangedListener { info ->
+            updateRequestedOrientation(resources.configuration, info.isInMultiWindowMode)
+        }
         cameraLaunchConfigProvider.setIntent(intent)
         var uiState: MainActivityUiState by mutableStateOf(Loading)
 
@@ -192,6 +258,53 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        updateRequestedOrientation(newConfig)
+    }
+
+    private fun updateRequestedOrientation(
+        configuration: Configuration,
+        multiWindowMode: Boolean = isInMultiWindowMode
+    ) {
+        val targetOrientation = resolveRequestedOrientation(
+            isInMultiWindowMode = multiWindowMode,
+            smallestScreenWidthDp = configuration.smallestScreenWidthDp,
+            isNaturalLandscape = isDisplayNaturalLandscape(configuration)
+        )
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_LOCKED &&
+            requestedOrientation != targetOrientation
+        ) {
+            requestedOrientation = targetOrientation
+        }
+    }
+
+    private fun isDisplayNaturalLandscape(configuration: Configuration): Boolean {
+        val surfaceRotation = runCatching {
+            ContextCompat.getDisplayOrDefault(this).rotation
+        }.getOrDefault(AndroidSurface.ROTATION_0)
+        val (displayWidth, displayHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.maximumWindowMetrics.bounds
+            if (bounds.width() > 0 && bounds.height() > 0) {
+                bounds.width() to bounds.height()
+            } else {
+                configuration.screenWidthDp to configuration.screenHeightDp
+            }
+        } else {
+            val dm = resources.displayMetrics
+            if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+                dm.widthPixels to dm.heightPixels
+            } else {
+                configuration.screenWidthDp to configuration.screenHeightDp
+            }
+        }
+        return isNaturalLandscapeDisplay(
+            surfaceRotation = surfaceRotation,
+            displayWidth = displayWidth,
+            displayHeight = displayHeight
+        )
     }
 
     private val debugSettings: DebugSettings
