@@ -34,9 +34,11 @@ import com.google.jetpackcamera.data.media.testing.FakeMediaRepository
 import com.google.jetpackcamera.feature.preview.navigation.PreviewRoute
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.GridType
+import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.SaveMode
@@ -59,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -99,6 +102,7 @@ class PreviewViewModelTest {
         setSystemConstraints(TYPICAL_SYSTEM_CONSTRAINTS)
     }
     private val cameraSystemRepository = createFakeCameraSystemRepository(cameraSystem)
+    private val settingsRepository = FakeSettingsRepository()
     private val defaultTestPolicy = CameraFeaturePolicy(
         aspectRatio = SettingConfig(DEFAULT_CAMERA_APP_SETTINGS.aspectRatio),
         flashMode = SettingConfig(DEFAULT_CAMERA_APP_SETTINGS.flashMode),
@@ -113,7 +117,7 @@ class PreviewViewModelTest {
         Dispatchers.setMain(StandardTestDispatcher())
         previewViewModel = PreviewViewModel(
             cameraSystemRepository = cameraSystemRepository,
-            settingsRepository = FakeSettingsRepository(),
+            settingsRepository = settingsRepository,
             mediaRepository = FakeMediaRepository(),
             locationProvider = java.util.Optional.of(FakeLocationProvider()),
             savedStateHandle = SavedStateHandle(),
@@ -224,6 +228,44 @@ class PreviewViewModelTest {
             ).isEqualTo(LensFacing.FRONT)
         }
         assertThat(cameraSystem.isLensFacingFront).isTrue()
+    }
+
+    /**
+     * Verifies that when [DynamicRange] is updated in [SettingsRepository], the change propagates
+     * through [CameraAppSettings.applyDiffs] to the [CameraSystem].
+     *
+     * CaptureMode is switched to [CaptureMode.VIDEO_ONLY] since HDR video is not supported in
+     * standard capture mode.
+     */
+    @Test
+    fun updateDynamicRange_propagatesToCameraSystem() = runTest(StandardTestDispatcher()) {
+        enableHdrAndUltraHdrConstraints()
+        startCameraUntilRunning()
+        previewViewModel.quickSettingsController.setCaptureMode(CaptureMode.VIDEO_ONLY)
+        advanceUntilIdle()
+        settingsRepository.updateDynamicRange(DynamicRange.HLG10)
+        advanceUntilIdle()
+        assertThat(cameraSystem.getCurrentSettings().first()?.dynamicRange)
+            .isEqualTo(DynamicRange.HLG10)
+    }
+
+    /**
+     * Verifies that when [ImageOutputFormat] is updated in [SettingsRepository], the change
+     * propagates through [CameraAppSettings.applyDiffs] to the [CameraSystem].
+     *
+     * CaptureMode is switched to [CaptureMode.IMAGE_ONLY] since Ultra HDR is not supported in
+     * standard capture mode.
+     */
+    @Test
+    fun updateImageFormat_propagatesToCameraSystem() = runTest(StandardTestDispatcher()) {
+        enableHdrAndUltraHdrConstraints()
+        startCameraUntilRunning()
+        previewViewModel.quickSettingsController.setCaptureMode(CaptureMode.IMAGE_ONLY)
+        advanceUntilIdle()
+        settingsRepository.updateImageFormat(ImageOutputFormat.JPEG_ULTRA_HDR)
+        advanceUntilIdle()
+        assertThat(cameraSystem.getCurrentSettings().first()?.imageFormat)
+            .isEqualTo(ImageOutputFormat.JPEG_ULTRA_HDR)
     }
 
     @Test
@@ -801,6 +843,29 @@ class PreviewViewModelTest {
             advanceUntilIdle()
             assertThat(countingLocation.runCount).isEqualTo(2)
         }
+
+    private fun enableHdrAndUltraHdrConstraints() {
+        cameraSystem.setSystemConstraints(
+            TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                perLensConstraints = TYPICAL_SYSTEM_CONSTRAINTS.perLensConstraints
+                    .mapValues { (_, constraints) ->
+                        constraints.copy(
+                            supportedDynamicRanges = setOf(DynamicRange.SDR, DynamicRange.HLG10),
+                            supportedImageFormatsMap = mapOf(
+                                false to setOf(
+                                    ImageOutputFormat.JPEG,
+                                    ImageOutputFormat.JPEG_ULTRA_HDR
+                                ),
+                                true to setOf(
+                                    ImageOutputFormat.JPEG,
+                                    ImageOutputFormat.JPEG_ULTRA_HDR
+                                )
+                            )
+                        )
+                    }
+            )
+        )
+    }
 
     private fun TestScope.startCameraUntilRunning(viewModel: PreviewViewModel? = null) {
         (viewModel ?: previewViewModel).cameraController.startCamera()

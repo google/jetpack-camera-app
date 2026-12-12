@@ -341,6 +341,8 @@ interface CameraSystem {
             )
             applyDiff(new, CameraAppSettings::videoQuality, cameraSystem::setVideoQuality)
             applyDiff(new, CameraAppSettings::mirrorMode, cameraSystem::setMirrorMode)
+            applyDiff(new, CameraAppSettings::dynamicRange, cameraSystem::setDynamicRange)
+            applyDiff(new, CameraAppSettings::imageFormat, cameraSystem::setImageFormat)
             applyDiff(new, CameraAppSettings::audioEnabled, cameraSystem::setAudioEnabled)
             applyDiff(
                 new,
