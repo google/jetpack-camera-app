@@ -16,17 +16,21 @@
 package com.google.jetpackcamera.ui.uistateadapter.capture.compound
 
 import com.google.jetpackcamera.core.camera.CameraState
+import com.google.jetpackcamera.core.camera.StillCaptureProgress
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
+import com.google.jetpackcamera.ui.uistateadapter.capture.from
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.transformLatest
 
 /**
@@ -48,7 +52,7 @@ internal enum class CaptureLock {
 
     /**
      * A long capture is in progress. In addition to [CONTROLS_DISABLED], the controls that are not
-     * needed during the capture are hidden.
+     * needed during the capture are hidden, and the capture button shows the capture progress.
      */
     IN_PROGRESS
 }
@@ -73,7 +77,8 @@ internal fun captureLock(cameraState: CameraState, isLongCaptureInProgress: Bool
 /**
  * Returns a [Flow] that is `true` once the capture queue in [cameraState] has stayed full for
  * [inProgressDelayMillis], and `false` otherwise. A queue that drains sooner, such as during a
- * quick burst of photos, never makes it `true`.
+ * quick burst of photos, never makes it `true`. If the camera estimates that the capture takes at
+ * least [inProgressDelayMillis], it turns `true` as soon as the capture starts.
  *
  * The value turns `false` one dispatch after the queue drains, so combine it with the same camera
  * state through [captureLock], which unlocks as soon as the queue drains.
@@ -83,23 +88,71 @@ internal fun longCaptureInProgress(
     cameraState: Flow<CameraState>,
     inProgressDelayMillis: Long = CAPTURE_IN_PROGRESS_DELAY_MILLIS
 ): Flow<Boolean> = cameraState
-    .map { it.isCaptureAtCapacity }
+    .runningFold(CaptureQueuePhase.NOT_FULL) { phase, state ->
+        when {
+            !state.isCaptureAtCapacity -> CaptureQueuePhase.NOT_FULL
+            // Once a long capture is seen, the phase stays until the queue drains, even if the
+            // capture's progress is cleared first.
+            phase == CaptureQueuePhase.LONG_CAPTURE ||
+                state.isLongCapture(inProgressDelayMillis) -> CaptureQueuePhase.LONG_CAPTURE
+            else -> CaptureQueuePhase.FULL
+        }
+    }
     .distinctUntilChanged()
-    .transformLatest { isQueueFull ->
-        emit(false)
-        if (isQueueFull) {
-            delay(inProgressDelayMillis)
-            emit(true)
+    .transformLatest { phase ->
+        when (phase) {
+            CaptureQueuePhase.NOT_FULL -> emit(false)
+            CaptureQueuePhase.FULL -> {
+                emit(false)
+                delay(inProgressDelayMillis)
+                emit(true)
+            }
+            CaptureQueuePhase.LONG_CAPTURE -> emit(true)
         }
     }
     .distinctUntilChanged()
 
+/** What [longCaptureInProgress] knows about the capture queue. */
+private enum class CaptureQueuePhase {
+    /** The queue can accept another capture. */
+    NOT_FULL,
+
+    /** The queue is full, and the camera has not estimated that the capture is a long one. */
+    FULL,
+
+    /** The queue is full, and the camera estimated that a capture in it is a long one. */
+    LONG_CAPTURE
+}
+
+/** Whether the camera estimates that the capture in progress takes at least [thresholdMillis]. */
+private fun CameraState.isLongCapture(thresholdMillis: Long): Boolean =
+    (stillCaptureProgress?.captureLatencyMillis ?: 0L) >= thresholdMillis
+
 /**
  * Returns a copy of this state with the controls that [lock] locks disabled or hidden.
+ *
+ * While a capture is [CaptureLock.IN_PROGRESS], the capture button shows [stillCaptureProgress].
+ *
+ * @param lock The current capture lock.
+ * @param stillCaptureProgress The progress of the capture in progress, or `null` if the camera
+ * has not reported any.
  */
-internal fun CaptureUiState.Ready.withCaptureLock(lock: CaptureLock): CaptureUiState.Ready {
+internal fun CaptureUiState.Ready.withCaptureLock(
+    lock: CaptureLock,
+    stillCaptureProgress: StillCaptureProgress? = null
+): CaptureUiState.Ready {
     if (lock == CaptureLock.NONE) return this
+    val isInProgress = lock == CaptureLock.IN_PROGRESS
     return copy(
+        captureButtonUiState = captureButtonUiState.let {
+            if (isInProgress && it is CaptureButtonUiState.Enabled.Idle) {
+                CaptureButtonUiState.Enabled.Capturing(
+                    CaptureProgressUiState.from(stillCaptureProgress)
+                )
+            } else {
+                it
+            }
+        },
         flipLensUiState = flipLensUiState.let {
             if (it is FlipLensUiState.Available) it.copy(isEnabled = false) else it
         },
@@ -113,7 +166,7 @@ internal fun CaptureUiState.Ready.withCaptureLock(lock: CaptureLock): CaptureUiS
             if (it is ImageWellUiState.Content) it.copy(isEnabled = false) else it
         },
         isQuickSettingsButtonEnabled = false,
-        chromeVisibility = if (lock == CaptureLock.IN_PROGRESS) {
+        chromeVisibility = if (isInProgress) {
             CaptureChromeVisibility.Hidden
         } else {
             chromeVisibility

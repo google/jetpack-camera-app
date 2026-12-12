@@ -17,10 +17,14 @@ package com.google.jetpackcamera.core.camera
 
 import android.app.Application
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.Os
 import android.util.Size
 import android.view.Display
 import android.view.Surface
@@ -103,6 +107,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -308,6 +313,67 @@ class CameraXCameraSystemTest {
 
         // Assert.
         assertThat(imagePostProcessor.postProcessImageCalled).isFalse()
+    }
+
+    @Test
+    fun captureImage_withExplicitOutput_savesImageAndClosesOutput(): Unit = runBlocking {
+        // Arrange.
+        val cameraSystem = createAndInitCameraXCameraSystem()
+        cameraSystem.startCameraAndWaitUntilRunning()
+        val displayName = "explicit_capture_${System.nanoTime()}.jpg"
+        val uri = insertImage(displayName)
+
+        // Act.
+        cameraSystem.takePicture(contentResolver, SaveLocation.Explicit(uri)) {}.ignoreResult()
+
+        // Assert.
+        val savedSize = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+        assertThat(savedSize).isGreaterThan(0L)
+        assertThat(openFileDescriptorTargets(displayName)).isEmpty()
+    }
+
+    @Test
+    fun captureImage_cancelledBeforeCaptureStarts_closesExplicitOutput(): Unit = runBlocking {
+        // Arrange.
+        val cameraSystem = createAndInitCameraXCameraSystem()
+        cameraSystem.startCameraAndWaitUntilRunning()
+        val displayName = "cancelled_capture_${System.nanoTime()}.jpg"
+        val uri = insertImage(displayName)
+
+        // Keep the main thread busy, so that the capture cannot move to it after it has opened
+        // its output.
+        val mainThreadBlocked = CompletableDeferred<Unit>()
+        val releaseMainThread = CompletableDeferred<Unit>()
+        val mainThreadBlocker = launch(Dispatchers.Main) {
+            mainThreadBlocked.complete(Unit)
+            runBlocking { releaseMainThread.await() }
+        }
+        try {
+            mainThreadBlocked.await()
+
+            // Act.
+            val capture = launch {
+                cameraSystem.takePicture(contentResolver, SaveLocation.Explicit(uri)) {}
+                    .ignoreResult()
+            }
+            val outputOpened = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                while (openFileDescriptorTargets(displayName).isEmpty()) {
+                    delay(10)
+                }
+            } != null
+            // The check below relies on seeing the output among this process's open files.
+            assume().withMessage("Cannot observe the capture's open output")
+                .that(outputOpened).isTrue()
+            capture.cancel()
+            releaseMainThread.complete(Unit)
+            capture.join()
+
+            // Assert.
+            assertThat(openFileDescriptorTargets(displayName)).isEmpty()
+        } finally {
+            releaseMainThread.complete(Unit)
+            mainThreadBlocker.cancel()
+        }
     }
 
     @Test
@@ -600,6 +666,33 @@ class CameraXCameraSystemTest {
         assertWithMessage("Camera timed out while starting.").that(cameraStarted).isTrue()
         instrumentation.waitForIdleSync()
     }
+
+    /** Inserts an empty image named [displayName] into the media store, to capture into. */
+    private fun insertImage(displayName: String): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+        }
+        val uri = checkNotNull(
+            contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        )
+        filesToDelete.add(uri)
+        return uri
+    }
+
+    /**
+     * Returns the targets of the file descriptors that this process has open and that contain
+     * [name].
+     */
+    private fun openFileDescriptorTargets(name: String): List<String> =
+        File("/proc/self/fd").listFiles().orEmpty().mapNotNull { fd ->
+            try {
+                Os.readlink(fd.path)
+            } catch (_: ErrnoException) {
+                // The descriptor was closed while listing.
+                null
+            }
+        }.filter { it.contains(name) }
 
     private fun deleteFiles(uris: Set<Uri>) {
         for (uri in uris) {

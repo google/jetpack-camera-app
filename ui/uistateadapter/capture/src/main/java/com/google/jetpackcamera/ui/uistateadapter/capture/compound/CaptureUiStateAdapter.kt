@@ -237,7 +237,10 @@ fun captureUiState(
             ),
             screenFlashUiState = ScreenFlashUiState.from(trackedUiState),
             cameraErrorUiState = CameraErrorUiState.from(roundedCameraState)
-        ).withCaptureLock(captureLock(cameraState, isLongCapture))
+        ).withCaptureLock(
+            captureLock(cameraState, isLongCapture),
+            cameraState.stillCaptureProgress
+        )
     }
 }
 

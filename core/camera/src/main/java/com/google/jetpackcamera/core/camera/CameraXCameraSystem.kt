@@ -35,6 +35,7 @@ import androidx.camera.core.CameraXConfig
 import androidx.camera.core.DynamicRange as CXDynamicRange
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCapture.OutputFileOptions
+import androidx.camera.core.ImageCaptureLatencyEstimate
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.takePicture
 import androidx.camera.lifecycle.ExperimentalCameraProviderConfiguration
@@ -96,6 +97,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Provider
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -151,6 +153,20 @@ class CameraXCameraSystem(
     // Strip any Job so that withContext() keeps the work a child of the calling coroutine.
     private val defaultCoroutineContext = defaultCoroutineContext.minusKey(Job)
     private val ioCoroutineContext = ioCoroutineContext.minusKey(Job)
+
+    /**
+     * The context that still captures run in, from taking the picture until the capture's progress
+     * is cleared.
+     *
+     * [StillCaptureProgressPublisher] must be called from one thread. CameraX calls
+     * `onCaptureStarted` on the main thread whichever dispatcher takes the picture, and delivers
+     * the other callbacks on that dispatcher. Taking the picture on the main thread is therefore
+     * the only way to receive every callback on one thread. A caller that is already on the main
+     * thread is not re-dispatched.
+     */
+    // TODO: Revisit once CameraX delivers onCaptureStarted on the executor passed to takePicture,
+    //  or once captures run in a single coroutine that owns the capture progress.
+    private val stillCaptureContext: CoroutineContext = Dispatchers.Main.immediate
 
     init {
         require(maxInFlightCaptures >= 1) {
@@ -812,16 +828,35 @@ class CameraXCameraSystem(
 
     override suspend fun takePicture(onCaptureStarted: (() -> Unit)) {
         imageCaptureGate.withCapture { bound ->
-            try {
-                val imageProxy = bound.useCase.takePicture(onCaptureStarted)
-                Log.d(TAG, "onCaptureSuccess")
-                imageProxy.close()
-            } catch (exception: Exception) {
-                Log.d(TAG, "takePicture onError: $exception")
-                throw exception
+            withContext(stillCaptureContext) {
+                val progress = bound.useCase.newProgressPublisher()
+                try {
+                    val imageProxy = bound.useCase.takePicture(
+                        onCaptureStarted = {
+                            progress.onCaptureStarted()
+                            onCaptureStarted()
+                        },
+                        onCaptureProcessProgressed = progress::onCaptureProcessProgressed
+                    )
+                    Log.d(TAG, "onCaptureSuccess")
+                    imageProxy.close()
+                } catch (exception: Exception) {
+                    Log.d(TAG, "takePicture onError: $exception")
+                    throw exception
+                } finally {
+                    progress.clear()
+                }
             }
         }
     }
+
+    private fun ImageCapture.newProgressPublisher() = StillCaptureProgressPublisher(
+        cameraState = currentCameraState,
+        captureLatencyMillis = {
+            realtimeCaptureLatencyEstimate.captureLatencyMillis
+                .takeIf { it != ImageCaptureLatencyEstimate.UNDEFINED_CAPTURE_LATENCY }
+        }
+    )
 
     // TODO(b/319733374): Return bitmap for external mediastore capture without URI
     override suspend fun takePicture(
@@ -896,11 +931,30 @@ class CameraXCameraSystem(
             }
 
             try {
-                bound.useCase.takePicture(
-                    outputFileOptions,
-                    onCaptureStarted
-                )
+                withContext(stillCaptureContext) {
+                    val progress = bound.useCase.newProgressPublisher()
+                    try {
+                        bound.useCase.takePicture(
+                            outputFileOptions,
+                            onCaptureStarted = {
+                                progress.onCaptureStarted()
+                                onCaptureStarted()
+                            },
+                            onCaptureProcessProgressed = progress::onCaptureProcessProgressed
+                        )
+                    } finally {
+                        // Clear the progress last, so that it stays published until the capture
+                        // has finished writing its output.
+                        try {
+                            closeable?.close()
+                        } finally {
+                            progress.clear()
+                        }
+                    }
+                }
             } finally {
+                // A capture that is cancelled before it reaches the capture context never runs
+                // the block above. Closing an output that is already closed has no effect.
                 closeable?.close()
             }
         }
