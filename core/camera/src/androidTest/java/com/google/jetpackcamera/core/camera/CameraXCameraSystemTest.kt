@@ -22,6 +22,8 @@ import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.system.ErrnoException
 import android.system.Os
@@ -344,10 +346,7 @@ class CameraXCameraSystemTest {
         // its output.
         val mainThreadBlocked = CompletableDeferred<Unit>()
         val releaseMainThread = CompletableDeferred<Unit>()
-        val mainThreadBlocker = launch(Dispatchers.Main) {
-            mainThreadBlocked.complete(Unit)
-            runBlocking { releaseMainThread.await() }
-        }
+        blockMainThread(blocked = mainThreadBlocked, release = releaseMainThread)
         try {
             mainThreadBlocked.await()
 
@@ -372,7 +371,6 @@ class CameraXCameraSystemTest {
             assertThat(openFileDescriptorTargets(displayName)).isEmpty()
         } finally {
             releaseMainThread.complete(Unit)
-            mainThreadBlocker.cancel()
         }
     }
 
@@ -667,6 +665,20 @@ class CameraXCameraSystemTest {
         instrumentation.waitForIdleSync()
     }
 
+    /**
+     * Posts a task that keeps the main thread busy until [release] completes. The task completes
+     * [blocked] when it starts to run.
+     */
+    private fun blockMainThread(
+        blocked: CompletableDeferred<Unit>,
+        release: CompletableDeferred<Unit>
+    ) {
+        Handler(Looper.getMainLooper()).post {
+            blocked.complete(Unit)
+            runBlocking { release.await() }
+        }
+    }
+
     /** Inserts an empty image named [displayName] into the media store, to capture into. */
     private fun insertImage(displayName: String): Uri {
         val values = ContentValues().apply {
@@ -692,7 +704,7 @@ class CameraXCameraSystemTest {
                 // The descriptor was closed while listing.
                 null
             }
-        }.filter { it.contains(name) }
+        }.filter { name in it }
 
     private fun deleteFiles(uris: Set<Uri>) {
         for (uri in uris) {

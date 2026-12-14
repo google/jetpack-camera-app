@@ -19,9 +19,7 @@ import androidx.compose.runtime.BroadcastFrameClock
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +31,6 @@ import org.junit.runners.JUnit4
  * The tests send frames to a [BroadcastFrameClock] and advance the uptime clock that the state
  * reads by the same amount, so animations and time-based progress stay in step.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(JUnit4::class)
 class CaptureProgressRingStateTest {
 
@@ -150,7 +147,7 @@ class CaptureProgressRingStateTest {
         val state = CaptureProgressRingState(null, nowMillis)
 
         state.show(endedEstimate(), this)
-        runCurrent()
+        testScheduler.runCurrent()
 
         // The arc grows into the spinner from empty, instead of starting full and shortening.
         assertThat(state.isSpinning).isTrue()
@@ -317,7 +314,7 @@ class CaptureProgressRingStateTest {
         advanceFrames(SETTLE_MILLIS)
 
         state.show(CaptureProgressUiState.Determinate(0.1f), this)
-        runCurrent()
+        testScheduler.runCurrent()
 
         assertThat(state.strokeScale.value).isEqualTo(0f)
         assertThat(state.isSpinning).isFalse()
@@ -370,20 +367,20 @@ class CaptureProgressRingStateTest {
         val state = CaptureProgressRingState(null, nowMillis)
 
         state.show(CaptureProgressUiState.Determinate(0.4f), this, animate = false)
-        runCurrent()
+        testScheduler.runCurrent()
 
         assertThat(state.alpha.value).isEqualTo(1f)
         assertThat(state.strokeScale.value).isEqualTo(1f)
         assertThat(state.sweep.value).isEqualTo(0.4f)
 
         state.show(CaptureProgressUiState.Determinate(1f), this, animate = false)
-        runCurrent()
+        testScheduler.runCurrent()
 
         assertThat(state.isSpinning).isTrue()
         assertThat(state.sweep.value).isEqualTo(SPINNER_SWEEP)
 
         state.show(null, this, animate = false)
-        runCurrent()
+        testScheduler.runCurrent()
 
         assertThat(state.alpha.value).isEqualTo(0f)
     }
@@ -427,13 +424,13 @@ class CaptureProgressRingStateTest {
 
     /** Runs pending work, then sends frames for [durationMillis] of uptime. */
     private fun TestScope.advanceFrames(durationMillis: Long) {
-        runCurrent()
+        testScheduler.runCurrent()
         var elapsedMillis = 0L
         while (elapsedMillis < durationMillis) {
             elapsedMillis += FRAME_MILLIS
             nowMillis += FRAME_MILLIS
             frameClock.sendFrame(nowMillis * NANOS_PER_MILLI)
-            runCurrent()
+            testScheduler.runCurrent()
         }
     }
 
