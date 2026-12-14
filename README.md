@@ -85,15 +85,8 @@ flowchart TD
 
 This project uses the Gradle build system and can be imported directly into Android Studio.
 
-| Component | Version / Requirement |
-| --- | --- |
-| **Android Studio** | Quail or newer (required by AGP 9.3.1) |
-| **Android Gradle Plugin** | `9.3.1` |
-| **JDK** | Java 17 |
-| **Kotlin** | `2.2.0` |
-| **SDK Levels** | `minSdk 24` · `targetSdk 35` · `compileSdk 37` (minor API level `1`) |
-| **CameraX** | `1.8.0-SNAPSHOT` (resolved from the `androidx.dev` snapshot repository in `settings.gradle.kts`) |
-| **Jetpack Compose BOM** | `2025.10.01` |
+* **Android Studio & AGP:** Requires a version of Android Studio compatible with the Android Gradle Plugin version declared in [`gradle/libs.versions.toml`](gradle/libs.versions.toml).
+* **Toolchains, SDK Levels & Libraries:** JDK 17 (`jvmToolchain(17)`). All pinned SDK levels (`minSdk`, `targetSdk`, `compileSdk`), Kotlin, Compose BOM, CameraX snapshot, and library versions are maintained in [`gradle/libs.versions.toml`](gradle/libs.versions.toml) (with CameraX snapshot repositories configured in [`settings.gradle.kts`](settings.gradle.kts)).
 
 ### Common Gradle Commands
 
@@ -105,6 +98,7 @@ This project uses the Gradle build system and can be imported directly into Andr
 | Apply code formatting (Spotless) | `./gradlew spotlessApply --init-script gradle/init.gradle.kts` |
 | Validate Compose screenshot tests | `./gradlew :ui:components:capture:validateStableDebugScreenshotTest` |
 | Update Compose screenshot references | `./gradlew :ui:components:capture:updateStableDebugScreenshotTest` |
+| Regenerate README UI diagrams | `JCA_GENERATE_DOCS_IMAGES=true ./gradlew :ui:components:capture:testStableDebugUnitTest --tests "*.DocsDiagramGeneratorTest" --rerun` |
 | Run GMD instrumentation tests (API 28) | `./gradlew pixel2Api28StableDebugAndroidTest` |
 | Run GMD instrumentation tests (API 34) | `./gradlew pixel8Api34StableDebugAndroidTest` |
 
@@ -194,6 +188,8 @@ adb shell dumpsys package com.google.jetpackcamera | grep versionName
   * [Debug Mode and Launch Extras](#debug-mode-and-launch-extras)
 
 ### Standard Camera Features
+
+![Jetpack Camera App Capture Screen Anatomy](docs/images/readme-ui-anatomy.png "Capture Screen Anatomy")
 
 #### Viewfinder
 
@@ -354,7 +350,7 @@ Controls how the scene is illuminated during photo and video capture:
 
 #### Video Capture
 
-![Video Capture with Jetpack Camera App](docs/images/JCA-video-capture.gif "Video Capture with Jetpack Camera App")
+![Hybrid Video Recording Flow](docs/images/readme-video-capture.png "Hybrid Video Recording Flow")
 
 Records video from the active camera stream, including 10-bit HDR video when HDR mode is enabled on supported hardware.
 
@@ -378,8 +374,8 @@ Temporarily pauses and resumes an active video recording into a single output fi
 
 ##### How to Enable / Use
 
-1. Start recording a video (using Video Only mode or locked recording).
-2. Tap the **Pause** button; the timer shows `PAUSED`.
+1. Launch the app with [Debug Mode](#debug-mode-and-launch-extras) enabled (`KEY_DEBUG_MODE=true`), which surfaces the pause/resume control in the debug console.
+2. Start recording a video and tap the **Pause** button; the timer shows `PAUSED`.
 3. Tap **Resume** to continue recording.
 
 ##### Constraints / Limitations
@@ -418,12 +414,12 @@ Configures the target video recording resolution: **Auto**, **SD** (480p), **HD*
 
 #### Audio / Amplitude Visualization
 
-Records microphone audio alongside video and renders a live amplitude visualization beside the capture controls while recording. Recording audio can be muted or unmuted during capture, and the default initial audio state is configurable in Settings.
+Records microphone audio alongside video and provides a live amplitude visualization and mute/unmute toggle control. The default initial recording audio state is configurable in Settings.
 
 ##### How to Enable / Use
 
 1. Toggle the default recording audio state in **Quick Settings → More settings → Enable Audio** (requires `RECORD_AUDIO` permission).
-2. Start recording video; the microphone button and amplitude visualization appear beside the capture button and can be tapped to mute or unmute audio.
+2. Launch with [Debug Mode](#debug-mode-and-launch-extras) enabled (`KEY_DEBUG_MODE=true`) to display the live microphone mute/unmute and amplitude toggle button while recording.
 
 ---
 
@@ -620,6 +616,8 @@ Displays a thumbnail of the most recently captured photo or video in the **Image
 ---
 
 #### Adaptive Layouts
+
+![Adaptive Compose Layouts](docs/images/readme-adaptive-layouts.png "Adaptive Compose Layouts")
 
 JCA adapts its capture layout to screen size and device posture using Material 3 `WindowSizeClass`:
 
