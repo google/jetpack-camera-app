@@ -18,6 +18,7 @@ package com.google.jetpackcamera.ui.uistateadapter.capture.compound
 import android.net.Uri
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.CameraState
+import com.google.jetpackcamera.core.camera.StillCaptureProgress
 import com.google.jetpackcamera.core.camera.testing.FakeCameraSystem
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
@@ -26,8 +27,10 @@ import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.MediaDescriptor
 import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeOption
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
@@ -35,7 +38,10 @@ import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -126,6 +132,84 @@ internal class CaptureLockTest {
     }
 
     @Test
+    fun longCaptureInProgress_whenLongCaptureStarts_turnsTrueWithoutWaitingForDelay() = runTest {
+        val values = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            longCaptureInProgress(cameraState).toList(values)
+        }
+
+        cameraState.value = queueFull()
+        runCurrent()
+        cameraState.value = cameraState.value.copy(
+            stillCaptureProgress = StillCaptureProgress(
+                startedAtUptimeMillis = 0L,
+                captureLatencyMillis = CAPTURE_IN_PROGRESS_DELAY_MILLIS
+            )
+        )
+        runCurrent()
+
+        assertThat(values).containsExactly(false, true).inOrder()
+    }
+
+    @Test
+    fun longCaptureInProgress_whenEstimatedCaptureIsShorterThanDelay_waitsForDelay() = runTest {
+        val values = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            longCaptureInProgress(cameraState).toList(values)
+        }
+
+        cameraState.value = queueFull().copy(
+            stillCaptureProgress = StillCaptureProgress(
+                startedAtUptimeMillis = 0L,
+                captureLatencyMillis = CAPTURE_IN_PROGRESS_DELAY_MILLIS - 1
+            )
+        )
+        runCurrent()
+        assertThat(values.last()).isFalse()
+
+        advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS)
+        runCurrent()
+        assertThat(values.last()).isTrue()
+    }
+
+    @Test
+    fun longCaptureInProgress_whenProgressClearsWhileQueueStaysFull_staysTrue() = runTest {
+        val values = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            longCaptureInProgress(cameraState).toList(values)
+        }
+
+        cameraState.value = queueFull().copy(
+            stillCaptureProgress = StillCaptureProgress(
+                startedAtUptimeMillis = 0L,
+                captureLatencyMillis = CAPTURE_IN_PROGRESS_DELAY_MILLIS * 3
+            )
+        )
+        runCurrent()
+        cameraState.value = cameraState.value.copy(stillCaptureProgress = null)
+        advanceTimeBy(CAPTURE_IN_PROGRESS_DELAY_MILLIS * 2)
+        runCurrent()
+
+        assertThat(values).containsExactly(false, true).inOrder()
+    }
+
+    @Test
+    fun longCaptureInProgress_withColdFlow_collectsItOnce() = runTest {
+        var collectionCount = 0
+        val states = flow {
+            collectionCount++
+            emit(queueFull())
+            delay(CAPTURE_IN_PROGRESS_DELAY_MILLIS * 2)
+            emit(queueEmpty())
+        }
+
+        val values = longCaptureInProgress(states).toList()
+
+        assertThat(values).containsExactly(false, true, false).inOrder()
+        assertThat(collectionCount).isEqualTo(1)
+    }
+
+    @Test
     fun withCaptureLock_none_returnsSameState() {
         val state = unlockedState()
 
@@ -154,6 +238,53 @@ internal class CaptureLockTest {
         assertThat((locked.flipLensUiState as FlipLensUiState.Available).isEnabled).isFalse()
         assertThat(locked.isQuickSettingsButtonEnabled).isFalse()
         assertThat(locked.chromeVisibility).isEqualTo(CaptureChromeVisibility.Hidden)
+    }
+
+    @Test
+    fun withCaptureLock_controlsDisabled_keepsIdleCaptureButton() {
+        val state = unlockedState()
+
+        val locked = state.withCaptureLock(
+            CaptureLock.CONTROLS_DISABLED,
+            StillCaptureProgress(startedAtUptimeMillis = 0L, captureLatencyMillis = 3_000L)
+        )
+
+        assertThat(locked.captureButtonUiState).isEqualTo(state.captureButtonUiState)
+    }
+
+    @Test
+    fun withCaptureLock_inProgress_showsCaptureProgressOnCaptureButton() {
+        val locked = unlockedState().withCaptureLock(
+            CaptureLock.IN_PROGRESS,
+            StillCaptureProgress(startedAtUptimeMillis = 5L, captureLatencyMillis = 3_000L)
+        )
+
+        assertThat(locked.captureButtonUiState).isEqualTo(
+            CaptureButtonUiState.Enabled.Capturing(
+                CaptureProgressUiState.Estimated(
+                    startedAtUptimeMillis = 5L,
+                    durationMillis = 3_000L
+                )
+            )
+        )
+    }
+
+    @Test
+    fun withCaptureLock_inProgressWithoutProgress_showsIndeterminateProgress() {
+        val locked = unlockedState().withCaptureLock(CaptureLock.IN_PROGRESS)
+
+        assertThat(locked.captureButtonUiState).isEqualTo(
+            CaptureButtonUiState.Enabled.Capturing(CaptureProgressUiState.Indeterminate)
+        )
+    }
+
+    @Test
+    fun withCaptureLock_inProgress_leavesUnavailableCaptureButtonUnchanged() {
+        val locked = unlockedState()
+            .copy(captureButtonUiState = CaptureButtonUiState.Unavailable)
+            .withCaptureLock(CaptureLock.IN_PROGRESS)
+
+        assertThat(locked.captureButtonUiState).isEqualTo(CaptureButtonUiState.Unavailable)
     }
 
     @Test
@@ -204,7 +335,49 @@ internal class CaptureLockTest {
         assertThat(uiStates.last().isQuickSettingsButtonEnabled).isTrue()
     }
 
+    @Test
+    fun captureUiState_whenLongCaptureStarts_showsCaptureProgressAndHidesChrome() = runTest {
+        val cameraSystem = FakeCameraSystem().apply {
+            setSystemConstraints(TYPICAL_SYSTEM_CONSTRAINTS)
+        }
+        val uiStates = captureUiState(
+            currentSettings = cameraSystem.getCurrentSettings(),
+            systemConstraints = cameraSystem.getSystemConstraints(),
+            currentCameraState = cameraSystem.getCurrentCameraState(),
+            trackedCaptureUiState = MutableStateFlow(TrackedCaptureUiState()),
+            externalCaptureMode = ExternalCaptureMode.Standard
+        )
+        val progress = StillCaptureProgress(
+            startedAtUptimeMillis = 100L,
+            captureLatencyMillis = 3_000L,
+            processProgressPercent = 25
+        )
+
+        cameraSystem.setCurrentCameraState(
+            CameraState(
+                isCameraRunning = true,
+                inFlightCapturesCount = 1,
+                maxInFlightCaptures = 1,
+                stillCaptureProgress = progress
+            )
+        )
+
+        val inProgress = uiStates.first {
+            it is CaptureUiState.Ready &&
+                it.captureButtonUiState is CaptureButtonUiState.Enabled.Capturing
+        } as CaptureUiState.Ready
+        assertThat(inProgress.captureButtonUiState).isEqualTo(
+            CaptureButtonUiState.Enabled.Capturing(CaptureProgressUiState.Determinate(0.25f))
+        )
+        assertThat(inProgress.chromeVisibility).isEqualTo(CaptureChromeVisibility.Hidden)
+    }
+
     private fun unlockedState() = CaptureUiState.Ready(
+        captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
+            captureMode = CaptureMode.STANDARD,
+            isEnabled = false,
+            debounceVisualDisable = false
+        ),
         flipLensUiState = FlipLensUiState.Available(
             selectedLensFacing = LensFacing.BACK,
             availableLensFacings = listOf(
