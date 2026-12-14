@@ -1,725 +1,724 @@
-<img src="docs/images/readme-banner-uhdr.jpg" alt="Jetpack Camera App Banner" width="2560" height="1440" style="width: 100%; height: auto; border-radius: 3.125% / 5.56%;">
+<img src="docs/images/readme-banner-uhdr.jpg" alt="Jetpack Camera App Banner" width="2560" height="1440">
 <p align="end"><sup>Ultra HDR image created with <a href="https://github.com/google/libultrahdr">libultrahdr</a></sup></p>
 
-# Jetpack Camera App 📸
+# Jetpack Camera App
 
-Jetpack Camera App (JCA) is a camera app, focused on features used by app developers, and built
-entirely with CameraX, Kotlin and Jetpack Compose. It follows Android
-design and development best practices and it's intended to be a useful reference for developers and
-OEMs looking to validate their camera feature implementations.
+Jetpack Camera App (JCA) is a reference camera application built with CameraX, Kotlin, and Jetpack Compose. It implements Android architecture and camera development best practices and serves as a validation tool for app developers and OEMs verifying camera features across devices.
 
-# Development Environment ⚒️
+[Capabilities](#capabilities) · [Architecture](#architecture) · [Development Environment](#development-environment) · [Testing and Performance](#testing-and-performance) · [Versioning](#versioning) · [Feature Reference](#feature-reference) · [Contributing](#contributing)
 
-This project uses the gradle build system, and can be imported directly into Android Studio.
+## Capabilities
 
-Currently, Jetpack Camera App is built using the Android Gradle Plugin 9.3.1, which is only
-compatible with Android Studio Quail or newer.
+| Area | Highlights |
+| --- | --- |
+| **Photo & Video Capture** | Hybrid capture (tap for photo, press-and-hold or drag-to-lock for video), dedicated Photo and Video modes, pause/resume, video quality (`SD`–`UHD`), target frame rate, duration limits, audio toggle with live amplitude meter, and flip-while-recording. |
+| **Dynamic Range & Low Light** | 10-bit HDR video, Ultra HDR JPEG photos with embedded gain maps, HDR viewfinder preview (`COLOR_MODE_HDR`), Screen Flash, Low Light Boost (Camera2 AE mode and Google Play Services camera effect), and CameraX Night extension mode. |
+| **Multi-Camera & Extensions** | Logical multi-camera zoom transitions with interactive preset stops, Dual Concurrent Camera video capture (picture-in-picture front and rear streams), and pluggable single-stream camera effects. |
+| **Adaptive UI & Media Review** | Responsive Jetpack Compose layouts for phones, foldables, and tablets (bottom sheet and side sheet Quick Settings, side rails), composition grids (`3 × 3`, `4 × 4`, `Golden Ratio`), Image Well and Media3 post-capture viewer, geotagging, and Light/Dark/System themes. |
+| **Validation & Developer Tooling** | Standard camera intents, Cache-and-Review workflow, Debug Overlay (camera IDs, live zoom, video resolution, Camera2 properties JSON, test patterns), testing launch extras, Gradle Managed Devices, Compose screenshot tests, and Macro/Microbenchmarks. |
 
-## Pre-push Hook (Recommended)
+## Architecture
 
-This repository includes a `pre-push` hook that automatically checks your code for correct
-formatting using `spotless` before you push your changes. This helps prevent CI failures due to
-formatting issues.
+JCA follows [Modern Android Development (MAD)](https://developer.android.com/modern-android-development) and [Guide to App Architecture](https://developer.android.com/topic/architecture) principles. The codebase is organized into focused Gradle modules with strict boundaries between UI components, state adaptation, repositories, and camera hardware integrations.
 
-To enable this hook, run the following command once from the root of the repository:
+Camera capabilities are queried at runtime into `CameraSystemConstraints` and combined with `CameraFeaturePolicy` rules before reaching the UI. Optional camera features—such as Night mode, Dual Concurrent Camera, Low Light Boost providers, and single-stream effects—are isolated in dedicated modules and bound into `:app` through Hilt multibindings.
+
+### Module Architecture
+
+```mermaid
+flowchart TD
+    app["<b>:app</b><br/>MainActivity · Navigation<br/>Hilt Dependency Graph"]
+
+    features["<b>Feature Layer</b><br/>:feature:preview<br/>:feature:postcapture<br/>:feature:settings<br/>:feature:permissions"]
+    plugins["<b>Pluggable Camera Modules</b><br/>:core:camera:night<br/>:core:camera:concurrent<br/>:core:camera:low-light*<br/>:core:camera:effects:*<br/>:core:camera:postprocess"]
+
+    ui["<b>UI Layer</b><br/>:ui:components:capture<br/>:ui:uistate:*<br/>:ui:uistateadapter:*<br/>:ui:controller · :ui:debug"]
+    data["<b>Data Layer</b><br/>:data:camera<br/>:data:settings<br/>:data:media"]
+
+    c_set["<b>:core:settings</b><br/>Proto DataStore"]
+    c_cam["<b>:core:camera</b><br/>CameraXCameraSystem"]
+    c_base["<b>Shared Core</b><br/>:core:model<br/>:core:common<br/>:core:location<br/>:core:buildinfo"]
+
+    app --> features
+    app -.->|"Hilt multibindings"| plugins
+    features --> ui
+    features --> data
+    ui --> c_cam
+    ui --> c_base
+    data --> c_set
+    data --> c_cam
+    plugins --> c_cam
+    c_set --> c_base
+    c_cam --> c_base
+```
+
+| Layer | Modules | Responsibility |
+| --- | --- | --- |
+| **Application** | `:app` | Entry point (`MainActivity`), Compose navigation (`JcaApp`), intent parsing, and Hilt dependency wiring for pluggable camera features. |
+| **Features** | `:feature:preview`, `:feature:postcapture`, `:feature:settings`, `:feature:permissions` | Screen-level `ViewModel`s, navigation destinations, Media3 post-capture playback, settings workflows, and permission handling. |
+| **UI** | `:ui:components:capture`, `:ui:uistate:*`, `:ui:uistateadapter:*`, `:ui:controller`, `:ui:debug` | Stateless Compose components, adaptive layouts, immutable UI state models, constraint-aware state adapters, controller interfaces, and the Debug Overlay. |
+| **Data** | `:data:camera`, `:data:settings`, `:data:media` | Repository abstractions over camera launch configuration, persisted settings, and MediaStore/cached media storage. |
+| **Core** | `:core:camera`, `:core:camera:{night,concurrent,low-light*,effects:single-stream,postprocess}`, `:core:settings`, `:core:location`, `:core:model`, `:core:common`, `:core:buildinfo` | CameraX session lifecycle, pluggable capture sub-modes and effects, Proto DataStore persistence, location provider, shared domain models, and build metadata. |
+| **Verification** | `:benchmark`, `:microbenchmark`, `*:testing` | Macrobenchmarks, microbenchmarks, and shared fakes/test utilities for deterministic unit and UI tests. |
+
+### Unidirectional Data Flow
+
+```mermaid
+flowchart TD
+    compose["<b>Stateless Compose UI</b><br/>CaptureScaffold<br/>SettingsScreen<br/>PostCaptureScreen<br/>DebugOverlay"]
+    controllers["<b>UI Controllers</b><br/>Camera · Capture · Zoom<br/>QuickSettings · Debug"]
+    vm["<b>ViewModels & UiStateAdapters</b><br/>CameraSystemConstraints<br/>+ CameraFeaturePolicy"]
+    uistate["<b>Immutable UiState</b><br/>StateFlow"]
+    repos["<b>Data Repositories</b><br/>CameraSystem<br/>Settings · Media"]
+    hw["<b>CameraX & System Services</b><br/>CameraSystem<br/>Proto DataStore<br/>MediaStore"]
+
+    compose -->|"User actions"| controllers
+    controllers -->|"Commands"| vm
+    vm -->|"Adapted state"| uistate
+    uistate -->|"Renders"| compose
+    vm -->|"Capture & settings"| repos
+    repos -->|"State flows"| vm
+    repos <-->|"CameraX & storage ops"| hw
+```
+
+## Development Environment
+
+This project uses the Gradle build system and can be imported directly into Android Studio.
+
+| Component | Version / Requirement |
+| --- | --- |
+| **Android Studio** | Quail or newer (required by AGP 9.3.1) |
+| **Android Gradle Plugin** | `9.3.1` |
+| **JDK** | Java 17 |
+| **Kotlin** | `2.2.0` |
+| **SDK Levels** | `minSdk 24` · `targetSdk 35` · `compileSdk 37` (minor API level `1`) |
+| **CameraX** | `1.8.0-SNAPSHOT` (resolved from the `androidx.dev` snapshot repository in `settings.gradle.kts`) |
+| **Jetpack Compose BOM** | `2025.10.01` |
+
+### Common Gradle Commands
+
+| Task | Command |
+| --- | --- |
+| Build debug APK | `./gradlew assembleStableDebug --parallel --build-cache` |
+| Run all local unit tests | `./gradlew test --parallel --build-cache` |
+| Check code formatting (Spotless) | `./gradlew spotlessCheck --init-script gradle/init.gradle.kts` |
+| Apply code formatting (Spotless) | `./gradlew spotlessApply --init-script gradle/init.gradle.kts` |
+| Validate Compose screenshot tests | `./gradlew :ui:components:capture:validateStableDebugScreenshotTest` |
+| Update Compose screenshot references | `./gradlew :ui:components:capture:updateStableDebugScreenshotTest` |
+| Run GMD instrumentation tests (API 28) | `./gradlew pixel2Api28StableDebugAndroidTest` |
+| Run GMD instrumentation tests (API 34) | `./gradlew pixel8Api34StableDebugAndroidTest` |
+
+### Pre-push Formatting Hook (Recommended)
+
+This repository includes a `pre-push` hook that runs `spotlessCheck` before pushing changes to catch formatting issues before CI runs.
+
+To enable the hook once from the root of the repository:
 
 ```bash
 git config core.hooksPath scripts/git-hooks
 ```
 
-This command tells Git to use the hooks located in the `scripts/git-hooks/` directory for this
-repository only. It will not affect your other Git projects. After running the command, the hook
-will automatically run every time you push.
+This configures Git to use the hooks in `scripts/git-hooks/` for this repository only without affecting other Git projects.
 
+#### Bypassing the Hook
 
-### Bypassing the Hook
-
-If you need to bypass the pre-push check for any reason, you can use the `--no-verify` flag with
-your push command:
+If you need to skip the pre-push formatting check temporarily, pass `--no-verify`:
 
 ```bash
 git push origin <your-branch-name> --no-verify
 ```
 
-# Architecture 📐
+## Testing and Performance
 
-JCA is built with [modern android development (MAD)](https://developer.android.com/modern-android-development) principles in mind,
-including [architecture and testing best practices](https://developer.android.com/topic/architecture).
+JCA uses multiple automated verification layers across unit, UI, accessibility, screenshot, and performance tests:
 
-The app is split into multiple modules, with a clear separation between the UI and data layers.
+* **Local Unit Tests:** Fast JVM and Robolectric tests using JUnit 4, Truth, and module fakes (`*:testing`). Run across all modules with `./gradlew test --parallel --build-cache`.
+* **On-Device Instrumentation Tests:** End-to-end camera, UI, and accessibility tests built with [Compose Test](https://developer.android.com/develop/ui/compose/testing), [UI Automator](https://developer.android.com/training/testing/other-components/ui-automator), Accessibility Test Framework, and AndroidX Test Orchestrator. Run on a connected device from Android Studio or on built-in Gradle Managed Devices:
+  * Pixel 2 (API 28): `./gradlew pixel2Api28StableDebugAndroidTest`
+  * Pixel 8 (API 34, `aosp_atd`): `./gradlew pixel8Api34StableDebugAndroidTest`
+* **Compose Preview Screenshot Tests:** Component visual regression tests in `:ui:components:capture` using the Android Compose Screenshot Testing plugin (`validateStableDebugScreenshotTest`).
+* **Benchmarks & Tracing:** Startup and runtime performance suites live in `:benchmark` (Macrobenchmark) and `:microbenchmark`, paired with `androidx.profileinstaller` and `androidx.tracing` spans measuring activity startup through the first captured frame.
 
-# Testing 🧪
+## Versioning
 
-Thorough testing is a key directive of JCA. We use [Compose Test](https://developer.android.com/develop/ui/compose/testing) and
-[UI Automator](https://developer.android.com/training/testing/other-components/ui-automator) to write instrumentation
-tests that run on-device.
+The app version follows [Semantic Versioning](https://semver.org/) in the form `<major>.<minor>.<revision>`, for example `1.0.459`. The major and minor numbers are defined in [`version.properties`](version.properties). The revision is the commit count in the history of the built commit (`git rev-list --count HEAD`), so each commit merged into `main` increments the revision. Computing the revision requires full Git history, and commits pushed to `main` are tagged with `v<major>.<minor>.<revision>` by CI.
 
-These tests can be run on a connected device via Android Studio, or can be tested on an Android
-Emulator using built-in Gradle Managed Device tasks. Currently, we include Pixel 2 (API 28) and
-Pixel 8 (API 34) emulators which can be used to run instrumentation tests with:
+Other build contexts use distinct formats:
 
-`$ ./gradlew pixel2Api28StableDebugAndroidTest` and
-`$ ./gradlew pixel8Api34StableDebugAndroidTest`
+* **Pull request builds on GitHub Actions** use `<major>.<minor>.0-pr.<number>` (for example, `1.0.0-pr.662`) because they build from a merge commit not yet on `main`. Their `versionCode` matches the commit count of the target `main` commit so PR builds install over earlier builds of `main`, and the merged build installs over the PR build.
+* **Shallow clones or source archives**, where commit count is unavailable, use `<major>.<minor>.0-unknown` with `versionCode` `1`.
+* **Dirty working trees** append `+modified`, for example `1.0.459+modified`.
 
-# Versioning 🏷️
+Read the installed version name on a connected device with:
 
-The app version follows [Semantic Versioning](https://semver.org/) and has the form
-`<major>.<minor>.<revision>`, for example `1.0.393`. The major and minor version are set in
-[`version.properties`](version.properties). The revision is the number of commits in the history of
-the commit that was built (`git rev-list --count HEAD`), so every commit merged into `main` has a
-higher revision. The revision is computed during the build and requires the full git history.
+```bash
+adb shell dumpsys package com.google.jetpackcamera | grep versionName
+```
 
-Some builds use a different form:
+## Feature Reference
 
-* Pull request builds on GitHub Actions use `<major>.<minor>.0-pr.<number>`, for example
-  `1.0.0-pr.662`, because they are built from a merge commit that is not on `main`. Their version
-  code is the commit count of the `main` commit they merge into, so they install over earlier
-  builds of `main`, and the build of the merged change installs over them.
-* Builds from shallow clones or source archives, where the revision is unknown, use
-  `<major>.<minor>.0-unknown` and version code 1.
-* Builds with uncommitted changes append `+modified`, for example `1.0.393+modified`.
+* [Standard Camera Features](#standard-camera-features)
+  * [Viewfinder](#viewfinder)
+  * [Quick Settings and Full Settings](#quick-settings-and-full-settings)
+  * [Aspect Ratio](#aspect-ratio)
+  * [Composition Grid](#composition-grid)
+  * [Image Capture](#image-capture)
+  * [Tap to Focus](#tap-to-focus)
+  * [Flip Camera](#flip-camera)
+  * [Mirror Front Camera](#mirror-front-camera)
+  * [Zoom](#zoom)
+  * [Scene Illumination / Flash](#scene-illumination--flash)
+* [Video Features](#video-features)
+  * [Video Capture](#video-capture)
+  * [Pause / Resume](#pause--resume)
+  * [Video Duration Limit](#video-duration-limit)
+  * [Video Quality](#video-quality)
+  * [Audio / Amplitude Visualization](#audio--amplitude-visualization)
+  * [Frame Rate](#frame-rate)
+  * [Video Stabilization](#video-stabilization)
+  * [Flip Camera While Recording](#flip-camera-while-recording)
+* [Advanced Camera Features](#advanced-camera-features)
+  * [Screen Flash](#screen-flash)
+  * [HDR (High Dynamic Range)](#hdr-high-dynamic-range)
+  * [LLB (Low Light Boost)](#llb-low-light-boost)
+  * [Night Mode](#night-mode)
+  * [Dual Concurrent Camera](#dual-concurrent-camera)
+  * [Camera Effects / Single-Stream Mode](#camera-effects--single-stream-mode)
+* [Application and Developer Features](#application-and-developer-features)
+  * [Post-Capture Viewer and Image Well](#post-capture-viewer-and-image-well)
+  * [Adaptive Layouts](#adaptive-layouts)
+  * [Geotagging (Save Location)](#geotagging-save-location)
+  * [Dark Mode](#dark-mode)
+  * [Media Saving and Review](#media-saving-and-review)
+  * [Intent Capture Modes](#intent-capture-modes)
+  * [Debug Mode and Launch Extras](#debug-mode-and-launch-extras)
 
-The version name of an installed build can be read with
-`adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
+### Standard Camera Features
 
-# Features ✨🧰✨
+#### Viewfinder
 
-This section provides a detailed overview of the camera app's features, highlighting its
-capabilities and functionalities. Each feature is described with its purpose, usage, and any
-relevant considerations to help you understand and utilize the app effectively.
+Displays a real-time preview of the camera sensor output with accurate scaling and orientation. When hardware and processing constraints allow, the viewfinder operates as a "What You See Is What You Get" (WYSIWYG) surface showing only the pixels included in the captured image or video.
 
-- [Standard Camera Features](#standard-camera-features)
-    * [Viewfinder](#viewfinder)
-    * [Aspect Ratio](#aspect-ratio)
-    * [Composition Grid](#composition-grid)
-    * [Image Capture](#image-capture)
-    * [Tap to Focus](#tap-to-focus)
-    * [Flip Camera](#flip-camera)
-    * [Zoom](#zoom)
-    * [Scene Illumination / Flash](#scene-illumination--flash)
-- [Video Features](#video-features)
-    * [Video Capture](#video-capture)
-    * [Pause / Resume](#pause--resume)
-    * [Video Duration Limit](#video-duration-limit)
-    * [Video Quality](#video-quality)
-    * [Audio / Amplitude Visualization](#audio--amplitude-visualization)
-    * [Frame Rate](#frame-rate)
-    * [Video Stabilization](#video-stabilization)
-    * [Flip Camera While Recording](#flip-camera-while-recording)
-- [Advanced Camera Features](#advanced-camera-features)
-    * [Screen Flash](#screen-flash)
-    * [Dual Concurrent Camera](#dual-concurrent-camera)
-    * [HDR (High Dynamic Range)](#hdr-high-dynamic-range)
-    * [LLB (Low Light Boost)](#llb-low-light-boost)
-    * [Single / Multi-stream Mode](#single--multi-stream-mode)
-- [Special Application Features](#special-application-features)
-    * [Debug Mode](#debug-mode)
-    * [Intent Capture Modes](#intent-capture-modes)
-    * [Dark Mode](#dark-mode)
-    * [Media Saving and Review](#media-saving-and-review)
+##### How to Enable / Use
 
-## Standard Camera Features
+* The viewfinder is active whenever the camera screen is open.
 
-This section outlines the essential features of the camera app that enable you to capture photos and
-videos with ease. It covers fundamental aspects of camera operation, providing a solid starting
-point for utilizing the app's capabilities.
+##### Constraints / Limitations
 
-### Viewfinder
-
-The viewfinder provides a real-time preview of the camera's sensor output, accurately displaying the
-scene with correct scaling and orientation. It functions as a "What You See Is What You Get" (
-WYSIWYG) display, showing only the pixels that will be captured in the final image or video, when
-hardware and processing capabilities allow (see limitations). This ensures that the displayed
-preview precisely reflects the captured content, allowing for accurate composition and framing.
-
-#### How to Enable / Use
-
-* This is a core function of the camera app. When the camera app is opened, the viewfinder is
-  active.
-
-#### Constraints / Limitations
-
-* The viewfinder's quality is limited by the screen's resolution and brightness. JCA is built on
-  CameraX, which will limit the viewfinder resolution to 1080p as a tradeoff of performance and
-  quality.
-* Due to the computational demands of high-quality video stabilization, the viewfinder may not be
-  strictly WYSIWYG when the video stabilization mode is set to “High Quality”, as the stabilization
-  algorithm applied to the recorded video stream might not be able to be replicated in real-time for
-  the viewfinder preview.
+* Viewfinder resolution is bounded by screen resolution and CameraX's 1080p preview target as a balance between performance and quality.
+* When Video Stabilization is set to **High Quality**, the viewfinder may not match the final video crop or stabilization because high-quality stabilization applies only to the recorded video stream.
 
 ---
 
-### Aspect Ratio
+#### Quick Settings and Full Settings
 
-Sets the proportions of the preview and the captured image or video.
+Frequently adjusted capture controls live in **Quick Settings**, while persistent camera, recording, and application preferences live on the full **Settings** screen.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open the camera app settings and select Set Aspect Ratio
-2. Or open the quick dropdown in the preview screen and look for the aspect ratio icon
-3. Select/toggle among the desired aspect ratios (e.g., 16:9, 4:3, 1:1).
+1. Tap the **Quick Settings** button on the capture screen to open the Quick Settings panel (a bottom sheet on compact portrait layouts, or a side sheet on wide, foldable, and landscape layouts).
+2. Adjust **Flash mode**, **Capture Mode** (`Hybrid Capture`, `Video Only`, `Image Only` when in Hybrid Capture), **Aspect ratio**, or **HDR** directly inside the panel.
+3. Tap **More settings** at the bottom of the Quick Settings panel to open the full **Settings** screen:
+   * **Default Camera Settings:** Default to Front Camera, Mirror Front Camera, Set Flash Mode, Set Frame Rate, Set Aspect Ratio, Set Grid Type, Set Camera Effect, Set Low Light Boost Priority.
+   * **Default Recording Settings:** Enable Audio, Set Maximum Video Duration, Set Video Stabilization, Set Video Quality.
+   * **App Settings & Software Information:** Save Location, Set Dark Mode, and app Version.
 
 ---
 
-### Composition Grid
+#### Aspect Ratio
 
-Draws guide lines over the viewfinder to help frame shots. The available grid types are 3 × 3,
-4 × 4, and Golden Ratio. The grid only appears in the preview. It is not saved in captured photos
-or videos, and it hides along with the other camera controls.
+Sets the proportions (`3:4`, `9:16`, or `1:1`) of the viewfinder preview and captured images or videos.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open the camera app settings and select Set Grid Type.
-2. Choose No Grid, 3 × 3, 4 × 4, or Golden Ratio.
+1. Open **Quick Settings** and select an option in the **Aspect ratio** row (available in Hybrid Capture and Image Only modes).
+2. Alternatively, open **Quick Settings → More settings → Set Aspect Ratio** to change the persisted default.
+
+---
+
+#### Composition Grid
+
+Draws guide lines over the viewfinder to help frame shots. Available grid types are **3 × 3**, **4 × 4**, and **Golden Ratio**. The grid appears only in the preview, is never saved in captured photos or videos, and hides alongside other camera controls.
+
+##### How to Enable / Use
+
+1. Open **Quick Settings → More settings → Set Grid Type**.
+2. Select **No Grid**, **3 × 3**, **4 × 4**, or **Golden Ratio**.
 3. Return to the viewfinder to see the selected grid.
 
 ---
 
-### Image Capture
+#### Image Capture
 
-Captures a still image from the camera. When the capture button is pressed, the camera captures a
-still image that accurately represents the scene currently displayed in the viewfinder. The captured
-image will incorporate any applicable image processing settings, such as Ultra HDR, based on the
-user's selected mode.
+Captures a still photo matching the viewfinder scene and active processing settings (such as Ultra HDR or Night mode).
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open the camera app.
-2. Tap the shutter button (white circle).
-3. The resulting image is saved to the device's media store, or, when the app is launched via the
-   `ACTION_IMAGE_CAPTURE` or `INTENT_ACTION_STILL_IMAGE_CAMERA` intents, to the URI(s) provided.
+1. Open the app in **Hybrid Capture** (default) or **Image Only** mode.
+2. Tap the shutter button.
+3. The captured image is saved to the device MediaStore, cached for review in [Cache-and-Review](#media-saving-and-review) mode, or written to the URI(s) provided when launched via `ACTION_IMAGE_CAPTURE` or `INTENT_ACTION_STILL_IMAGE_CAMERA`.
 
-#### Constraints / Limitations
+##### Constraints / Limitations
 
-* The ability to capture an image may be limited by available device storage.
-* Image capture is disabled when the app is launched with the `ACTION_VIDEO_CAPTURE` intent.
-* Image capture is also disabled in concurrent camera mode and when HDR is enabled and the device
-  does not support Ultra HDR image capture.
+* Capture requires available device storage.
+* Image capture is disabled when launched via `ACTION_VIDEO_CAPTURE`, when in **Dual Concurrent Camera** mode, or when **HDR** is enabled on a device that does not support Ultra HDR image capture.
 
 ---
 
-### Tap to Focus
+#### Tap to Focus
 
-Allows the user to manually select the focus point of the camera.
+Sets a manual focus and metering point on the viewfinder.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open the camera app.
-2. Tap on the desired area of the viewfinder.
-3. The camera will adjust the focus to the tapped area.
+1. Tap the desired region of the viewfinder.
+2. The camera focuses on the tapped area and displays a focus indicator.
 
-#### Constraints / Limitations
+##### Constraints / Limitations
 
-* May struggle in low-light conditions.
-* Can be affected by movement of the subject or camera.
-* Some devices may have limitations on how close or far the focus can be adjusted.
+* Focus lock performance depends on ambient light, subject motion, and the lens's minimum focus distance.
 
 ---
 
-### Flip Camera
+#### Flip Camera
 
-This feature allows users to instantly switch between the device's primary front-facing and
-rear-facing cameras.
+Switches between the device's front-facing and rear-facing cameras.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-There are several ways to flip camera lenses:
+* Tap the **Flip Camera** button beside the shutter button, or
+* Double-tap the viewfinder.
 
-1. Open the camera app.
-2. Tap the flip camera button.
+##### Constraints / Limitations
 
-Alternatively,
-
-1. Open the camera app.
-2. Double tap on the viewfinder.
-
-Alternatively,
-
-1. Open the camera app.
-2. Open quick settings by tapping the downward facing arrow at the top of the screen.
-3. Tap the flip camera button which is displaying the currently visible camera.
-
-#### Constraints / Limitations
-
-* If the device does not have a front or a rear camera, the flip camera button will be disabled.
+* Disabled on devices that have only one camera lens (or when launched with `KEY_DEBUG_SINGLE_LENS_MODE`).
 
 ---
 
-### Zoom
+#### Mirror Front Camera
 
-This feature enables users to digitally or optically zoom in and out on the scene. On devices
-equipped with Camera2's `LOGICAL_MULTI_CAMERA` capability, the zoom functionality may automatically
-transition between available lenses, such as the main, telephoto, and wide-angle lenses, to provide
-seamless zoom transitions across the device's optical range.
+Controls whether photos and videos captured with the front-facing camera are saved mirrored to match the on-screen preview, or saved unmirrored.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open the camera app.
-2. Use pinch-to-zoom gestures. Text indicating the current magnification factor will appear above
-   the capture button. If the device supports the `LOGICAL_MULTI_CAMERA` capability, switching
-   between lenses will occur automatically as zoom increases or decreases.
+1. Open **Quick Settings → More settings**.
+2. Toggle **Mirror Front Camera** under **Default Camera Settings**.
 
-#### Constraints / Limitations
+##### Constraints / Limitations
 
-* Digital zoom may reduce image quality.
-* In Dual Concurrent Camera mode, only the primary lens’ zoom can be changed. The secondary lens
-  will not react to pinch-to-zoom gestures.
+* Applies only to front-facing camera captures.
+* In Dual Concurrent Camera mode, front camera mirroring requires Android 13 (API 33) or higher.
 
 ---
 
-### Scene Illumination / Flash
+#### Zoom
 
-This feature provides various options for illuminating the scene during capture of images and video,
-including:
+Supports digital and optical zoom across the active camera's zoom range. On devices advertising Camera2's `LOGICAL_MULTI_CAMERA` capability, zooming transitions automatically across available physical lenses (such as ultra-wide, wide, and telephoto).
 
-* **On:** Activates the device's built-in flash for a burst of light during image capture, and
-  constant illumination during video capture.
-* **Auto:** Automatically determines the need for illumination based on ambient light conditions for
-  image capture.
-* **Low-Light Boost:** Utilizes Camera2's `ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY` auto-exposure (
-  AE) mode to enhance brightness in low-light conditions, if the device supports it.
-* **Off:** Disables all scene illumination.
+##### How to Enable / Use
 
-#### How to Enable / Use
+* Use **pinch-to-zoom** gestures on the viewfinder, or
+* Tap discrete lens stops on the **Zoom Controls** bar above the capture button.
 
-1. Open the camera app.
-2. Tap the flash icon to toggle between scene illumination modes (on, off, auto, LLB).
-3. Take a photo or video.
+##### Constraints / Limitations
 
-Alternatively,
+* Digital zoom beyond optical limits may reduce image sharpness.
+* In Dual Concurrent Camera mode, zoom adjusts only the primary camera stream; the secondary picture-in-picture stream does not zoom.
 
-1. Open the camera app.
-2. Open quick settings by tapping the downward facing arrow at the top of the screen.
-3. Tap the flash icon to toggle between scene illumination modes.
-4. Take a photo or video.
+---
 
-#### Constraints / Limitations
+#### Scene Illumination / Flash
 
-* Auto mode relies solely on ambient scene lighting for image capture and behaves as "On" for video
-  capture.
-* Dedicated front-facing flash units, if present, are not utilized; front-facing cameras exclusively
-  use screen flash for illumination.
-* Low-light boost may not be applied to image capture when the app is in multi-stream mode. To
-  guarantee low-light boost application in both image and video capture, utilize single-stream mode.
+Controls how the scene is illuminated during photo and video capture:
 
-## Video Features
+* **On:** Fires the flash burst for still capture and activates continuous torch illumination during video recording.
+* **Auto:** Uses ambient light metering to decide whether to fire the flash during still capture.
+* **Low Light Boost:** Enhances preview and capture brightness in low light without firing the flash (see [LLB (Low Light Boost)](#llb-low-light-boost)).
+* **Off:** Disables scene illumination.
 
-This section explores the camera app's comprehensive video recording capabilities, providing tools
-and settings to enhance your video capture experience. It covers various aspects of video
-functionality, from basic recording to advanced controls and customization.
+##### How to Enable / Use
 
-### Video Capture
+* Open **Quick Settings** and select an option in the **Flash mode** row, or
+* Tap the active flash indicator when shown on the capture screen, or
+* Set a default in **Quick Settings → More settings → Set Flash Mode**.
+
+##### Constraints / Limitations
+
+* **Auto** applies ambient metering only to still capture and behaves as **On** during video capture.
+* Front-facing cameras use [Screen Flash](#screen-flash) rather than dedicated front flash hardware.
+* Hardware Low Light Boost AE mode may not apply to still captures in multi-stream mode; use single-stream mode or Night mode for darkened still scenes.
+
+---
+
+### Video Features
+
+#### Video Capture
 
 ![Video Capture with Jetpack Camera App](docs/images/JCA-video-capture.gif "Video Capture with Jetpack Camera App")
 
-Records video that, in most cases (see limitations), represents the scene visible in the viewfinder.
-When HDR mode is enabled, the captured video can record 10-bit HDR content.
+Records video from the active camera stream, including 10-bit HDR video when HDR mode is enabled on supported hardware.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open the camera app.
-2. Press and hold the shutter button (white circle) until video recording starts, indicated by a
-   filled red circle in the shutter button and an incrementing duration timer above the shutter
-   button.
-3. Release the shutter button to finish recording. The resulting video is saved to the device's
-   media store, or, when the app is launched via the `ACTION_VIDEO_CAPTURE` intent, to the URI
-   provided.
+* **In Hybrid Capture mode (default):** Press and hold the shutter button until recording starts (indicated by the red recording state and elapsed timer). Release to stop recording, or drag toward the lock icon to lock hands-free recording and tap the shutter button when finished.
+* **In Video Only mode:** Tap the shutter button to start recording and tap again to stop.
+* Recordings are saved to MediaStore, cached for review in [Cache-and-Review](#media-saving-and-review) mode, or written to the URI provided by `ACTION_VIDEO_CAPTURE`.
 
-#### Constraints / Limitations
+##### Constraints / Limitations
 
-* May be limited by device storage.
-* Due to the computational demands of high-quality video stabilization, the viewfinder may not be
-  strictly WYSIWYG when the video stabilization mode is set to “High Quality”. The stabilization
-  algorithm applied to the recorded video stream might not be able to be replicated in real-time for
-  the viewfinder preview.
-* Video capture is disabled when the app is launched with the `ACTION_IMAGE_CAPTURE` or
-  `INTENT_ACTION_STILL_IMAGE_CAMERA` intents.
-* Video capture is also disabled when HDR is enabled and the device does not support 10-bit HDR
-  video capture.
+* Recording requires available device storage.
+* With **High Quality** video stabilization, the preview may not reflect the stabilized recording crop in real time.
+* Video capture is disabled when launched via `ACTION_IMAGE_CAPTURE` or `INTENT_ACTION_STILL_IMAGE_CAMERA`, or when HDR is enabled on a device without 10-bit HDR video support.
 
 ---
 
-### Pause / Resume
+#### Pause / Resume
 
-Temporarily stops and restarts video recording.
+Temporarily pauses and resumes an active video recording into a single output file.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. While recording video, tap the pause button.
-2. Tap the resume button to continue recording.
+1. Start recording a video (using Video Only mode or locked recording).
+2. Tap the **Pause** button; the timer shows `PAUSED`.
+3. Tap **Resume** to continue recording.
 
-#### Constraints / Limitations
+##### Constraints / Limitations
 
-* May not be available on all devices or in all recording modes.
-
----
-
-### Video Duration Limit
-
-Sets a maximum length for video recordings.
-
-#### How to Enable / Use
-
-1. Open the camera app settings.
-2. Select Set Maximum Video Duration
-3. Choose the desired duration limit.
+* Availability depends on device capabilities and active recording mode.
 
 ---
 
-### Video Quality
+#### Video Duration Limit
 
-Sets the resolution and compression level of video recordings.
+Configures an automatic maximum length for recorded videos.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open the camera app settings.
-2. Select Set Video Quality.
-3. Choose the desired video quality (e.g., 720p, 1080p, 4K).
-
-#### Constraints / Limitations
-
-* Available quality settings depend on camera hardware.
-* Ultra High Definition may only be available under video/image-only mode
+1. Open **Quick Settings → More settings → Set Maximum Video Duration**.
+2. Choose **Unlimited duration** or a fixed duration in seconds.
 
 ---
 
-### Audio / Amplitude Visualization
+#### Video Quality
 
-Controls the audio recording level and processing.
+Configures the target video recording resolution: **Auto**, **SD** (480p), **HD** (720p), **FHD** (1080p), or **UHD** (2160p / 4K).
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Start video recording by holding down the capture button
-2. Audio visualization appears to the right of the button while recording
+1. Open **Quick Settings → More settings → Set Video Quality**.
+2. Select a supported resolution.
 
----
+##### Constraints / Limitations
 
-### Frame Rate
-
-Sets the number of frames recorded per second in a video.
-
-#### How to Enable / Use
-
-1. Open the camera app settings.
-2. Select Set Frame Rate
-3. Select the desired frame rate (e.g., 30fps, 60fps).
-
-#### Constraints / Limitations
-
-* Available frame rates depend on camera hardware.
+* Available qualities depend on each lens's hardware capabilities.
+* **UHD** (4K) may only be available in dedicated Video Only mode depending on stream combination limits.
+* Fixed video quality selection is unavailable in Dual Concurrent Camera mode.
 
 ---
 
-### Video Stabilization
+#### Audio / Amplitude Visualization
 
-This feature offers multiple stabilization modes to enhance video smoothness and clarity. The
-following stabilization modes are offered as options by JCA
+Records microphone audio alongside video and renders a live amplitude visualization beside the capture controls while recording. Recording audio can be muted or unmuted during capture, and the default initial audio state is configurable in Settings.
 
-* **Auto:** Automatically enables stabilization based on the device's capabilities and current
-  recording settings. In image-only capture mode, “Auto” uses optical stabilization if the lens
-  supports it and does not turn on preview stabilization, which crops the captured image.
-* **On:** Activates stabilization for both the preview and recorded video streams, providing a
-  smooth viewing experience during capture and playback.
-* **High Quality:** Applies a high-quality stabilization algorithm to the recorded video stream,
-  potentially resulting in superior stabilization. However, the preview stream may not be stabilized
-  in real-time due to computational limitations.
-* **Optical:** Utilizes the device's optical image stabilization (OIS) hardware to stabilize all
-  streams.
-* **Off:** Disables all stabilization features.
+##### How to Enable / Use
 
-#### How to Enable / Use
-
-1. Open the camera app settings from the settings icon in the upper left corner.
-2. Click the “Set Video Stabilization” setting if it is selectable. If it is not selectable, the
-   current lens does not support any video stabilization.
-3. Choose the desired stabilization mode and press “close”. The stabilization mode will be applied
-   when returning to the camera viewfinder. This selected stabilization mode will be persisted if
-   the app is closed, and will be applied the next time the app is opened.
-
-#### Constraints / Limitations
-
-* Some stabilization modes, such as “On” and “High Quality”, may crop the video and/or viewfinder
-  slightly.
-* Each lens may support different stabilization modes. Supported stabilization modes will be
-  selectable in settings, and unsupported stabilization modes will not be selectable. Swapping the
-  default lens in settings may change the available stabilization modes.
-* Some stabilization modes may not support every frame rate. To ensure best support for most
-  stabilization modes, select “Auto” frame rate.
-* If a stabilization mode is selected, and the camera switches settings via quick settings or by
-  flipping cameras, the stabilization may be disabled temporarily. This is indicated by a greyed out
-  stabilization icon at the top of the viewfinder screen. When settings and/or lens allow the
-  stabilization mode, it will be re-enabled.
+1. Toggle the default recording audio state in **Quick Settings → More settings → Enable Audio** (requires `RECORD_AUDIO` permission).
+2. Start recording video; the microphone button and amplitude visualization appear beside the capture button and can be tapped to mute or unmute audio.
 
 ---
 
-### Flip Camera While Recording
+#### Frame Rate
 
-Switches between front and rear cameras during video recording.
+Configures the target recording frame rate (**Auto**, or fixed options such as 15, 30, or 60 fps depending on hardware).
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. While recording video, tap the flip camera button.
+1. Open **Quick Settings → More settings → Set Frame Rate**.
+2. Select **Auto** or a supported fixed frame rate.
 
-#### Constraints / Limitations
+##### Constraints / Limitations
 
-* Uses Persistent Recording API which is experimental, and may not always function as expected
-* May be buggy with pause/resume. This is being addressed.
-* Does not work with concurrent cameras, stabilization, or single stream.
-
-## Advanced Camera Features
-
-This section delves into the advanced capabilities of the camera app, unlocking a new level of
-control and creativity for experienced users. It explores features that extend beyond basic camera
-operation, offering specialized functionalities and enhanced capture modes.
-
-### Screen Flash
-
-During image capture with a front-facing camera, this feature illuminates the subject by displaying
-a solid, bright overlay on the device's screen and maximizing screen brightness.
-
-#### How to Enable / Use
-
-1. Open the camera app.
-2. Ensure a front-facing camera is selected by tapping on the “flip camera” button.
-3. Tap the flash icon to toggle between scene illumination mode. Screen flash will be selected if
-   the “On” or “Auto” flash mode is selected.
-4. Take a photo.
-
-See the “Scene Illumination / Flash” feature for other methods of enabling screen flash.
-
-#### Constraints / Limitations
-
-* Screen flash will only be used for front-facing cameras.
-* Screen flash is currently limited to image capture only. There will be no additional illumination
-  for video capture.
-* In "Auto" mode, screen flash behaves equivalently to the "On" mode, regardless of ambient scene
-  lighting.
+* Supported frame rates vary by lens and may constrain available Video Stabilization modes.
+* Low Light Boost and Dual Concurrent Camera override fixed frame rate selections.
 
 ---
 
-### Dual Concurrent Camera
+#### Video Stabilization
 
-This feature enables simultaneous video capture from both the front and rear-facing cameras. It is
-built upon the CameraX concurrent camera APIs and is only available on devices that support the
-`PackageManager.FEATURE_CAMERA_CONCURRENT` feature. The interface displays two video streams: a "
-primary" stream and a "secondary" stream. The primary stream occupies the majority of the
-viewfinder, providing the main view, while the secondary stream is presented in a picture-in-picture
-format. The "Flip Camera" feature will swap the roles of the primary and secondary camera streams,
-effectively switching which camera provides the main view.
+Provides five stabilization options and displays the active stabilization state in the top indicator bar:
 
-#### How to Enable / Use
+* **Auto:** Automatically selects stabilization based on device capabilities and current capture mode. In Image Only mode, **Auto** uses optical stabilization (if supported) rather than preview stabilization to avoid cropping still captures.
+* **On:** Stabilizes both the viewfinder preview and recorded video streams.
+* **High Quality:** Applies high-quality stabilization to the recorded video stream; the preview stream may remain unstabilized.
+* **Optical:** Uses hardware optical image stabilization (OIS) across streams.
+* **Off:** Disables video stabilization (indicated by a slashed stabilization icon in the top bar).
 
-1. Open the camera app.
-2. Open quick settings by tapping the downward facing arrow at the top of the screen.
-3. Tap the concurrent camera mode button to select the concurrent camera mode. It will display
-   “DUAL” underneath the button when Dual Concurrent Camera mode is enabled, and “SINGLE” for normal
-   single-camera operation.
-4. Both streams will be visible in the viewfinder. You may optionally record a video of what is
-   visible in the viewfinder. Both streams will be composited in the recorded video.
+##### How to Enable / Use
 
-#### Constraints / Limitations
+1. Open **Quick Settings → More settings → Set Video Stabilization**.
+2. Select a supported stabilization mode and tap **Close**. The selection persists across app restarts.
 
-* Image capture is not supported in dual concurrent camera mode; only video capture is available.
-* Single-stream and multi-stream modes are unavailable; both camera streams are composited into a
-  single output stream.
-* HDR mode is not supported in dual concurrent camera mode.
-* Zoom and tap-to-focus functionality are limited to the primary camera stream. Tapping on the
-  secondary stream will interact with the corresponding area of the primary stream that is occluded
-  by the secondary stream's view.
-* Because two cameras are being used concurrently in Dual Concurrent Camera mode, additional power
-  and thermal load should be expected.
+##### Constraints / Limitations
+
+* **On** and **High Quality** stabilization may crop the field of view.
+* Supported modes depend on the selected lens and frame rate; selecting **Auto** frame rate maximizes stabilization compatibility.
+* If a lens switch or capture sub-mode (such as Night or Dual) does not support the chosen stabilization mode, stabilization is disabled temporarily until a compatible configuration is restored.
 
 ---
 
-### HDR (High Dynamic Range)
+#### Flip Camera While Recording
 
-This multifaceted feature enhances the camera's ability to capture and display a wider range of
-colors and brightness levels. It comprises three key components:
+Switches between front and rear cameras during an active video recording using CameraX's persistent recording API.
 
-* **10-bit HDR Video Capture:** Record videos with enhanced color and dynamic range. This
-  functionality is built upon CameraX's `DynamicRange` APIs, including the associated APIs within
-  the `VideoCapture` class. 10-bit HDR allows for over a billion color possibilities, resulting in
-  smoother gradients and more realistic color reproduction. High Dynamic Range (HDR) captures a
-  wider range of light and dark tones, preserving detail in both highlights and shadows.
-* **Ultra HDR Image Capture:** Capture images with expanded dynamic range by embedding a gain map
-  within the standard JPEG file. This functionality is dependent on
-  `ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR` being an available output format on the device. This
-  gain map stores supplemental luminance data, enabling compatible displays to render a wider range
-  of brightness levels. On non-HDR displays, the image is rendered as a standard SDR JPEG, ensuring
-  backward compatibility.
-* **HDR Viewfinder Preview:** When 10-bit HDR video mode is activated, the device's display
-  dynamically switches to HDR rendering for real-time preview, provided the current display supports
-  the `ActivityInfo.COLOR_MODE_HDR` color mode. This enables accurate monitoring of captured HDR
-  video content during recording, leveraging the display's extended dynamic range capabilities.
+##### How to Enable / Use
 
-#### How to Enable / Use
+1. Start recording a video.
+2. Tap the **Flip Camera** button while recording is in progress.
 
-1. Open the camera app.
-2. Open quick settings by tapping the downward facing arrow at the top of the screen.
-3. Tap the “HDR” button to select HDR mode, if it is enabled. Tapping again will toggle back to SDR
-   mode.
-4. Exit quick settings by tapping the upward facing arrow at the top of the screen.
-5. Toggle between 10-bit HDR video mode and Ultra HDR image capture mode using the toggle switch in
-   the lower right corner. If only one of these modes is available on the device, this switch will
-   be disabled, and tapping it will display a reason for why it is disabled.
-6. Take a photo or video as normal, depending on which mode is selected.
+##### Constraints / Limitations
 
-#### Constraints / Limitations
-
-* Not every device supports HDR mode. Some devices may support only 10-bit HDR video or Ultra HDR,
-  but not both.
-* HDR mode supports either image capture or video capture, but not both simultaneously. Users must
-  select their desired capture mode using the mode selector switch.
-* HDR mode is not supported when using the dual concurrent camera feature.
-* Different lenses on the device may have varying HDR capabilities. Some lenses may support HDR
-  capture, while others may only support SDR capture.
-* In HDR mode, single-stream mode is exclusively used for video capture. Image capture is disabled
-  when single-stream mode is enabled.
-* The viewfinder utilizes HDR rendering during 10-bit HDR video capture. However, HDR rendering may
-  not be used in Ultra HDR image capture mode.
-* During HDR preview, standard dynamic range (SDR) assets, such as the app's user interface, may
-  appear dimmed.
+* Relies on the experimental Persistent Recording API and may behave inconsistently with pause/resume on some devices.
+* Unavailable when using Dual Concurrent Camera, active stabilization, or single-stream effects.
 
 ---
 
-### LLB (Low Light Boost)
+### Advanced Camera Features
 
-Enhances the brightness of the camera's preview and recorded videos. If the device supports it, this
-feature utilizes Camera2's `ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY` auto-exposure (AE) mode to
-improve brightness in low-light conditions.
+#### Screen Flash
 
-#### How to Enable / Use
+Illuminates front-facing still captures by displaying a bright full-screen overlay at maximum display brightness.
 
-1. Tap the flash icon to cycle through flash modes.
-2. The crescent moon icon indicates that LLB is enabled.
-3. LLB has two states:
-    1. Outlined Crescent Moon: LLB is inactive (the scene isn't dark enough).
-    2. Filled Crescent Moon: LLB is active (the scene is dark enough, and brightness is enhanced).
-4. To disable LLB, switch to a different flash mode.
+##### How to Enable / Use
 
-#### Constraints / Limitations
+1. Switch to the front-facing camera.
+2. Set Flash mode to **On** or **Auto** in Quick Settings or Settings.
+3. Capture a photo.
 
-* A reduced frame rate can introduce some motion blur.
-* It only works on Preview and Video Capture in multi-stream mode.
-* Images captured in single-stream mode will still be brightened.
-* Not all devices support Low Light Boost. Only lenses with `ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY`
-  as an available `CONTROL_AE_AVAILABLE_MODES` support LLB.
-* LLB will override the frame rate setting.
+##### Constraints / Limitations
+
+* Applies only to front-facing still image capture (no continuous illumination for video).
+* **Auto** behaves identically to **On** for screen flash regardless of ambient lighting.
 
 ---
 
-### Single / Multi-stream Mode
+#### HDR (High Dynamic Range)
 
-This setting controls whether the camera uses a single stream or multiple streams for preview,
-video, and image capture.
+Combines three CameraX and Android HDR capabilities:
 
-* **Multi-stream mode:** Uses separate streams for preview, video recording, and still image
-  capture. The output of each stream may appear slightly different. In general, this mode can be
-  more efficient and have higher performance than single-stream mode.
-* **Single-stream mode:** Uses a single stream for all functions. In this mode, the preview
-  accurately reflects what will be captured in videos or images. This is a common mode that is used
-  in apps that want to apply effects to the camera stream and have them appear in captured images
-  and videos.
+* **10-bit HDR Video Capture:** Records 10-bit HDR video via CameraX's `DynamicRange` APIs on `VideoCapture`, capturing wider color gamut and highlight/shadow detail.
+* **Ultra HDR Image Capture:** Captures backward-compatible JPEGs with an embedded gain map when the device supports `ImageCapture.OUTPUT_FORMAT_JPEG_ULTRA_HDR`. HDR displays render extended peak luminance while SDR displays render the base JPEG cleanly.
+* **HDR Viewfinder Preview:** Switches the window to `ActivityInfo.COLOR_MODE_HDR` during 10-bit HDR video mode on supported displays (API 26+) so the preview reflects HDR output in real time.
 
-#### How to Enable / Use
+##### How to Enable / Use
 
-1. Open quick settings by tapping the downward facing arrow at the top of the screen.
-2. Tap the single or multi stream button. This will toggle between single stream or multi stream
-   modes.
+1. Open **Quick Settings** and toggle **HDR** on.
+2. Close Quick Settings and use the on-screen **Photo / Video toggle** to switch between Ultra HDR photo capture and 10-bit HDR video capture (when the device supports both).
+3. Capture a photo or record a video as usual.
 
-#### Constraints / Limitations
+##### Constraints / Limitations
 
-* Ultra HDR cannot be enabled in single stream mode.
-* Multi or single stream selectors are not available when using Dual Concurrent Cameras.
-
-## Special Application Features
-
-This section explores features that provide extended functionality and customization within the
-camera app, going beyond core image and video capture capabilities. These features cater to specific
-user preferences and developer needs.
-
-### Debug Mode
-
-Provides advanced camera information and controls for developers.
-
-#### How to Enable / Use
-
-1. Launch the app with extra KEY_DEBUG_MODE set to true
-2. Access the debug mode UI through the purple “Debug” button in the preview screen
-
-#### Constraints / Limitations
-
-* Intended for developers and may cause instability.
+* Hardware support varies per device and per lens; some lenses support only 10-bit HDR video or only Ultra HDR photos.
+* HDR operates in either Photo (`IMAGE_ONLY`) or Video (`VIDEO_ONLY`) mode rather than simultaneously in Hybrid Capture mode.
+* Unavailable in Dual Concurrent Camera mode.
+* Ultra HDR photo capture is unavailable when Single Stream Effect is enabled.
+* While HDR preview rendering is active, SDR UI controls may appear dimmed relative to HDR highlights.
 
 ---
 
-### Intent Capture Modes
+#### LLB (Low Light Boost)
 
-Launch the app into modes with specialized user flow. Also allows configuring content values for
-media to be captured
+Brightens preview and video streams in low-light environments without firing the flash. JCA supports two Low Light Boost backends through pluggable modules:
 
-#### How to Enable / Use
+* **AE Mode (`:core:camera:low-light`):** Hardware Camera2 `ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY` auto-exposure mode.
+* **Camera Effect (`:core:camera:low-light-playservices`):** Software low-light camera effect via Google Play Services Camera Low Light Boost.
 
-1. In the launching intent for JCA, set intent action to ACTION_IMAGE_CAPTURE, ACTION_VIDEO_CAPTURE,
-   or INTENT_ACTION_STILL_IMAGE_CAMERA for single image capture, single video capture, or multiple
-   image capture mode.
-2. Configure content values and insert the url into the intent at MediaStore.EXTRA_OUTPUT
-3. Launch JCA
+##### How to Enable / Use
+
+1. Open **Quick Settings** (or **Settings → Set Flash Mode**) and select **Low Light Boost** (crescent moon icon).
+2. The indicator displays two states:
+   * **Outlined Crescent Moon:** Enabled, waiting for a sufficiently dark scene.
+   * **Filled Crescent Moon:** Active and brightening the scene.
+3. When both backends are supported on the device, configure which one takes precedence under **Quick Settings → More settings → Set Low Light Boost Priority** (`AE Mode` vs. `Camera Effect`).
+
+##### Constraints / Limitations
+
+* Reduced exposure frame rates in dark scenes can introduce motion blur and override fixed frame rate settings.
+* Hardware AE Mode applies to Preview and Video Capture in multi-stream mode; capturing brightened still images with AE Mode requires single-stream mode.
+* Availability depends on per-lens Camera2 AE support and/or Google Play Services Low Light Boost support.
 
 ---
 
-### Dark Mode
+#### Night Mode
 
-This feature allows users to customize the app's appearance by selecting between three modes:
+Captures enhanced low-light still photos using CameraX Extensions (`ExtensionMode.NIGHT`), isolated in the pluggable `:core:camera:night` module.
 
-* **On:** Enables dark mode, displaying UI elements with a darker color scheme.
-* **Off:** Enables light mode, displaying UI elements with a lighter color scheme.
-* **System:** Adopts the system-wide dark mode setting, dynamically adjusting the app's appearance
-  based on the user's device preferences.
+##### How to Enable / Use
 
-The appearance of UI elements will differ depending on the selected mode. This setting only affects
-the user interface and does not impact the captured images or videos.
+1. Switch capture mode to **Image Only** (**Quick Settings → Capture Mode → Image Only**, or tap the Photo/Video toggle).
+2. On lenses that support `ExtensionMode.NIGHT`, the mode carousel appears at the bottom of the screen; select **Night**.
+3. Tap the shutter button to capture a Night mode photo.
 
-#### How to Enable / Use
+##### Constraints / Limitations
 
-1. Open the camera app settings from the settings icon in the upper left corner.
-2. Tap the “Set Dark Mode” setting under “App Settings”.
-3. Select the desired mode.
+* Available only in **Image Only** mode on lenses where `ExtensionsManager.isExtensionAvailable(selector, ExtensionMode.NIGHT)` returns `true`.
+* Flash, video stabilization, and incompatible camera effects are disabled by the Night mode feature policy while active, and in-flight captures are limited to one at a time.
+* Unavailable when launched via `ACTION_VIDEO_CAPTURE`.
 
-### Media Saving and Review
+---
 
-JCA supports two different media saving workflows, controlled by an intent extra. This allows developers to test and validate different user experiences for capturing and saving media.
+#### Dual Concurrent Camera
 
-*   **Immediate Save (Default):** This is the default behavior. When a photo or video is captured, it is immediately saved to the device's MediaStore.
-*   **Cache-and-Review:** In this mode, captured media is saved to a temporary cache. After capture, the user is taken to a post-capture review screen where they can view the media and decide to either save it to the MediaStore or delete it. **Note: When JCA is launched via an `ACTION_IMAGE_CAPTURE` or `ACTION_VIDEO_CAPTURE` intent, the cache-and-review mode is bypassed, and media is saved directly to the provided output URI.**
+Records simultaneous video from both the front-facing and rear-facing cameras, composited into a picture-in-picture output stream. Implemented as a pluggable capture sub-mode in `:core:camera:concurrent` using CameraX concurrent camera APIs (`PackageManager.FEATURE_CAMERA_CONCURRENT`). Tapping **Flip Camera** swaps which lens serves as the primary full-screen stream and which serves as the secondary picture-in-picture overlay.
 
-#### How to Enable Cache-and-Review
+##### How to Enable / Use
 
-You can enable the cache-and-review workflow by launching the app with the extra `KEY_REVIEW_AFTER_CAPTURE` set to true
+1. Switch capture mode to **Video Only** (**Quick Settings → Capture Mode → Video Only**, or tap the Photo/Video toggle).
+2. On devices supporting concurrent front and rear cameras, select **Dual** in the mode carousel at the bottom of the screen.
+3. Tap the shutter button to record the composited dual-camera video.
 
-#### Customizing Default Save Mode for Forks
+##### Constraints / Limitations
 
-For forks of this project, the default save mode (either `Immediate` or `CacheAndReview`) can be configured in the `AppModule.kt` file. Locate the `providesSaveMode` function and change the returned `SaveMode` enum to your desired default.
+* Video capture only; still image capture is disabled.
+* HDR, Video Stabilization, fixed Frame Rate, fixed Video Quality, and Camera Effects are disabled while Dual mode is active.
+* Front-camera mirroring requires Android 13 (API 33) or higher.
+* Zoom and tap-to-focus apply only to the primary camera stream.
+* Running two camera sensors concurrently increases power consumption and thermal load.
+* Unavailable during external capture intents.
 
-# Source Code Headers
+---
 
-Every file containing source code must include copyright and license
-information. This includes any JS/CSS files that you might be serving out to
-browsers. (This is to help well-intentioned people avoid accidental copying that
-doesn't comply with the license.)
+#### Camera Effects / Single-Stream Mode
 
-Apache header:
+Controls whether CameraX binds separate hardware streams for preview, video, and image capture (**Multi-stream** / `None`), or routes all outputs through a shared single-stream effect pipeline (`:core:camera:effects:single-stream`).
 
-    Copyright (C) 2024 The Android Open Source Project
+* **None (Multi-stream):** Uses separate streams for preview, video, and image capture for maximum efficiency and independent output tuning.
+* **Single Stream Effect:** Shares a single stream across preview, photo, and video capture so applied effects appear identically in preview and saved media.
 
-    Licensed under the Apache License, Version 2.0 (the "License");
-    you may not use this file except in compliance with the License.
-    You may obtain a copy of the License at
+##### How to Enable / Use
 
-        https://www.apache.org/licenses/LICENSE-2.0
+1. Open **Quick Settings → More settings → Set Camera Effect**.
+2. Choose **Single Stream Effect** or **None**.
 
-    Unless required by applicable law or agreed to in writing, software
-    distributed under the License is distributed on an "AS IS" BASIS,
-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-    See the License for the specific language governing permissions and
-    limitations under the License.
+##### Constraints / Limitations
+
+* Ultra HDR photo capture is disabled when Single Stream Effect is selected.
+* Unavailable in Dual Concurrent Camera mode and in sub-modes whose feature policy excludes incompatible effects.
+
+---
+
+### Application and Developer Features
+
+#### Post-Capture Viewer and Image Well
+
+Displays a thumbnail of the most recently captured photo or video in the **Image Well** beside the shutter button. Tapping the Image Well opens the `:feature:postcapture` viewer with full-screen image display and Media3 ExoPlayer video playback, along with **Share**, **Delete**, and (when reviewing cached media) **Save** actions.
+
+##### How to Enable / Use
+
+1. Capture a photo or video.
+2. Tap the **Image Well** thumbnail to inspect, play back, share, save, or delete the captured media.
+
+---
+
+#### Adaptive Layouts
+
+JCA adapts its capture layout to screen size and device posture using Material 3 `WindowSizeClass`:
+
+* **Compact portrait screens:** Controls anchor below the viewfinder and Quick Settings opens as a modal bottom sheet.
+* **Landscape, foldable, and tablet layouts:** Controls reorganize into vertical side rails (`CaptureSideRails`) and Quick Settings opens in an in-hierarchy side sheet (`QuickSettingsSideSheet`).
+
+---
+
+#### Geotagging (Save Location)
+
+Optionally writes device GPS coordinates into captured photo and video metadata via `:core:location`.
+
+##### How to Enable / Use
+
+1. Open **Quick Settings → More settings**.
+2. Toggle **Save Location** under **App Settings** and grant location permissions (`ACCESS_FINE_LOCATION` or `ACCESS_COARSE_LOCATION`) when prompted.
+
+---
+
+#### Dark Mode
+
+Configures the UI theme independently of captured media:
+
+* **On:** Always uses the dark color scheme.
+* **Off:** Always uses the light color scheme.
+* **System:** Follows the device's system-wide dark theme setting.
+
+##### How to Enable / Use
+
+1. Open **Quick Settings → More settings → Set Dark Mode** under **App Settings**.
+2. Select **On**, **Off**, or **System**.
+
+---
+
+#### Media Saving and Review
+
+JCA supports two saving workflows for validating camera capture pipelines:
+
+* **Immediate Save (Default):** Captured photos and videos are written directly to MediaStore.
+* **Cache-and-Review:** Captured media is written to temporary cache and opened in the post-capture review screen, where the user chooses to save it to MediaStore or delete it. When JCA is launched via `ACTION_IMAGE_CAPTURE` or `ACTION_VIDEO_CAPTURE`, Cache-and-Review is bypassed and media is written directly to the caller's output URI.
+
+##### How to Enable / Customize
+
+* Enable per launch by passing `KEY_REVIEW_AFTER_CAPTURE=true` (see [Debug Mode and Launch Extras](#debug-mode-and-launch-extras)).
+* For custom forks, change the default `SaveMode` (`SaveMode.Immediate` or `SaveMode.CacheAndReview`) returned by `providesSaveMode()` in `app/src/main/java/com/google/jetpackcamera/AppModule.kt`.
+
+---
+
+#### Intent Capture Modes
+
+Supports standard Android camera intents so external apps can delegate media capture to JCA:
+
+* `android.media.action.IMAGE_CAPTURE` (`ACTION_IMAGE_CAPTURE`) — single photo capture returned to `MediaStore.EXTRA_OUTPUT`.
+* `android.media.action.VIDEO_CAPTURE` (`ACTION_VIDEO_CAPTURE`) — single video capture returned to `MediaStore.EXTRA_OUTPUT`.
+* `android.media.action.STILL_IMAGE_CAMERA` (`INTENT_ACTION_STILL_IMAGE_CAMERA`) — multiple sequential still image captures using a list of URIs passed in `MediaStore.EXTRA_OUTPUT`.
+
+---
+
+#### Debug Mode and Launch Extras
+
+JCA accepts intent extras for developer diagnostics, camera hardware inspection, and deterministic UI testing:
+
+| Intent Extra | Type | Values / Behavior |
+| --- | --- | --- |
+| `KEY_DEBUG_MODE` | `Boolean` | Enables the on-screen Debug Overlay displaying live Logical Camera ID, Physical Camera ID, and Zoom Ratio, plus a **Debug** menu showing active Video Resolution, full **Camera Properties JSON**, numeric **Set Zoom Ratio**, and Camera2 **Set Test Pattern** selection. |
+| `KEY_DEBUG_SINGLE_LENS_MODE` | `String` | `"front"` or `"back"` — restricts the camera system to a single lens facing for testing single-camera behavior. |
+| `KEY_REVIEW_AFTER_CAPTURE` | `Boolean` | Launches the app in `CacheAndReview` save mode instead of immediate MediaStore saving. |
+| `KEY_DISABLE_ANIMATIONS` | `Boolean` | Disables UI transitions via `LocalDisableAnimations` for deterministic automated tests. |
+
+Example launch with Debug Mode enabled via `adb`:
+
+```bash
+adb shell am start -n com.google.jetpackcamera/.MainActivity --ez KEY_DEBUG_MODE true
+```
+
+##### Constraints / Limitations
+
+* Debug controls are intended for development and hardware validation and may expose non-standard camera configurations.
+
+## Contributing
+
+Contributions are welcome via GitHub pull requests. Before submitting a pull request, sign the [Contributor License Agreement](https://cla.developers.google.com/about) and review [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) and [`docs/code-of-conduct.md`](docs/code-of-conduct.md).
+
+### Source Code Headers
+
+Every file containing source code must include copyright and license information (including JS/CSS or script files):
+
+```text
+Copyright (C) 2026 The Android Open Source Project
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
