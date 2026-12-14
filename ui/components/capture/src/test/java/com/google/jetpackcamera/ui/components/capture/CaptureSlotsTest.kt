@@ -15,6 +15,7 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.content.Context
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -26,9 +27,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
@@ -184,5 +188,58 @@ class CaptureSlotsTest {
         controlSize = ControlSize.Mini
         composeTestRule.waitForIdle()
         assertThat(shutterHeight().value).isWithin(0.5f).of(56f)
+    }
+
+    @Test
+    fun captureButton_useLockSwitchFalse_measuresRingDiameterWithoutLockTrack() {
+        var useLockSwitch by mutableStateOf(true)
+        val lockVideoRecordingDesc = ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.capture_button_lock_video_recording)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureButton(
+                    captureButtonUiState = CaptureButtonUiState.Enabled.Recording.PressedRecording,
+                    diameter = CaptureButtonDefaults.StandardDiameter,
+                    useLockSwitch = useLockSwitch
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val widthWithLockSwitch = composeTestRule.onNodeWithTag(CAPTURE_BUTTON)
+            .getBoundsInRoot().width
+        assertThat(widthWithLockSwitch.value).isWithin(0.5f).of(86f * 1.375f)
+        composeTestRule.onNodeWithContentDescription(lockVideoRecordingDesc).assertExists()
+
+        useLockSwitch = false
+        composeTestRule.waitForIdle()
+
+        val widthWithoutLockSwitch = composeTestRule.onNodeWithTag(CAPTURE_BUTTON)
+            .getBoundsInRoot().width
+        assertThat(widthWithoutLockSwitch.value).isWithin(0.5f).of(86f)
+        composeTestRule.onNodeWithContentDescription(lockVideoRecordingDesc).assertDoesNotExist()
+    }
+
+    @Test
+    fun captureScaffoldDefaults_captureButton_forwardsUseLockSwitch() {
+        val lockVideoRecordingDesc = ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.capture_button_lock_video_recording)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffoldDefaults.CaptureButton(
+                    uiState = CaptureButtonUiState.Enabled.Recording.PressedRecording,
+                    captureController = null,
+                    controlSize = ControlSize.Standard,
+                    useLockSwitch = false
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val width = composeTestRule.onNodeWithTag(CAPTURE_BUTTON).getBoundsInRoot().width
+        assertThat(width.value).isWithin(0.5f).of(86f)
+        composeTestRule.onNodeWithContentDescription(lockVideoRecordingDesc).assertDoesNotExist()
     }
 }
