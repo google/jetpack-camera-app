@@ -29,6 +29,7 @@ import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -120,6 +121,7 @@ class SettingsViewModel @Inject constructor(
                     .restrictedBy(activeSubMode),
                 lensFlipUiState = getLensFlipUiState(constraints, updatedSettings),
                 mirrorModeUiState = MirrorModeUiState.Enabled(updatedSettings.mirrorMode),
+                gridTypeUiState = GridTypeUiState.Enabled(updatedSettings.gridType),
                 stabilizationUiState = getStabilizationUiState(constraints, updatedSettings)
                     .restrictedBy(activeSubMode),
                 videoQualityUiState = getVideoQualityUiState(constraints, updatedSettings)
@@ -929,6 +931,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.updateMirrorMode(mirrorMode)
             Log.d(TAG, "set mirror mode: $mirrorMode")
+        }
+    }
+
+    /**
+     * Updates the composition grid drawn over the camera preview.
+     *
+     * @param gridType The [GridType] to store as the default.
+     */
+    fun setGridType(gridType: GridType) {
+        viewModelScope.launch {
+            settingsRepository.updateGridType(gridType)
+            Log.d(TAG, "set grid type: $gridType")
         }
     }
 
