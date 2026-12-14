@@ -2221,7 +2221,7 @@ class CameraXCameraSystemTest {
                             object : CameraConfigProviderFilter {
                                 override fun filter(
                                     cameraInfos: MutableList<CameraInfo>
-                                ): MutableList<CameraInfo> = ArrayList(cameraInfos)
+                                ): MutableList<CameraInfo> = cameraInfos.toMutableList()
 
                                 override fun getIdentifier(): Identifier = jpegOnlyFilterId
 
