@@ -45,7 +45,7 @@ data class UpstreamRevisionStamp(
 ) {
     companion object {
         /** Location of the resource, relative to the class loader root. */
-        const val RESOURCE_PATH =
+        private const val RESOURCE_PATH =
             "com/google/jetpackcamera/core/buildinfo/version.properties"
 
         /** Reads the stamp from [classLoader], or returns `null` if it is absent or invalid. */

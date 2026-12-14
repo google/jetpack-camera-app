@@ -19,23 +19,22 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val TAG = "BuildInfo"
 
 /** Delay after startup before the build information is logged. */
 private const val LOG_DELAY_MILLIS = 3_000L
-
-/** Name of the background thread that reads and logs the build information. */
-private const val LOG_THREAD_NAME = "BuildInfoLog"
 
 /** Application ID of the standalone Jetpack Camera App. */
 internal const val JCA_APPLICATION_ID = "com.google.jetpackcamera"
@@ -56,11 +55,8 @@ class BuildInfoRepository @Inject constructor(
 ) {
     /** Build information for the running app, computed on first access. */
     val buildInfo: BuildInfo by lazy {
-        val identity = if (buildIdentityProvider.isPresent) {
-            buildIdentityProvider.get().getBuildIdentity()
-        } else {
-            fallbackBuildIdentity(context)
-        }
+        val identity = buildIdentityProvider.orElse(null)?.getBuildIdentity()
+            ?: fallbackBuildIdentity(context)
         assembleBuildInfo(
             identity = identity,
             runtimeCameraXVersion = readCameraXVersion(BuildInfoRepository::class.java.classLoader),
@@ -68,20 +64,19 @@ class BuildInfoRepository @Inject constructor(
         )
     }
 
+    /** Runs background work for the lifetime of the app. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /**
      * Writes the canonical build ID and the CameraX version to the log shortly after startup, so
      * that logs and bug reports identify the build. The build information is read on a background
-     * thread after a delay, so that it doesn't add work to app startup or to the main thread.
+     * dispatcher after a delay, so that it doesn't add work to app startup or to the main thread.
      */
     fun logBuildInfoAfterStartup() {
-        Handler(Looper.getMainLooper()).postDelayed(
-            {
-                thread(name = LOG_THREAD_NAME) {
-                    Log.i(TAG, BuildInfoFormatter.logLine(buildInfo))
-                }
-            },
-            LOG_DELAY_MILLIS
-        )
+        scope.launch {
+            delay(LOG_DELAY_MILLIS)
+            Log.i(TAG, BuildInfoFormatter.logLine(buildInfo))
+        }
     }
 }
 
