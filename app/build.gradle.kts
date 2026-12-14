@@ -34,8 +34,9 @@ android {
         applicationId = "com.google.jetpackcamera"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // The version name and versionCode are derived from version.properties and the git history;
+        // see androidComponents below. Every build type uses the revision as its versionCode, so
+        // installing a build of an older commit over a newer one fails as a version downgrade.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
@@ -97,6 +98,18 @@ android {
                     systemImageSource = "aosp_atd"
                 }
             }
+        }
+    }
+}
+
+val jcaVersion = jcaVersion()
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.versionName.set(jcaVersion.versionName)
+            // The commit count is unknown in shallow clones and source archives; those builds use 1.
+            output.versionCode.set(jcaVersion.versionCode)
         }
     }
 }

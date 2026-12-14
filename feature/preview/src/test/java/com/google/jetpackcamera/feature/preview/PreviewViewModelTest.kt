@@ -37,6 +37,7 @@ import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.SaveMode
@@ -385,6 +386,55 @@ class PreviewViewModelTest {
 
             assertThat(cameraSystem.getCurrentSettings().value?.mirrorMode)
                 .isEqualTo(MirrorMode.ON_FRONT_ONLY)
+        }
+
+    @Test
+    fun defaultGridType_propagatesToPreviewDisplayUiState() = runTest(StandardTestDispatcher()) {
+        previewViewModel = PreviewViewModel(
+            cameraSystemRepository = cameraSystemRepository,
+            settingsRepository = FakeSettingsRepository(
+                CameraAppSettings(gridType = GridType.THREE_BY_THREE)
+            ),
+            mediaRepository = FakeMediaRepository(),
+            locationProvider = java.util.Optional.empty(),
+            savedStateHandle = SavedStateHandle(),
+            defaultSaveMode = SaveMode.Immediate,
+            cameraFeaturePolicy = defaultTestPolicy
+        )
+        startCameraUntilRunning()
+
+        assertThat(
+            assertIsReady(previewViewModel.captureUiState.value)
+                .previewDisplayUiState.gridType
+        ).isEqualTo(GridType.THREE_BY_THREE)
+    }
+
+    @Test
+    fun gridTypeChangedInSettings_updatesPreviewDisplayUiState() =
+        runTest(StandardTestDispatcher()) {
+            val settingsRepository = FakeSettingsRepository()
+            previewViewModel = PreviewViewModel(
+                cameraSystemRepository = cameraSystemRepository,
+                settingsRepository = settingsRepository,
+                mediaRepository = FakeMediaRepository(),
+                locationProvider = java.util.Optional.empty(),
+                savedStateHandle = SavedStateHandle(),
+                defaultSaveMode = SaveMode.Immediate,
+                cameraFeaturePolicy = defaultTestPolicy
+            )
+            startCameraUntilRunning()
+            assertThat(
+                assertIsReady(previewViewModel.captureUiState.value)
+                    .previewDisplayUiState.gridType
+            ).isEqualTo(GridType.NONE)
+
+            settingsRepository.updateGridType(GridType.GOLDEN_RATIO)
+            advanceUntilIdle()
+
+            assertThat(
+                assertIsReady(previewViewModel.captureUiState.value)
+                    .previewDisplayUiState.gridType
+            ).isEqualTo(GridType.GOLDEN_RATIO)
         }
 
     @Test

@@ -15,6 +15,7 @@
  */
 package com.google.jetpackcamera
 
+import android.provider.MediaStore
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -32,7 +33,7 @@ import com.google.jetpackcamera.utils.TEST_REQUIRED_PERMISSIONS
 import com.google.jetpackcamera.utils.VIDEO_CAPTURE_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.debugExtra
 import com.google.jetpackcamera.utils.pressAndDragToLockVideoRecording
-import com.google.jetpackcamera.utils.runMainActivityScenarioTest
+import com.google.jetpackcamera.utils.runMainActivityMediaStoreAutoDeleteScenarioTest
 import com.google.jetpackcamera.utils.waitForCaptureButton
 import com.google.jetpackcamera.utils.waitForNodeWithTagAndSemantics
 import com.google.jetpackcamera.utils.waitForSnackbarWithText
@@ -59,7 +60,10 @@ class VideoAudioTest {
 
     @Test
     fun audioIncomingWhenEnabled() {
-        runMainActivityScenarioTest(debugExtra) {
+        runMainActivityMediaStoreAutoDeleteScenarioTest(
+            mediaUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            extras = debugExtra
+        ) {
             // check audio visualizer composable for muted/unmuted icon.
             // icon will only be unmuted if audio is nonzero
             composeTestRule.waitForCaptureButton()
@@ -85,7 +89,10 @@ class VideoAudioTest {
 
     @Test
     fun muteAndUnmuteDuringRecording() {
-        runMainActivityScenarioTest(debugExtra) {
+        runMainActivityMediaStoreAutoDeleteScenarioTest(
+            mediaUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            extras = debugExtra
+        ) {
             composeTestRule.waitForCaptureButton()
 
             // verify audio button is initially set to enable audio
@@ -133,7 +140,10 @@ class VideoAudioTest {
 
     @Test
     fun startRecordingMuted() {
-        runMainActivityScenarioTest(debugExtra) {
+        runMainActivityMediaStoreAutoDeleteScenarioTest(
+            mediaUri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            extras = debugExtra
+        ) {
             composeTestRule.waitForCaptureButton()
 
             // Verify amplitude button is hot initially (audio is enabled by default)
