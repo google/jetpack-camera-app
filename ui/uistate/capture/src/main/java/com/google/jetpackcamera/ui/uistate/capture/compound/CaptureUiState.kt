@@ -24,6 +24,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
@@ -61,6 +62,8 @@ sealed interface CaptureUiState {
      * @property externalCaptureMode The external capture mode used by the intent that launched the camera. Default is [ExternalCaptureMode.Standard].
      * @property captureModeToggleUiState The UI state for the photo/video toggle.
      * @property captureSubModeUiState The UI state for the capture sub-mode selector carousel.
+     * @property captureSubModeIndicatorUiState The UI state for the active capture sub-mode's
+     * indicator icon.
      * @property sessionFirstFrameTimestamp The timestamp of the first frame of the current camera session.
      * @property debugUiState The UI state for the debug overlay.
      * @property stabilizationUiState The UI state for the video stabilization setting.
@@ -94,6 +97,8 @@ sealed interface CaptureUiState {
             CaptureModeToggleUiState.Unavailable,
         val captureSubModeUiState: CaptureSubModeUiState =
             CaptureSubModeUiState.Unavailable,
+        val captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState =
+            CaptureSubModeIndicatorUiState.Hidden,
         val sessionFirstFrameTimestamp: Long = 0L,
         val stabilizationUiState: StabilizationUiState = StabilizationUiState.Disabled,
         val flashModeUiState: FlashModeUiState = FlashModeUiState.Unavailable,

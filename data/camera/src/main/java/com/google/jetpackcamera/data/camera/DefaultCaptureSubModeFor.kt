@@ -30,6 +30,15 @@ import dagger.MapKey
  * @DefaultCaptureSubModeFor(CaptureMode.IMAGE_ONLY)
  * abstract fun bindDefaultPhotoSubMode(key: NightCaptureSubModeKey): CaptureSubModeFeatureKey
  * ```
+ *
+ * The same key can bind a [com.google.jetpackcamera.model.CaptureSubModeIndicatorVisibility] to
+ * control where the default sub-mode's indicator is shown when it is applied:
+ * ```
+ * @Provides
+ * @IntoMap
+ * @DefaultCaptureSubModeFor(CaptureMode.IMAGE_ONLY)
+ * fun provideDefaultPhotoSubModeIndicator() = CaptureSubModeIndicatorVisibility.HIDDEN
+ * ```
  */
 @MapKey
 @Target(AnnotationTarget.FUNCTION)

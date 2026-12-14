@@ -96,6 +96,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
@@ -470,6 +471,9 @@ object CaptureScaffoldDefaults {
      * Default shutter / capture button wired to [CaptureController], sized for [controlSize] via
      * [CaptureButtonDefaults.diameterFor].
      *
+     * The icon of the active capture sub-mode in [captureSubModeIndicatorUiState] is drawn on the
+     * button while it is idle or capturing, when its visibility includes the capture button.
+     *
      * @param uiState Current capture button UI state.
      * @param captureController Controller receiving image capture and video recording commands.
      * @param modifier Modifier applied to the capture button.
@@ -479,6 +483,7 @@ object CaptureScaffoldDefaults {
      * @param controlSize Sizing tier used to derive the shutter button diameter.
      * @param useLockSwitch Whether to show and enable the drag-to-lock switch UI and gesture
      *   during press-and-hold video recording.
+     * @param captureSubModeIndicatorUiState Indicator of the active capture sub-mode.
      */
     @Composable
     fun CaptureButton(
@@ -488,12 +493,15 @@ object CaptureScaffoldDefaults {
         onDismissQuickSettings: () -> Unit = {},
         onIncrementZoom: (Float) -> Unit = {},
         controlSize: ControlSize = LocalControlSize.current,
-        useLockSwitch: Boolean = true
+        useLockSwitch: Boolean = true,
+        captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState =
+            CaptureSubModeIndicatorUiState.Hidden
     ) {
         com.google.jetpackcamera.ui.components.capture.CaptureButton(
             modifier = modifier,
             diameter = CaptureButtonDefaults.diameterFor(controlSize),
             captureButtonUiState = uiState,
+            captureSubModeIndicatorUiState = captureSubModeIndicatorUiState,
             onCaptureImage = { contentResolver ->
                 onDismissQuickSettings()
                 captureController?.captureImage(contentResolver)
@@ -724,6 +732,8 @@ object CaptureScaffoldDefaults {
         val videoQualityState = remember { derivedStateOf { currentUiState().videoQuality } }
         val stabilizationState =
             remember { derivedStateOf { currentUiState().stabilizationUiState } }
+        val captureSubModeIndicatorState =
+            remember { derivedStateOf { currentUiState().captureSubModeIndicatorUiState } }
 
         IndicatorPill(
             modifier = if (orientation == Orientation.Vertical) {
@@ -733,6 +743,9 @@ object CaptureScaffoldDefaults {
             },
             orientation = orientation
         ) {
+            CaptureSubModeIndicatorIcon(
+                captureSubModeIndicatorUiState = captureSubModeIndicatorState.value
+            )
             FlashModeIndicator(flashModeUiState = flashModeState.value)
             HdrIndicator(hdrUiState = hdrState.value)
             VideoQualityIcon(
@@ -942,13 +955,17 @@ fun CaptureScaffold(
         val captureButtonState = remember {
             derivedStateOf { currentUiState().captureButtonUiState }
         }
+        val captureSubModeIndicatorState = remember {
+            derivedStateOf { currentUiState().captureSubModeIndicatorUiState }
+        }
         CaptureScaffoldDefaults.CaptureButton(
             uiState = captureButtonState.value,
             captureController = captureController,
             modifier = slotModifier,
             onDismissQuickSettings = ::dismissQuickSettings,
             onIncrementZoom = ::incrementZoom,
-            controlSize = controlSize
+            controlSize = controlSize,
+            captureSubModeIndicatorUiState = captureSubModeIndicatorState.value
         )
     },
     flipCameraButton: @Composable CaptureSlotScope.(Modifier) -> Unit = { slotModifier ->

@@ -158,6 +158,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState.Unavailable.findSelectableStateFor
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState.Unavailable.isCaptureModeSelectable
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.FocusMeteringUiState
@@ -1070,6 +1071,10 @@ fun PreviewDisplay(
  *   nucleus without the drag-to-lock track; [CaptureMode.VIDEO_ONLY] tap-to-record and
  *   accessibility long-click actions continue to use hands-free locked recording so recording can
  *   still be stopped with a tap.
+ * @param captureSubModeIndicatorUiState the [CaptureSubModeIndicatorUiState] of the active capture
+ * sub-mode. When its visibility includes the capture button, its icon is drawn on the button while
+ * it is idle or capturing, and its description is announced as the idle button's state
+ * description.
  */
 @Composable
 fun CaptureButton(
@@ -1081,11 +1086,17 @@ fun CaptureButton(
     onStopVideoRecording: () -> Unit = {},
     onLockVideoRecording: (Boolean) -> Unit = {},
     diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current),
-    useLockSwitch: Boolean = true
+    useLockSwitch: Boolean = true,
+    captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState =
+        CaptureSubModeIndicatorUiState.Hidden
 ) {
     val context = LocalContext.current
     // Gestures can outlive a recomposition; check the latest state, not the one at press time.
     val currentUiState by rememberUpdatedState(captureButtonUiState)
+    val buttonIndicator =
+        (captureSubModeIndicatorUiState as? CaptureSubModeIndicatorUiState.Shown)
+            ?.takeIf { it.visibility.captureButton }
+    val subModeDescription = buttonIndicator?.let { stringResource(it.contentDescriptionResId) }
 
     CaptureButton(
         modifier = modifier.testTag(CAPTURE_BUTTON),
@@ -1110,7 +1121,9 @@ fun CaptureButton(
         captureButtonUiState = captureButtonUiState,
         captureButtonSize = diameter.value,
         useLockSwitch = useLockSwitch,
-        onLockVideoRecording = onLockVideoRecording
+        onLockVideoRecording = onLockVideoRecording,
+        subModeIconResId = buttonIndicator?.iconResId,
+        subModeDescription = subModeDescription
     )
 }
 
@@ -1225,6 +1238,38 @@ private fun StabilizationUiState.indicatorResources(): StabilizationIndicatorRes
             else -> null
         }
     }
+
+/**
+ * A composable that displays the indicator icon of the active capture sub-mode in the indicator
+ * row.
+ *
+ * The icon is only visible when [captureSubModeIndicatorUiState] is
+ * [CaptureSubModeIndicatorUiState.Shown] and its visibility includes the top bar.
+ *
+ * @param captureSubModeIndicatorUiState the [CaptureSubModeIndicatorUiState] for this component.
+ * @param modifier the modifier for this component.
+ */
+@Composable
+fun CaptureSubModeIndicatorIcon(
+    captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState,
+    modifier: Modifier = Modifier
+) {
+    val activeState = (captureSubModeIndicatorUiState as? CaptureSubModeIndicatorUiState.Shown)
+        ?.takeIf { it.visibility.topBar }
+    val displayedState = rememberLastNonNull(activeState)
+    IndicatorPillIcon(
+        visible = activeState != null,
+        modifier = modifier.testTag(CAPTURE_SUB_MODE_INDICATOR)
+    ) {
+        if (displayedState != null) {
+            Icon(
+                modifier = Modifier.size(IconButtonDefaults.smallIconSize),
+                painter = painterResource(displayedState.iconResId),
+                contentDescription = stringResource(displayedState.contentDescriptionResId)
+            )
+        }
+    }
+}
 
 /**
  * A composable that displays an icon indicating the current video quality setting.

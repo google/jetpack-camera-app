@@ -19,6 +19,7 @@ import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraAppSettings
@@ -32,6 +33,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
@@ -70,6 +72,8 @@ import kotlinx.coroutines.flow.filterNotNull
  * camera is launched (e.g., from an external intent).
  * @param timePrecision The precision to use for rounding the elapsed time of video recording.
  * @param cameraFeaturePolicy The optional [CameraFeaturePolicy] providing session restrictions, or null for default behavior.
+ * @param captureSubModeIndicatorPolicy Where the app shows the indicators of its capture
+ * sub-modes. The default policy uses the default visibility for every sub-mode.
  *
  * @return A [Flow] that emits a new [CaptureUiState] whenever any of its underlying
  * data sources change.
@@ -81,7 +85,8 @@ fun captureUiState(
     trackedCaptureUiState: StateFlow<TrackedCaptureUiState>,
     externalCaptureMode: ExternalCaptureMode,
     timePrecision: TimeUnit = TimeUnit.SECONDS,
-    cameraFeaturePolicy: CameraFeaturePolicy? = null
+    cameraFeaturePolicy: CameraFeaturePolicy? = null,
+    captureSubModeIndicatorPolicy: CaptureSubModeIndicatorPolicy = CaptureSubModeIndicatorPolicy()
 ): Flow<CaptureUiState> {
     var flashModeUiState: FlashModeUiState? = null
     var focusMeteringUiState: FocusMeteringUiState? = null
@@ -228,6 +233,11 @@ fun captureUiState(
                 videoRecordingState = roundedVideoRecordingState,
                 externalCaptureMode = externalCaptureMode,
                 cameraFeaturePolicy = cameraFeaturePolicy
+            ),
+            captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.from(
+                systemConstraints = systemConstraints,
+                cameraAppSettings = cameraAppSettings,
+                indicatorPolicy = captureSubModeIndicatorPolicy
             ),
             hdrUiState = hdrUiState,
             focusMeteringUiState = focusMeteringUiState,

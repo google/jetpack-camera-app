@@ -73,6 +73,7 @@ import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeIndicatorVisibility
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LensToZoom
@@ -93,6 +94,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeOption
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
@@ -971,6 +973,61 @@ class CaptureScaffoldTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(TOP_BAR_LEADING_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun captureScaffold_rendersCaptureSubModeIndicatorWhereItsVisibilityAllows() {
+        fun shownIndicator(visibility: CaptureSubModeIndicatorVisibility) =
+            CaptureSubModeIndicatorUiState.Shown(
+                iconResId = R.drawable.ic_nightlight_filled,
+                contentDescriptionResId = R.string.quick_settings_text_capture_mode_image_only,
+                visibility = visibility
+            )
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                captureSubModeIndicatorUiState = shownIndicator(
+                    CaptureSubModeIndicatorVisibility.DEFAULT_OVERRIDE
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_SUB_MODE_ICON, useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                captureSubModeIndicatorUiState = shownIndicator(
+                    CaptureSubModeIndicatorVisibility.SELECTED
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_SUB_MODE_ICON, useUnmergedTree = true)
+            .assertExists()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.Hidden
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_SUB_MODE_ICON, useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 
     private fun idleUiStateForMode(

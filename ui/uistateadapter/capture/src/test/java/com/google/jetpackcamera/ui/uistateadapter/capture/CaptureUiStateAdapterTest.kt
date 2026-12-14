@@ -25,6 +25,9 @@ import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeDescriptor
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeIndicator
+import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
+import com.google.jetpackcamera.model.CaptureSubModeIndicatorVisibility
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
@@ -45,6 +48,7 @@ import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
 import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
@@ -84,10 +88,13 @@ internal class CaptureUiStateAdapterTest {
     )
 
     private fun createCaptureUiStateFlow(
-        cameraFeaturePolicy: CameraFeaturePolicy? = defaultPolicy
+        cameraFeaturePolicy: CameraFeaturePolicy? = defaultPolicy,
+        captureSubModeIndicatorPolicy: CaptureSubModeIndicatorPolicy =
+            CaptureSubModeIndicatorPolicy()
     ) = captureUiState(
         currentSettings = cameraSystem.getCurrentSettings(),
         cameraFeaturePolicy = cameraFeaturePolicy,
+        captureSubModeIndicatorPolicy = captureSubModeIndicatorPolicy,
         systemConstraints = cameraSystem.getSystemConstraints(),
         currentCameraState = cameraSystem.getCurrentCameraState(),
         trackedCaptureUiState = trackedCaptureUiState,
@@ -434,6 +441,84 @@ internal class CaptureUiStateAdapterTest {
         assertThat(state.aspectRatioUiState).isEqualTo(AspectRatioUiState.Unavailable)
     }
 
+    @Test
+    fun captureUiState_noActiveSubMode_hidesSubModeIndicator() = runTest {
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState)
+            .isEqualTo(CaptureSubModeIndicatorUiState.Hidden)
+    }
+
+    @Test
+    fun captureUiState_selectedSubMode_showsIndicatorWithSelectedVisibility() = runTest {
+        setActiveSubMode(subModePolicy = CameraFeaturePolicy())
+
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState).isEqualTo(
+            shownTestIndicator(CaptureSubModeIndicatorVisibility.SELECTED)
+        )
+    }
+
+    @Test
+    fun captureUiState_defaultOverrideActive_showsIndicatorWithDefaultOverrideVisibility() =
+        runTest {
+            setActiveSubMode(
+                subModePolicy = CameraFeaturePolicy(),
+                selectedSubModeId = CaptureSubModeId.DEFAULT
+            )
+
+            val state = assertIsReady(createCaptureUiStateFlow().first())
+
+            assertThat(state.captureSubModeIndicatorUiState).isEqualTo(
+                shownTestIndicator(CaptureSubModeIndicatorVisibility.DEFAULT_OVERRIDE)
+            )
+        }
+
+    @Test
+    fun captureUiState_selectedSubMode_appliesIndicatorPolicy() = runTest {
+        setActiveSubMode(subModePolicy = CameraFeaturePolicy())
+        val topBarOnly = CaptureSubModeIndicatorVisibility(topBar = true, captureButton = false)
+
+        val state = assertIsReady(
+            createCaptureUiStateFlow(
+                captureSubModeIndicatorPolicy = CaptureSubModeIndicatorPolicy(
+                    selectedVisibility = mapOf(TEST_SUB_MODE_ID to topBarOnly)
+                )
+            ).first()
+        )
+
+        assertThat(state.captureSubModeIndicatorUiState).isEqualTo(shownTestIndicator(topBarOnly))
+    }
+
+    @Test
+    fun captureUiState_defaultOverrideActive_appliesIndicatorPolicy() = runTest {
+        setActiveSubMode(
+            subModePolicy = CameraFeaturePolicy(),
+            selectedSubModeId = CaptureSubModeId.DEFAULT
+        )
+
+        val state = assertIsReady(
+            createCaptureUiStateFlow(
+                captureSubModeIndicatorPolicy = CaptureSubModeIndicatorPolicy(
+                    defaultVisibility = mapOf(
+                        CaptureMode.IMAGE_ONLY to CaptureSubModeIndicatorVisibility.HIDDEN
+                    )
+                )
+            ).first()
+        )
+
+        assertThat(state.captureSubModeIndicatorUiState)
+            .isEqualTo(CaptureSubModeIndicatorUiState.Hidden)
+    }
+
+    private fun shownTestIndicator(visibility: CaptureSubModeIndicatorVisibility) =
+        CaptureSubModeIndicatorUiState.Shown(
+            iconResId = TEST_SUB_MODE_INDICATOR.iconResId,
+            contentDescriptionResId = TEST_SUB_MODE_INDICATOR.contentDescriptionResId,
+            visibility = visibility
+        )
+
     /**
      * Registers a test sub-mode with [subModePolicy] and makes it the active sub-mode.
      *
@@ -451,7 +536,8 @@ internal class CaptureUiStateAdapterTest {
                         id = TEST_SUB_MODE_ID,
                         parentCaptureMode = CaptureMode.IMAGE_ONLY,
                         labelResId = 0,
-                        quickSettingsTitleResId = SUB_MODE_QUICK_SETTINGS_TITLE_RES_ID
+                        quickSettingsTitleResId = SUB_MODE_QUICK_SETTINGS_TITLE_RES_ID,
+                        indicator = TEST_SUB_MODE_INDICATOR
                     )
                 ),
                 captureSubModePolicies = mapOf(TEST_SUB_MODE_ID to subModePolicy)
@@ -522,5 +608,9 @@ internal class CaptureUiStateAdapterTest {
     private companion object {
         val TEST_SUB_MODE_ID = CaptureSubModeId("test_sub_mode")
         const val SUB_MODE_QUICK_SETTINGS_TITLE_RES_ID = 2001
+        val TEST_SUB_MODE_INDICATOR = CaptureSubModeIndicator(
+            iconResId = 3001,
+            contentDescriptionResId = 3002
+        )
     }
 }

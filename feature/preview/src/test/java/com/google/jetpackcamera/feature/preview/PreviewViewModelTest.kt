@@ -33,7 +33,11 @@ import com.google.jetpackcamera.data.camera.CameraSystemRepository
 import com.google.jetpackcamera.data.media.testing.FakeMediaRepository
 import com.google.jetpackcamera.feature.preview.navigation.PreviewRoute
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeDescriptor
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeIndicator
+import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
+import com.google.jetpackcamera.model.CaptureSubModeIndicatorVisibility
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.GridType
@@ -51,6 +55,7 @@ import com.google.jetpackcamera.settings.testing.FakeSettingsRepository
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
@@ -386,6 +391,53 @@ class PreviewViewModelTest {
             assertThat(cameraSystem.getCurrentSettings().value?.mirrorMode)
                 .isEqualTo(MirrorMode.ON_FRONT_ONLY)
         }
+
+    @Test
+    fun captureUiState_appliesCaptureSubModeIndicatorPolicy() = runTest(StandardTestDispatcher()) {
+        val subModeId = CaptureSubModeId("test_sub_mode")
+        val indicator = CaptureSubModeIndicator(iconResId = 1001, contentDescriptionResId = 1002)
+        val topBarOnly = CaptureSubModeIndicatorVisibility(topBar = true, captureButton = false)
+        val testCameraSystem = FakeCameraSystem().apply {
+            setSystemConstraints(
+                TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                    captureSubModeDescriptors = mapOf(
+                        subModeId to CaptureSubModeDescriptor(
+                            id = subModeId,
+                            parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                            labelResId = 0,
+                            indicator = indicator
+                        )
+                    )
+                )
+            )
+        }
+        val viewModel = PreviewViewModel(
+            cameraSystemRepository = createFakeCameraSystemRepository(testCameraSystem),
+            settingsRepository = FakeSettingsRepository(),
+            mediaRepository = FakeMediaRepository(),
+            locationProvider = java.util.Optional.empty(),
+            savedStateHandle = SavedStateHandle(),
+            defaultSaveMode = SaveMode.Immediate,
+            cameraFeaturePolicy = defaultTestPolicy,
+            captureSubModeIndicatorPolicy = CaptureSubModeIndicatorPolicy(
+                selectedVisibility = mapOf(subModeId to topBarOnly)
+            )
+        )
+        advanceUntilIdle()
+        startCameraUntilRunning(viewModel)
+
+        testCameraSystem.setCaptureSubMode(subModeId)
+        advanceUntilIdle()
+
+        assertThat(assertIsReady(viewModel.captureUiState.value).captureSubModeIndicatorUiState)
+            .isEqualTo(
+                CaptureSubModeIndicatorUiState.Shown(
+                    iconResId = indicator.iconResId,
+                    contentDescriptionResId = indicator.contentDescriptionResId,
+                    visibility = topBarOnly
+                )
+            )
+    }
 
     @Test
     fun defaultGridType_propagatesToPreviewDisplayUiState() = runTest(StandardTestDispatcher()) {

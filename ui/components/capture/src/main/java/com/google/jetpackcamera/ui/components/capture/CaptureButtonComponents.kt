@@ -17,6 +17,7 @@ package com.google.jetpackcamera.ui.components.capture
 
 import android.os.SystemClock
 import android.view.KeyEvent
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -35,6 +36,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -132,6 +134,15 @@ private const val ALPHA_BLACK_60 = 0.6f
 private const val PRESS_RELEASE_DELAY_MS = 50L
 
 private val BORDER_WIDTH = 3.dp
+
+// Size of the capture sub-mode icon drawn on the capture button, relative to the button size.
+private const val SUB_MODE_ICON_SCALE = 24f / DEFAULT_CAPTURE_BUTTON_SIZE
+
+// Color of the capture sub-mode icon drawn on the white capture button nucleus.
+internal val SUB_MODE_ICON_ON_LIGHT_COLOR = Color(0xFF625C4E)
+
+// Color of the capture sub-mode icon drawn where the nucleus is dark or transparent.
+internal val SUB_MODE_ICON_ON_DARK_COLOR = Color.White
 private val LOCKED_CORNER_RADIUS = 8.dp
 
 // width of the progress arc, which fills the band between the button edge and the inner disk
@@ -260,6 +271,10 @@ private fun CaptureKeyHandler(
  * @param captureButtonSize the size of the capture button
  * @param useLockSwitch whether to show and enable the drag-to-lock switch UI and gesture during
  *   press-and-hold video recording
+ * @param subModeIconResId Optional drawable resource ID of a capture sub-mode icon to draw on the
+ * capture button while it is idle.
+ * @param subModeDescription Optional description of the capture sub-mode shown by
+ * [subModeIconResId], announced as the capture button's state description while the icon is shown.
  * @param interactionSource the [MutableInteractionSource] representing the stream of interactions
  */
 @Composable
@@ -273,6 +288,8 @@ internal fun CaptureButton(
     captureButtonUiState: CaptureButtonUiState,
     captureButtonSize: Float = DEFAULT_CAPTURE_BUTTON_SIZE,
     useLockSwitch: Boolean = true,
+    @DrawableRes subModeIconResId: Int? = null,
+    subModeDescription: String? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
     // The handlers below are captured by long-lived scopes (DisposableEffect, launched jobs, and
@@ -508,6 +525,8 @@ internal fun CaptureButton(
         captureButtonUiState = captureButtonUiState,
         useLockSwitch = useLockSwitch,
         captureButtonSize = captureButtonSize,
+        subModeIconResId = subModeIconResId,
+        subModeDescription = subModeDescription,
         interactionSource = interactionSource
     )
 }
@@ -567,6 +586,8 @@ private fun CaptureButton(
     onStartRecording: () -> Unit = {},
     useLockSwitch: Boolean = true,
     captureButtonSize: Float = DEFAULT_CAPTURE_BUTTON_SIZE,
+    @DrawableRes subModeIconResId: Int? = null,
+    subModeDescription: String? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
     val initialPressed = LocalInitialPressedState.current
@@ -779,6 +800,12 @@ private fun CaptureButton(
     val stopVideoDesc = stringResource(R.string.capture_button_stop_video_recording)
     val unavailableDesc = stringResource(R.string.capture_button_unavailable)
     val captureInProgressDesc = stringResource(R.string.capture_button_capture_in_progress)
+    val isCapturing = captureButtonUiState is CaptureButtonUiState.Enabled.Capturing
+    // The icon stays on the button while it captures, but only the idle button announces the
+    // sub-mode; the capturing button announces that a capture is in progress instead.
+    val showSubModeIcon = subModeIconResId != null &&
+        (captureButtonUiState is CaptureButtonUiState.Enabled.Idle || isCapturing)
+    val announceSubMode = showSubModeIcon && !isCapturing
 
     CaptureButtonRing(
         modifier = modifier
@@ -821,6 +848,9 @@ private fun CaptureButton(
                 if (captureButtonUiState is CaptureButtonUiState.Enabled.Capturing) {
                     stateDescription = captureInProgressDesc
                 }
+                if (announceSubMode && subModeDescription != null) {
+                    stateDescription = subModeDescription
+                }
             }
             .focusable()
             .then(gestureModifier),
@@ -851,7 +881,106 @@ private fun CaptureButton(
             progress = (captureButtonUiState as? CaptureButtonUiState.Enabled.Capturing)?.progress,
             captureButtonSize = captureButtonSize
         )
+        // Keep the last icon so it stays drawn while fading out.
+        val displayedSubModeIconResId =
+            rememberLastNonNull(subModeIconResId?.takeIf { showSubModeIcon })
+        AnimatedVisibility(
+            visible = showSubModeIcon,
+            enter = if (disableAnimations) {
+                EnterTransition.None
+            } else {
+                fadeIn(CaptureTokens.FastEffectsAlphaSpec)
+            },
+            exit = if (disableAnimations) {
+                ExitTransition.None
+            } else {
+                fadeOut(CaptureTokens.FastEffectsAlphaSpec)
+            }
+        ) {
+            displayedSubModeIconResId?.let {
+                CaptureButtonSubModeIcon(
+                    iconResId = it,
+                    captureButtonSize = captureButtonSize,
+                    isVisuallyDisabled = isVisuallyDisabled,
+                    isCapturing = isCapturing,
+                    // The standard-mode nucleus is only transparent while it is not pressed.
+                    isNucleusTransparent = isStandardIdle &&
+                        !(isCaptureButtonPressed || isPressedInteraction)
+                )
+            }
+        }
     }
+}
+
+/**
+ * Returns the tint of the capture sub-mode icon drawn on the capture button.
+ *
+ * The icon is dark only on the white nucleus of an enabled button. It is light wherever the
+ * nucleus behind it is dark or transparent, so that it stays legible: while a capture is in
+ * progress, while the button looks disabled, and while the button draws no nucleus and shows the
+ * camera preview behind the icon.
+ *
+ * @param isCapturing Whether a capture is in progress.
+ * @param isVisuallyDisabled Whether the capture button is shown as disabled.
+ * @param isNucleusTransparent Whether the enabled capture button draws no nucleus behind the icon.
+ */
+internal fun subModeIconTint(
+    isCapturing: Boolean,
+    isVisuallyDisabled: Boolean,
+    isNucleusTransparent: Boolean
+): Color = when {
+    isCapturing -> SUB_MODE_ICON_ON_DARK_COLOR
+    isVisuallyDisabled -> SUB_MODE_ICON_ON_DARK_COLOR.copy(alpha = ALPHA_DISABLED_NUCLEUS)
+    isNucleusTransparent -> SUB_MODE_ICON_ON_DARK_COLOR
+    else -> SUB_MODE_ICON_ON_LIGHT_COLOR
+}
+
+/**
+ * The icon of the active capture sub-mode, drawn at the center of the capture button while it is
+ * idle or capturing.
+ *
+ * While a capture is in progress, the icon lights up: it fades to white on the dark nucleus, and
+ * fades back when the capture ends. See [subModeIconTint] for the other colors. The color changes
+ * instantly when [LocalDisableAnimations] is set.
+ *
+ * The icon is decorative; the active sub-mode is announced through the capture button's state
+ * description.
+ *
+ * @param iconResId Drawable resource ID of the sub-mode icon.
+ * @param captureButtonSize Diameter of the capture button in dp.
+ * @param isVisuallyDisabled Whether the capture button is shown as disabled.
+ * @param isCapturing Whether a capture is in progress.
+ * @param isNucleusTransparent Whether the enabled capture button draws no nucleus behind the icon.
+ */
+@Composable
+private fun CaptureButtonSubModeIcon(
+    @DrawableRes iconResId: Int,
+    captureButtonSize: Float,
+    isVisuallyDisabled: Boolean,
+    isCapturing: Boolean,
+    isNucleusTransparent: Boolean
+) {
+    val tint by animateColorAsState(
+        targetValue = subModeIconTint(
+            isCapturing = isCapturing,
+            isVisuallyDisabled = isVisuallyDisabled,
+            isNucleusTransparent = isNucleusTransparent
+        ),
+        animationSpec = if (LocalDisableAnimations.current) {
+            snap()
+        } else {
+            CaptureTokens.FastEffectsSpec
+        },
+        label = "Sub-mode Icon Color"
+    )
+    Icon(
+        modifier = Modifier
+            .testTag(CAPTURE_BUTTON_SUB_MODE_ICON)
+            .size((captureButtonSize * SUB_MODE_ICON_SCALE).dp),
+        painter = painterResource(iconResId),
+        contentDescription = null,
+        tint = tint
+    )
 }
 
 /**
