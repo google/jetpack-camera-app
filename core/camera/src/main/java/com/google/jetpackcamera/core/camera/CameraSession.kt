@@ -1536,14 +1536,8 @@ private suspend fun CameraSessionContext.startVideoRecordingInternal(
                     }
 
                     else -> {
-                        onVideoRecord(
-                            OnVideoRecordEvent.OnVideoRecordError(
-                                RuntimeException(
-                                    "Recording finished with error: ${onVideoRecordEvent.error}",
-                                    onVideoRecordEvent.cause
-                                )
-                            )
-                        )
+                        // Update state before the callback (as in the success branches) so
+                        // clearing lock in onVideoRecord can't briefly show PressedRecording.
                         currentCameraState.update { old ->
                             old.copy(
                                 videoRecordingState = VideoRecordingState.Inactive(
@@ -1552,6 +1546,14 @@ private suspend fun CameraSessionContext.startVideoRecordingInternal(
                                 )
                             )
                         }
+                        onVideoRecord(
+                            OnVideoRecordEvent.OnVideoRecordError(
+                                RuntimeException(
+                                    "Recording finished with error: ${onVideoRecordEvent.error}",
+                                    onVideoRecordEvent.cause
+                                )
+                            )
+                        )
                     }
                 }
             }

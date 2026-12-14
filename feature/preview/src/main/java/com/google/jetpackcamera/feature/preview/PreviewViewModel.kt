@@ -311,6 +311,17 @@ class PreviewViewModel @Inject constructor(
             }
 
             launch {
+                // Collected separately so that the grid does not wait for camera initialization
+                // and is not updated when unrelated settings change.
+                settingsRepository.defaultCameraAppSettings
+                    .map { it.gridType }
+                    .distinctUntilChanged()
+                    .collect { gridType ->
+                        trackedCaptureUiState.update { it.copy(gridType = gridType) }
+                    }
+            }
+
+            launch {
                 mediaRepository.lastCapturedMedia
                     .collect { media ->
                         trackedCaptureUiState.update { old ->

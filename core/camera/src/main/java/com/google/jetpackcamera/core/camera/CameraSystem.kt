@@ -69,7 +69,8 @@ interface CameraSystem {
     /**
      * Takes a picture with the camera.
      *
-     * @param onCaptureStarted A callback that is invoked when the capture starts.
+     * @param onCaptureStarted A callback that is invoked when the capture starts. It can be invoked
+     * on the main thread instead of the caller's dispatcher.
      */
     suspend fun takePicture(onCaptureStarted: (() -> Unit) = {})
 
@@ -79,7 +80,8 @@ interface CameraSystem {
      * @param contentResolver The [ContentResolver] to use for saving the image.
      * @param saveLocation The location to save the captured image.
      * @param location The geographic [Location] to attach to image EXIF metadata, or `null` to omit.
-     * @param onCaptureStarted A callback that is invoked when the capture starts.
+     * @param onCaptureStarted A callback that is invoked when the capture starts. It can be invoked
+     * on the main thread instead of the caller's dispatcher.
      * @return An [ImageCapture.OutputFileResults] object containing the result of the capture.
      */
     suspend fun takePicture(
