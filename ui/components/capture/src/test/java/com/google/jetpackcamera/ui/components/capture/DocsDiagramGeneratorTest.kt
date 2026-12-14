@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
+import com.google.jetpackcamera.core.camera.concurrent.R as ConcurrentR
+import com.google.jetpackcamera.core.camera.night.R as NightR
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
@@ -87,6 +89,7 @@ import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomControlUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
+import com.google.jetpackcamera.ui.uistateadapter.capture.R as UiStateAdapterR
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.roundToInt
@@ -198,7 +201,8 @@ class DocsDiagramGeneratorTest {
             includeQuickSettingsOverlay = true
         )
         val tabletSlots = docsCaptureSlots(
-            captureButtonUiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.IMAGE_ONLY),
+            captureButtonUiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.VIDEO_ONLY),
+            selectedToggleCaptureMode = CaptureMode.VIDEO_ONLY,
             includeModeCarousel = true,
             includeModeToggle = true,
             includeImageWell = true,
@@ -465,6 +469,7 @@ class DocsDiagramGeneratorTest {
 
     private fun docsCaptureSlots(
         captureButtonUiState: CaptureButtonUiState,
+        selectedToggleCaptureMode: CaptureMode = CaptureMode.IMAGE_ONLY,
         includeModeCarousel: Boolean,
         includeModeToggle: Boolean,
         includeImageWell: Boolean,
@@ -574,7 +579,7 @@ class DocsDiagramGeneratorTest {
             { mod ->
                 CaptureModeToggleButton(
                     uiState = CaptureModeToggleUiState.Available(
-                        selectedCaptureMode = CaptureMode.IMAGE_ONLY,
+                        selectedCaptureMode = selectedToggleCaptureMode,
                         imageOnlyUiState =
                         SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY),
                         videoOnlyUiState =
@@ -590,6 +595,20 @@ class DocsDiagramGeneratorTest {
             {}
         },
         captureModeCarousel = if (includeModeCarousel) {
+            val (defaultLabelResId, subModeId, subModeLabelResId) =
+                if (selectedToggleCaptureMode == CaptureMode.VIDEO_ONLY) {
+                    Triple(
+                        UiStateAdapterR.string.capture_mode_video_default,
+                        "concurrent_dual",
+                        ConcurrentR.string.capture_mode_concurrent_dual
+                    )
+                } else {
+                    Triple(
+                        UiStateAdapterR.string.capture_mode_photo_default,
+                        "night",
+                        NightR.string.capture_mode_night
+                    )
+                }
             { mod ->
                 CaptureModeCarousel(
                     uiState = CaptureSubModeUiState.Available(
@@ -598,15 +617,13 @@ class DocsDiagramGeneratorTest {
                             SingleSelectableUiState.SelectableUi(
                                 CaptureSubModeOption(
                                     id = CaptureSubModeId.DEFAULT,
-                                    labelResId =
-                                    R.string.quick_settings_text_capture_mode_image_only
+                                    labelResId = defaultLabelResId
                                 )
                             ),
                             SingleSelectableUiState.SelectableUi(
                                 CaptureSubModeOption(
-                                    id = CaptureSubModeId("submode_secondary"),
-                                    labelResId =
-                                    R.string.quick_settings_text_capture_mode_video_only
+                                    id = CaptureSubModeId(subModeId),
+                                    labelResId = subModeLabelResId
                                 )
                             )
                         )
