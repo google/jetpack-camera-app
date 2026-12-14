@@ -26,7 +26,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         maven {
-            setUrl("https://androidx.dev/snapshots/builds/16971139/artifacts/repository")
+            setUrl("https://androidx.dev/snapshots/builds/17224869/artifacts/repository")
             mavenContent {
                 snapshotsOnly()
             }
