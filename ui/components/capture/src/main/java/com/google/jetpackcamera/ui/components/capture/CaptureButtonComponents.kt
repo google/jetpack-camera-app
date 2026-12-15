@@ -967,10 +967,10 @@ internal fun CaptureButtonRing(
     val disableAnimations = LocalDisableAnimations.current
     val backgroundStyle = LocalCameraControlBackgroundStyle.current
     val isBackgroundStyleMeasured = LocalIsCameraControlBackgroundStyleMeasured.current
-    val targetBackgroundColor = when (backgroundStyle) {
-        CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = ALPHA_WHITE_20)
-        CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = ALPHA_BLACK_60)
-    }
+    val targetBackgroundColor = captureButtonBackgroundColor(
+        style = backgroundStyle,
+        isStyleMeasured = isBackgroundStyleMeasured
+    )
     // Not snapshot state: it only selects the spec, and changing it must not recompose.
     val backgroundStyleTracker = remember { MeasuredStyleTracker() }
     val backgroundColor by animateColorAsState(
@@ -1018,6 +1018,28 @@ internal fun CaptureButtonRing(
  */
 private class MeasuredStyleTracker {
     var hasShownMeasuredStyle = false
+}
+
+/**
+ * Returns the background color of the capture button for [style].
+ *
+ * While the style is only a placeholder (see [LocalIsCameraControlBackgroundStyleMeasured]), the
+ * background is transparent. Otherwise, the first frame of a button over the viewfinder would show
+ * the placeholder background and then lose it, which reads as a flash.
+ *
+ * @param style The [CameraControlBackgroundStyle] at the button's position.
+ * @param isStyleMeasured Whether [style] comes from the button's measured position.
+ */
+internal fun captureButtonBackgroundColor(
+    style: CameraControlBackgroundStyle,
+    isStyleMeasured: Boolean
+): Color = if (!isStyleMeasured) {
+    Color.Transparent
+} else {
+    when (style) {
+        CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = ALPHA_WHITE_20)
+        CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = ALPHA_BLACK_60)
+    }
 }
 
 /**

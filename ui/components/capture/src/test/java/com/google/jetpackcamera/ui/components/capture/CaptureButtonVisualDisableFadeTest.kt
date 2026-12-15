@@ -173,6 +173,30 @@ class CaptureButtonVisualDisableFadeTest {
         ).isEqualTo(snap<Color>())
     }
 
+    @Test
+    fun captureButtonBackgroundColor_forPlaceholderStyle_isTransparent() {
+        for (style in CameraControlBackgroundStyle.entries) {
+            assertThat(captureButtonBackgroundColor(style = style, isStyleMeasured = false))
+                .isEqualTo(Color.Transparent)
+        }
+    }
+
+    @Test
+    fun captureButtonBackgroundColor_forMeasuredStyle_matchesStyle() {
+        assertThat(
+            captureButtonBackgroundColor(
+                style = CameraControlBackgroundStyle.WHITE_20,
+                isStyleMeasured = true
+            )
+        ).isEqualTo(Color.White.copy(alpha = 0.2f))
+        assertThat(
+            captureButtonBackgroundColor(
+                style = CameraControlBackgroundStyle.BLACK_60,
+                isStyleMeasured = true
+            )
+        ).isEqualTo(Color.Black.copy(alpha = 0.6f))
+    }
+
     private companion object {
         val DISABLED_NUCLEUS_COLOR = Color.Black.copy(alpha = 0.6f)
         const val TOLERANCE = 0.01f
