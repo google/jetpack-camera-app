@@ -27,7 +27,14 @@ import androidx.compose.ui.graphics.Color
  */
 internal enum class CameraControlBackgroundStyle {
     BLACK_60,
-    WHITE_20
+    WHITE_20,
+
+    /**
+     * The control's position relative to the viewfinder isn't known yet, for example on the first
+     * frame of an [OverlapAwareStyleProvider], before it has been positioned. Controls draw no
+     * container in this style, so that they don't show a container that the next frame replaces.
+     */
+    UNRESOLVED
 }
 
 /**
@@ -37,6 +44,7 @@ internal val CameraControlBackgroundStyle.containerColor: Color
     get() = when (this) {
         CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = 0.6f)
         CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = 0.2f)
+        CameraControlBackgroundStyle.UNRESOLVED -> Color.Transparent
     }
 
 /**
@@ -46,6 +54,7 @@ internal val CameraControlBackgroundStyle.disabledContainerColor: Color
     get() = when (this) {
         CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = 0.2f)
         CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = 0.05f)
+        CameraControlBackgroundStyle.UNRESOLVED -> Color.Transparent
     }
 private val DefaultOverlapTargetBounds = mutableStateOf(Rect.Zero)
 
@@ -63,12 +72,3 @@ internal val LocalOverlapTargetBounds = compositionLocalOf<MutableState<Rect>> {
 internal val LocalCameraControlBackgroundStyle = compositionLocalOf {
     CameraControlBackgroundStyle.WHITE_20
 }
-
-/**
- * Whether [LocalCameraControlBackgroundStyle] comes from the measured position of the control.
- *
- * An [OverlapAwareStyleProvider] provides `false` until it has been positioned, while the style is
- * only a placeholder. Controls that animate between styles should apply the first measured style
- * without animating from the placeholder.
- */
-internal val LocalIsCameraControlBackgroundStyleMeasured = compositionLocalOf { true }

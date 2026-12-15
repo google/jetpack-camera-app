@@ -144,21 +144,21 @@ class CaptureButtonVisualDisableFadeTest {
     }
 
     @Test
-    fun captureButtonBackgroundColorSpec_beforeMeasuredStyle_snaps() {
+    fun captureButtonBackgroundColorSpec_beforeResolvedStyle_snaps() {
         assertThat(
             captureButtonBackgroundColorSpec(
                 disableAnimations = false,
-                hasShownMeasuredStyle = false
+                hasShownResolvedStyle = false
             )
         ).isEqualTo(snap<Color>())
     }
 
     @Test
-    fun captureButtonBackgroundColorSpec_afterMeasuredStyle_isFastEffectsSpec() {
+    fun captureButtonBackgroundColorSpec_afterResolvedStyle_isFastEffectsSpec() {
         assertThat(
             captureButtonBackgroundColorSpec(
                 disableAnimations = false,
-                hasShownMeasuredStyle = true
+                hasShownResolvedStyle = true
             )
         ).isEqualTo(CaptureTokens.FastEffectsSpec)
     }
@@ -168,33 +168,9 @@ class CaptureButtonVisualDisableFadeTest {
         assertThat(
             captureButtonBackgroundColorSpec(
                 disableAnimations = true,
-                hasShownMeasuredStyle = true
+                hasShownResolvedStyle = true
             )
         ).isEqualTo(snap<Color>())
-    }
-
-    @Test
-    fun captureButtonBackgroundColor_forPlaceholderStyle_isTransparent() {
-        for (style in CameraControlBackgroundStyle.entries) {
-            assertThat(captureButtonBackgroundColor(style = style, isStyleMeasured = false))
-                .isEqualTo(Color.Transparent)
-        }
-    }
-
-    @Test
-    fun captureButtonBackgroundColor_forMeasuredStyle_matchesStyle() {
-        assertThat(
-            captureButtonBackgroundColor(
-                style = CameraControlBackgroundStyle.WHITE_20,
-                isStyleMeasured = true
-            )
-        ).isEqualTo(Color.White.copy(alpha = 0.2f))
-        assertThat(
-            captureButtonBackgroundColor(
-                style = CameraControlBackgroundStyle.BLACK_60,
-                isStyleMeasured = true
-            )
-        ).isEqualTo(Color.Black.copy(alpha = 0.6f))
     }
 
     private companion object {

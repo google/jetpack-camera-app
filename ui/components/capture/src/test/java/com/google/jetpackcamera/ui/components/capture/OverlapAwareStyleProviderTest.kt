@@ -132,33 +132,88 @@ class OverlapAwareStyleProviderTest {
     }
 
     @Test
-    fun overlapAware_beforeAndAfterLayout_reportsWhetherStyleIsMeasured() {
-        val measuredValues = mutableListOf<Boolean>()
+    fun overlapAware_beforeLayout_isUnresolved() {
+        val styles = mutableListOf<CameraControlBackgroundStyle>()
 
         composeTestRule.setContent {
             Box(Modifier.size(500.dp)) {
                 OverlapAwareStyleProvider(modifier = Modifier.size(100.dp)) {
-                    measuredValues += LocalIsCameraControlBackgroundStyleMeasured.current
+                    styles += LocalCameraControlBackgroundStyle.current
                 }
             }
         }
         composeTestRule.waitForIdle()
 
-        // The first composition precedes layout, so its style is only a placeholder.
-        assertThat(measuredValues.first()).isFalse()
-        assertThat(measuredValues.last()).isTrue()
+        // The first composition precedes layout, so the position is not known yet.
+        assertThat(styles.first()).isEqualTo(CameraControlBackgroundStyle.UNRESOLVED)
+        assertThat(styles.last()).isEqualTo(CameraControlBackgroundStyle.WHITE_20)
     }
 
     @Test
-    fun noOverlapAwareProvider_styleIsMeasured() {
-        var isMeasured: Boolean? = null
+    fun overlapAware_withoutSize_staysUnresolved() {
+        var detectedStyle: CameraControlBackgroundStyle? = null
+        var scope: PreviewOverlaySlotScope? = null
 
         composeTestRule.setContent {
-            isMeasured = LocalIsCameraControlBackgroundStyleMeasured.current
+            Box(Modifier.size(500.dp)) {
+                CompositionLocalProvider(
+                    LocalOverlapTargetBounds provides remember {
+                        mutableStateOf(Rect(0f, 0f, 10_000f, 10_000f))
+                    }
+                ) {
+                    OverlapAwareStyleProvider(modifier = Modifier.size(0.dp)) {
+                        detectedStyle = LocalCameraControlBackgroundStyle.current
+                        scope = this
+                    }
+                }
+            }
         }
         composeTestRule.waitForIdle()
 
-        assertThat(isMeasured).isTrue()
+        assertThat(detectedStyle).isEqualTo(CameraControlBackgroundStyle.UNRESOLVED)
+        assertThat(scope?.isOverViewfinder).isFalse()
+        assertThat(scope?.cameraControlContainerColor).isEqualTo(Color.Transparent)
+    }
+
+    @Test
+    fun unresolvedStyle_hasTransparentContainerColors() {
+        assertThat(CameraControlBackgroundStyle.UNRESOLVED.containerColor)
+            .isEqualTo(Color.Transparent)
+        assertThat(CameraControlBackgroundStyle.UNRESOLVED.disabledContainerColor)
+            .isEqualTo(Color.Transparent)
+    }
+
+    @Test
+    fun backgroundStyleFor_emptyControlBounds_isUnresolved() {
+        assertThat(
+            backgroundStyleFor(
+                controlBounds = Rect(10f, 10f, 10f, 10f),
+                targetBounds = Rect(0f, 0f, 100f, 100f),
+                overlapThreshold = 0.5f
+            )
+        ).isEqualTo(CameraControlBackgroundStyle.UNRESOLVED)
+    }
+
+    @Test
+    fun backgroundStyleFor_overlapAtThreshold_isBlack60() {
+        assertThat(
+            backgroundStyleFor(
+                controlBounds = Rect(0f, 50f, 100f, 150f),
+                targetBounds = Rect(0f, 0f, 100f, 100f),
+                overlapThreshold = 0.5f
+            )
+        ).isEqualTo(CameraControlBackgroundStyle.BLACK_60)
+    }
+
+    @Test
+    fun backgroundStyleFor_overlapBelowThreshold_isWhite20() {
+        assertThat(
+            backgroundStyleFor(
+                controlBounds = Rect(0f, 60f, 100f, 160f),
+                targetBounds = Rect(0f, 0f, 100f, 100f),
+                overlapThreshold = 0.5f
+            )
+        ).isEqualTo(CameraControlBackgroundStyle.WHITE_20)
     }
 
     @Test
