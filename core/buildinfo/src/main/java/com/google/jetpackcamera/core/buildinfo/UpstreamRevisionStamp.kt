@@ -73,11 +73,7 @@ data class UpstreamRevisionStamp(
                     "versionName" -> rawVersionName = value
                     "revisionNumber" -> revisionNumber = value.toLongOrNull()?.takeIf { it > 0 }
                     "commit" -> commit = value.takeIf { it.isNotEmpty() }
-                    "modified" -> {
-                        if (value.equals("true", ignoreCase = true)) {
-                            modifiedFlag = true
-                        }
-                    }
+                    "modified" -> modifiedFlag = value.equals("true", ignoreCase = true)
                 }
             }
 

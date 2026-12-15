@@ -21,10 +21,15 @@ import android.content.pm.PackageInfo
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import java.util.Optional
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowLog
 
 @RunWith(RobolectricTestRunner::class)
 class FallbackBuildIdentityTest {
@@ -71,6 +76,18 @@ class FallbackBuildIdentityTest {
     @Test
     fun fallback_ignoresPackageVersionOfHostApplication() {
         // The test application's package is not the standalone app, as in a host application.
+        // Give it a version so that the test fails if the package version were used.
+        shadowOf(applicationContext.packageManager).installPackage(
+            PackageInfo().apply {
+                packageName = applicationContext.packageName
+                versionName = "9.9.9"
+            }
+        )
+        assertThat(
+            applicationContext.packageManager
+                .getPackageInfo(applicationContext.packageName, 0).versionName
+        ).isEqualTo("9.9.9")
+
         val identity = fallbackBuildIdentity(applicationContext, stamp = null)
 
         assertThat(identity.versionName).isEqualTo(BuildInfoFormatter.UNKNOWN_VALUE)
@@ -78,7 +95,7 @@ class FallbackBuildIdentityTest {
 
     @Test
     fun repository_usesBoundProvider() {
-        val identity = fallbackBuildIdentity(applicationContext).copy(
+        val identity = fallbackBuildIdentity(applicationContext, stamp = null).copy(
             versionName = "1.0.393",
             originCode = OriginCodes.GITHUB,
             environmentCode = EnvironmentCodes.CI,
@@ -91,6 +108,30 @@ class FallbackBuildIdentityTest {
 
         assertThat(repository.buildInfo.identity).isEqualTo(identity)
         assertThat(repository.buildInfo.canonicalId).startsWith("1.0.393-GH-CI-run:1-")
+    }
+
+    @Test
+    fun logBuildInfoAfterStartup_logsBuildIdAfterDelay() = runTest {
+        ShadowLog.clear()
+        val identity = fallbackBuildIdentity(applicationContext, stamp = null).copy(
+            versionName = "1.0.393",
+            originCode = OriginCodes.GITHUB,
+            environmentCode = EnvironmentCodes.CI,
+            buildId = "run:1"
+        )
+        val repository = BuildInfoRepository(
+            applicationContext,
+            Optional.of(BuildIdentityProvider { identity })
+        )
+
+        val job = launch { repository.logBuildInfoAfterStartup() }
+        advanceTimeBy(LOG_DELAY_MILLIS - 1)
+        assertThat(ShadowLog.getLogsForTag("BuildInfo")).isEmpty()
+
+        job.join()
+        assertThat(currentTime).isEqualTo(LOG_DELAY_MILLIS)
+        assertThat(ShadowLog.getLogsForTag("BuildInfo").single().msg)
+            .contains("1.0.393-GH-CI-run:1-")
     }
 
     @Test

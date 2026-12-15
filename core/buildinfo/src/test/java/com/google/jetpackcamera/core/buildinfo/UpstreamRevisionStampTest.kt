@@ -86,6 +86,14 @@ class UpstreamRevisionStampTest {
     }
 
     @Test
+    fun parse_usesLastModifiedValue() {
+        val stamp = parse("versionName=1.0.395\nmodified=true\nmodified=false")
+
+        assertThat(stamp?.isModified).isFalse()
+        assertThat(stamp?.versionName).isEqualTo("1.0.395")
+    }
+
+    @Test
     fun parse_keepsPullRequestVersionAndAppendsModifiedSuffixOnce() {
         val stamp = parse(
             """

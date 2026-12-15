@@ -25,22 +25,18 @@ import java.io.IOException
 import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val TAG = "BuildInfo"
 
 /** Delay after startup before the build information is logged. */
-private const val LOG_DELAY_MILLIS = 3_000L
+internal const val LOG_DELAY_MILLIS = 3_000L
 
 /** Application ID of the standalone Jetpack Camera App. */
 internal const val JCA_APPLICATION_ID = "com.google.jetpackcamera"
 
 /** Java resource that CameraX core includes in the app to record its version. */
-internal const val CAMERAX_VERSION_RESOURCE = "META-INF/androidx.camera_camera-core.version"
+private const val CAMERAX_VERSION_RESOURCE = "META-INF/androidx.camera_camera-core.version"
 
 /**
  * Provides [BuildInfo] for the running app.
@@ -53,7 +49,12 @@ class BuildInfoRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val buildIdentityProvider: Optional<BuildIdentityProvider>
 ) {
-    /** Build information for the running app, computed on first access. */
+    /**
+     * Build information for the running app, computed on first access.
+     *
+     * The first access reads Java resources and package information, which is blocking I/O, so it
+     * should happen off the main thread.
+     */
     val buildInfo: BuildInfo by lazy {
         val identity = buildIdentityProvider.orElse(null)?.getBuildIdentity()
             ?: fallbackBuildIdentity(context)
@@ -64,19 +65,16 @@ class BuildInfoRepository @Inject constructor(
         )
     }
 
-    /** Runs background work for the lifetime of the app. */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     /**
-     * Writes the canonical build ID and the CameraX version to the log shortly after startup, so
-     * that logs and bug reports identify the build. The build information is read on a background
-     * dispatcher after a delay, so that it doesn't add work to app startup or to the main thread.
+     * Waits [LOG_DELAY_MILLIS], then writes the canonical build ID and the CameraX version to the
+     * log, so that logs and bug reports identify the build.
+     *
+     * Call it once, shortly after startup, from a coroutine on a background dispatcher. The delay
+     * keeps the work out of app startup, and the first access to [buildInfo] performs blocking I/O.
      */
-    fun logBuildInfoAfterStartup() {
-        scope.launch {
-            delay(LOG_DELAY_MILLIS)
-            Log.i(TAG, BuildInfoFormatter.logLine(buildInfo))
-        }
+    suspend fun logBuildInfoAfterStartup() {
+        delay(LOG_DELAY_MILLIS)
+        Log.i(TAG, BuildInfoFormatter.logLine(buildInfo))
     }
 }
 
@@ -109,7 +107,7 @@ internal fun assembleBuildInfo(
 }
 
 /** Reads the CameraX core version from the resource that the library includes in the app. */
-internal fun readCameraXVersion(classLoader: ClassLoader?): String? = try {
+private fun readCameraXVersion(classLoader: ClassLoader?): String? = try {
     classLoader?.getResourceAsStream(CAMERAX_VERSION_RESOURCE)
         ?.bufferedReader()
         ?.use { it.readText().trim() }
@@ -132,13 +130,10 @@ internal fun fallbackBuildIdentity(
     stamp: UpstreamRevisionStamp? =
         UpstreamRevisionStamp.read(BuildInfoRepository::class.java.classLoader)
 ): BuildIdentity {
-    val packageVersion = if (context.packageName == JCA_APPLICATION_ID) {
-        packageVersionName(context)
-    } else {
-        null
-    }
     val versionName = stamp?.versionName
-        ?: packageVersion?.takeIf { it.isNotBlank() }
+        ?: context.takeIf { it.packageName == JCA_APPLICATION_ID }
+            ?.let(::packageVersionName)
+            ?.takeIf { it.isNotBlank() }
         ?: BuildInfoFormatter.UNKNOWN_VALUE
     val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     return BuildIdentity(
