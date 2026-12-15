@@ -158,14 +158,60 @@ class CaptureButtonIconTest {
     }
 
     @Test
+    fun isCaptureButtonNucleusLight_whenIdle_dependsOnCaptureModeAndPress() {
+        fun isLight(captureMode: CaptureMode, isPressed: Boolean) = isCaptureButtonNucleusLight(
+            captureButtonUiState = CaptureButtonUiState.Enabled.Idle(captureMode = captureMode),
+            isPressed = isPressed
+        )
+
+        // The photo-only nucleus is white whether or not it is pressed.
+        assertThat(isLight(CaptureMode.IMAGE_ONLY, isPressed = false)).isTrue()
+        assertThat(isLight(CaptureMode.IMAGE_ONLY, isPressed = true)).isTrue()
+        // The standard-mode button draws its white nucleus only while it is pressed.
+        assertThat(isLight(CaptureMode.STANDARD, isPressed = false)).isFalse()
+        assertThat(isLight(CaptureMode.STANDARD, isPressed = true)).isTrue()
+        // The video-only nucleus turns to the recording color while it is pressed.
+        assertThat(isLight(CaptureMode.VIDEO_ONLY, isPressed = false)).isTrue()
+        assertThat(isLight(CaptureMode.VIDEO_ONLY, isPressed = true)).isFalse()
+    }
+
+    @Test
+    fun isCaptureButtonNucleusLight_whenNotIdle_isFalse() {
+        val notIdleStates = listOf(
+            capturingWithIcon,
+            CaptureButtonUiState.Enabled.Recording.Starting,
+            CaptureButtonUiState.Enabled.Recording.PressedRecording,
+            CaptureButtonUiState.Enabled.Recording.LockedRecording,
+            CaptureButtonUiState.Unavailable
+        )
+
+        for (state in notIdleStates) {
+            for (isPressed in listOf(false, true)) {
+                assertThat(isCaptureButtonNucleusLight(state, isPressed)).isFalse()
+            }
+        }
+    }
+
+    @Test
     fun captureButtonIconTint_onLightNucleus_isDark() {
         assertThat(
             captureButtonIconTint(
                 isCapturing = false,
                 isVisuallyDisabled = false,
-                isNucleusTransparent = false
+                isNucleusLight = true
             )
         ).isEqualTo(CAPTURE_BUTTON_ICON_ON_LIGHT_COLOR)
+    }
+
+    @Test
+    fun captureButtonIconTint_offLightNucleus_isLight() {
+        assertThat(
+            captureButtonIconTint(
+                isCapturing = false,
+                isVisuallyDisabled = false,
+                isNucleusLight = false
+            )
+        ).isEqualTo(CAPTURE_BUTTON_ICON_ON_DARK_COLOR)
     }
 
     @Test
@@ -174,18 +220,18 @@ class CaptureButtonIconTest {
             captureButtonIconTint(
                 isCapturing = true,
                 isVisuallyDisabled = true,
-                isNucleusTransparent = false
+                isNucleusLight = false
             )
         ).isEqualTo(CAPTURE_BUTTON_ICON_ON_DARK_COLOR)
     }
 
     @Test
     fun captureButtonIconTint_whenVisuallyDisabled_isTranslucentLight() {
-        for (isNucleusTransparent in listOf(false, true)) {
+        for (isNucleusLight in listOf(false, true)) {
             val tint = captureButtonIconTint(
                 isCapturing = false,
                 isVisuallyDisabled = true,
-                isNucleusTransparent = isNucleusTransparent
+                isNucleusLight = isNucleusLight
             )
 
             assertThat(tint.copy(alpha = 1f)).isEqualTo(CAPTURE_BUTTON_ICON_ON_DARK_COLOR)
@@ -194,21 +240,12 @@ class CaptureButtonIconTest {
     }
 
     @Test
-    fun captureButtonIconTint_onTransparentNucleus_isLight() {
-        assertThat(
-            captureButtonIconTint(
-                isCapturing = false,
-                isVisuallyDisabled = false,
-                isNucleusTransparent = true
-            )
-        ).isEqualTo(CAPTURE_BUTTON_ICON_ON_DARK_COLOR)
-    }
-
-    @Test
     fun captureButtonIconColors_meetNonTextContrastOnTheirNucleus() {
         // WCAG 2.1 requires a contrast ratio of at least 3:1 for graphical objects.
         assertThat(contrastRatio(CAPTURE_BUTTON_ICON_ON_LIGHT_COLOR, Color.White)).isAtLeast(3f)
         assertThat(contrastRatio(CAPTURE_BUTTON_ICON_ON_DARK_COLOR, Color.Black)).isAtLeast(3f)
+        assertThat(contrastRatio(CAPTURE_BUTTON_ICON_ON_DARK_COLOR, CaptureTokens.RecordingRed))
+            .isAtLeast(3f)
     }
 
     private fun contrastRatio(first: Color, second: Color): Float {

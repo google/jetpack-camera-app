@@ -141,7 +141,7 @@ private const val CAPTURE_BUTTON_ICON_SCALE = 24f / DEFAULT_CAPTURE_BUTTON_SIZE
 // Color of the capture button icon drawn on the white capture button nucleus.
 internal val CAPTURE_BUTTON_ICON_ON_LIGHT_COLOR = Color(0xFF625C4E)
 
-// Color of the capture button icon drawn where the nucleus is dark or transparent.
+// Color of the capture button icon drawn where the nucleus is not white.
 internal val CAPTURE_BUTTON_ICON_ON_DARK_COLOR = Color.White
 private val LOCKED_CORNER_RADIUS = 8.dp
 
@@ -898,9 +898,10 @@ private fun CaptureButton(
                     captureButtonSize = captureButtonSize,
                     isVisuallyDisabled = isVisuallyDisabled,
                     isCapturing = isCapturing,
-                    // The standard-mode nucleus is only transparent while it is not pressed.
-                    isNucleusTransparent = isStandardIdle &&
-                        !(isCaptureButtonPressed || isPressedInteraction)
+                    isNucleusLight = isCaptureButtonNucleusLight(
+                        captureButtonUiState = captureButtonUiState,
+                        isPressed = isCaptureButtonPressed || isPressedInteraction
+                    )
                 )
             }
         }
@@ -908,26 +909,50 @@ private fun CaptureButton(
 }
 
 /**
+ * Returns whether the enabled capture button draws a white nucleus behind its icon.
+ *
+ * The nucleus is white while the photo-only button is idle or pressed, while the standard-mode
+ * button is pressed, and while the video-only button is idle. Otherwise the icon is drawn over the
+ * camera preview (idle standard-mode button), the recording color (pressed video-only button and
+ * a recording), or the dark disk of a capture in progress.
+ *
+ * @param captureButtonUiState The state of the capture button.
+ * @param isPressed Whether the capture button is pressed.
+ */
+internal fun isCaptureButtonNucleusLight(
+    captureButtonUiState: CaptureButtonUiState,
+    isPressed: Boolean
+): Boolean = when (captureButtonUiState) {
+    is CaptureButtonUiState.Enabled.Idle -> when (captureButtonUiState.captureMode) {
+        CaptureMode.STANDARD -> isPressed
+        CaptureMode.IMAGE_ONLY -> true
+        CaptureMode.VIDEO_ONLY -> !isPressed
+    }
+
+    else -> false
+}
+
+/**
  * Returns the tint of the icon drawn at the center of the capture button.
  *
- * The icon is dark only on the white nucleus of an enabled button. It is light wherever the
- * nucleus behind it is dark or transparent, so that it stays legible: while a capture is in
- * progress, while the button looks disabled, and while the button draws no nucleus and shows the
- * camera preview behind the icon.
+ * The icon is dark only on the white nucleus of an enabled button. It is light everywhere else, so
+ * that it stays legible: while a capture is in progress, while the button looks disabled, and
+ * while the nucleus behind it is transparent or has the recording color.
  *
  * @param isCapturing Whether a capture is in progress.
  * @param isVisuallyDisabled Whether the capture button is shown as disabled.
- * @param isNucleusTransparent Whether the enabled capture button draws no nucleus behind the icon.
+ * @param isNucleusLight Whether the enabled capture button draws a white nucleus behind the icon;
+ *   see [isCaptureButtonNucleusLight].
  */
 internal fun captureButtonIconTint(
     isCapturing: Boolean,
     isVisuallyDisabled: Boolean,
-    isNucleusTransparent: Boolean
+    isNucleusLight: Boolean
 ): Color = when {
     isCapturing -> CAPTURE_BUTTON_ICON_ON_DARK_COLOR
     isVisuallyDisabled -> CAPTURE_BUTTON_ICON_ON_DARK_COLOR.copy(alpha = ALPHA_DISABLED_NUCLEUS)
-    isNucleusTransparent -> CAPTURE_BUTTON_ICON_ON_DARK_COLOR
-    else -> CAPTURE_BUTTON_ICON_ON_LIGHT_COLOR
+    isNucleusLight -> CAPTURE_BUTTON_ICON_ON_LIGHT_COLOR
+    else -> CAPTURE_BUTTON_ICON_ON_DARK_COLOR
 }
 
 /**
@@ -944,7 +969,7 @@ internal fun captureButtonIconTint(
  * @param captureButtonSize Diameter of the capture button in dp.
  * @param isVisuallyDisabled Whether the capture button is shown as disabled.
  * @param isCapturing Whether a capture is in progress.
- * @param isNucleusTransparent Whether the enabled capture button draws no nucleus behind the icon.
+ * @param isNucleusLight Whether the enabled capture button draws a white nucleus behind the icon.
  */
 @Composable
 private fun CaptureButtonIcon(
@@ -952,13 +977,13 @@ private fun CaptureButtonIcon(
     captureButtonSize: Float,
     isVisuallyDisabled: Boolean,
     isCapturing: Boolean,
-    isNucleusTransparent: Boolean
+    isNucleusLight: Boolean
 ) {
     val tint by animateColorAsState(
         targetValue = captureButtonIconTint(
             isCapturing = isCapturing,
             isVisuallyDisabled = isVisuallyDisabled,
-            isNucleusTransparent = isNucleusTransparent
+            isNucleusLight = isNucleusLight
         ),
         animationSpec = if (LocalDisableAnimations.current) {
             snap()
