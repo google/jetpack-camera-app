@@ -20,16 +20,21 @@ import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
 import com.google.jetpackcamera.model.CaptureSubModeIndicatorVisibility
+import dagger.Component
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoMap
+import dagger.multibindings.IntoSet
 import java.util.AbstractMap
+import javax.inject.Singleton
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
 
 @RunWith(JUnit4::class)
 class CaptureSubModeModuleTest {
-
-    private val nightModeId = CaptureSubModeId("night_mode")
-    private val topBarOnly = CaptureSubModeIndicatorVisibility(topBar = true, captureButton = false)
 
     @Test
     fun provideCaptureSubModeIndicatorPolicy_withoutBindings_usesDefaultVisibility() {
@@ -45,15 +50,71 @@ class CaptureSubModeModuleTest {
     fun provideCaptureSubModeIndicatorPolicy_collectsBoundVisibility() {
         val policy = CaptureSubModeModule.provideCaptureSubModeIndicatorPolicy(
             selectedVisibilityEntries = setOf(
-                AbstractMap.SimpleImmutableEntry(nightModeId, topBarOnly)
+                AbstractMap.SimpleImmutableEntry(TEST_SUB_MODE_ID, TOP_BAR_ONLY)
             ),
             defaultVisibility = mapOf(
                 CaptureMode.IMAGE_ONLY to CaptureSubModeIndicatorVisibility.HIDDEN
             )
         )
 
-        assertThat(policy.visibilityWhenSelected(nightModeId)).isEqualTo(topBarOnly)
+        assertThat(policy.visibilityWhenSelected(TEST_SUB_MODE_ID)).isEqualTo(TOP_BAR_ONLY)
         assertThat(policy.visibilityWhenDefault(CaptureMode.IMAGE_ONLY))
             .isEqualTo(CaptureSubModeIndicatorVisibility.HIDDEN)
+    }
+
+    @Test
+    fun component_withoutContributions_injectsDefaultIndicatorPolicy() {
+        val policy = DaggerCaptureSubModeModuleTest_DefaultComponent.create().indicatorPolicy()
+
+        assertThat(policy).isEqualTo(CaptureSubModeIndicatorPolicy())
+    }
+
+    @Test
+    fun component_withContributedVisibility_injectsItIntoIndicatorPolicy() {
+        val policy = DaggerCaptureSubModeModuleTest_ContributedVisibilityComponent.create()
+            .indicatorPolicy()
+
+        assertThat(policy.visibilityWhenSelected(TEST_SUB_MODE_ID)).isEqualTo(TOP_BAR_ONLY)
+        assertThat(policy.visibilityWhenDefault(CaptureMode.IMAGE_ONLY))
+            .isEqualTo(CaptureSubModeIndicatorVisibility.HIDDEN)
+        // Sub-modes and capture modes without a contribution keep the default visibility.
+        assertThat(policy.visibilityWhenSelected(CaptureSubModeId("other_sub_mode")))
+            .isEqualTo(CaptureSubModeIndicatorVisibility.SELECTED)
+        assertThat(policy.visibilityWhenDefault(CaptureMode.STANDARD))
+            .isEqualTo(CaptureSubModeIndicatorVisibility.DEFAULT_OVERRIDE)
+    }
+
+    /** Contributes indicator visibility the way an app would, as documented on the module. */
+    @Module
+    @InstallIn(SingletonComponent::class)
+    internal object ContributedVisibilityModule {
+        @Provides
+        @IntoSet
+        fun provideSelectedIndicatorVisibility():
+            Map.Entry<CaptureSubModeId, @JvmSuppressWildcards CaptureSubModeIndicatorVisibility> =
+            AbstractMap.SimpleImmutableEntry(TEST_SUB_MODE_ID, TOP_BAR_ONLY)
+
+        @Provides
+        @IntoMap
+        @DefaultCaptureSubModeFor(CaptureMode.IMAGE_ONLY)
+        fun provideDefaultIndicatorVisibility(): CaptureSubModeIndicatorVisibility =
+            CaptureSubModeIndicatorVisibility.HIDDEN
+    }
+
+    internal interface TestComponent {
+        fun indicatorPolicy(): CaptureSubModeIndicatorPolicy
+    }
+
+    @Singleton
+    @Component(modules = [CaptureSubModeModule::class])
+    internal interface DefaultComponent : TestComponent
+
+    @Singleton
+    @Component(modules = [CaptureSubModeModule::class, ContributedVisibilityModule::class])
+    internal interface ContributedVisibilityComponent : TestComponent
+
+    private companion object {
+        val TEST_SUB_MODE_ID = CaptureSubModeId("test_sub_mode")
+        val TOP_BAR_ONLY = CaptureSubModeIndicatorVisibility(topBar = true, captureButton = false)
     }
 }
