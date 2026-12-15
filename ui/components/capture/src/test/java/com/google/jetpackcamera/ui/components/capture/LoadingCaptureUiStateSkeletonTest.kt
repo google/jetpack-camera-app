@@ -16,8 +16,13 @@
 package com.google.jetpackcamera.ui.components.capture
 
 import com.google.common.truth.Truth.assertThat
+import com.google.jetpackcamera.model.AspectRatio
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
+import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -26,14 +31,65 @@ import org.robolectric.RobolectricTestRunner
 class LoadingCaptureUiStateSkeletonTest {
 
     @Test
-    fun skeleton_sizesViewfinderForDefaultAspectRatio() {
+    fun standardSkeleton_sizesViewfinderForDefaultAspectRatio() {
         // While the settings load, the viewfinder takes the default aspect ratio, so that the
         // controls over it don't switch style when the settings arrive.
-        val aspectRatioUiState =
-            LOADING_CAPTURE_UI_STATE_SKELETON.previewDisplayUiState.aspectRatioUiState
-
-        assertThat(aspectRatioUiState).isInstanceOf(AspectRatioUiState.Available::class.java)
-        assertThat((aspectRatioUiState as AspectRatioUiState.Available).selectedAspectRatio)
+        assertThat(LOADING_CAPTURE_UI_STATE_SKELETON.viewfinderAspectRatio())
             .isEqualTo(CameraAppSettings().aspectRatio)
     }
+
+    @Test
+    fun standardSkeleton_isStandardCaptureMode() {
+        assertThat(LOADING_CAPTURE_UI_STATE_SKELETON.externalCaptureMode)
+            .isEqualTo(ExternalCaptureMode.Standard)
+        assertThat(LOADING_CAPTURE_UI_STATE_SKELETON.captureButtonMode())
+            .isEqualTo(CaptureMode.STANDARD)
+    }
+
+    @Test
+    fun standardSkeleton_equalsSkeletonForStandardLaunch() {
+        assertThat(LOADING_CAPTURE_UI_STATE_SKELETON)
+            .isEqualTo(loadingCaptureUiStateSkeleton(ExternalCaptureMode.Standard))
+    }
+
+    @Test
+    fun imageCaptureSkeleton_isImageOnlyWithThreeFourViewfinder() {
+        val skeleton = loadingCaptureUiStateSkeleton(ExternalCaptureMode.ImageCapture)
+
+        assertThat(skeleton.externalCaptureMode).isEqualTo(ExternalCaptureMode.ImageCapture)
+        assertThat(skeleton.captureButtonMode()).isEqualTo(CaptureMode.IMAGE_ONLY)
+        assertThat(skeleton.viewfinderAspectRatio()).isEqualTo(AspectRatio.THREE_FOUR)
+    }
+
+    @Test
+    fun multipleImageCaptureSkeleton_isImageOnlyWithThreeFourViewfinder() {
+        val skeleton = loadingCaptureUiStateSkeleton(ExternalCaptureMode.MultipleImageCapture)
+
+        assertThat(skeleton.captureButtonMode()).isEqualTo(CaptureMode.IMAGE_ONLY)
+        assertThat(skeleton.viewfinderAspectRatio()).isEqualTo(AspectRatio.THREE_FOUR)
+    }
+
+    @Test
+    fun videoCaptureSkeleton_isVideoOnlyWithNineSixteenViewfinder() {
+        val skeleton = loadingCaptureUiStateSkeleton(ExternalCaptureMode.VideoCapture)
+
+        assertThat(skeleton.externalCaptureMode).isEqualTo(ExternalCaptureMode.VideoCapture)
+        assertThat(skeleton.captureButtonMode()).isEqualTo(CaptureMode.VIDEO_ONLY)
+        assertThat(skeleton.viewfinderAspectRatio()).isEqualTo(AspectRatio.NINE_SIXTEEN)
+    }
+
+    @Test
+    fun skeleton_captureButtonIsDisabled() {
+        for (mode in ExternalCaptureMode.entries) {
+            assertThat(loadingCaptureUiStateSkeleton(mode).captureButtonUiState.isEnabled)
+                .isFalse()
+        }
+    }
+
+    private fun CaptureUiState.Ready.viewfinderAspectRatio(): AspectRatio =
+        (previewDisplayUiState.aspectRatioUiState as AspectRatioUiState.Available)
+            .selectedAspectRatio
+
+    private fun CaptureUiState.Ready.captureButtonMode(): CaptureMode =
+        (captureButtonUiState as CaptureButtonUiState.Enabled.Idle).captureMode
 }
