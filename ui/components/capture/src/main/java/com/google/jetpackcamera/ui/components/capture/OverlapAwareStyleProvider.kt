@@ -129,6 +129,9 @@ internal val LocalControlSize: ProvidableCompositionLocal<ControlSize> =
  * Applies [LocalCameraControlBackgroundStyle] based on whether this
  * component's spatial bounds overlap with the [LocalOverlapTargetBounds].
  *
+ * Until this component has been positioned, its bounds are unknown, so the style is a placeholder
+ * and [LocalIsCameraControlBackgroundStyleMeasured] is `false`.
+ *
  * The [content] also receives the overlap result and container layout hints through
  * [PreviewOverlaySlotScope], so that content supplied by callers outside this module can adapt its
  * own styling and axis orientation.
@@ -167,6 +170,7 @@ internal fun OverlapAwareStyleProvider(
         )
     }
     val style = backgroundStyleFor(isOverlappingState.value)
+    val isStyleMeasured by remember { derivedStateOf { myBounds != Rect.Zero } }
 
     Box(
         modifier = modifier.onGloballyPositioned { coordinates ->
@@ -178,6 +182,7 @@ internal fun OverlapAwareStyleProvider(
     ) {
         CompositionLocalProvider(
             LocalCameraControlBackgroundStyle provides style,
+            LocalIsCameraControlBackgroundStyleMeasured provides isStyleMeasured,
             LocalControlSize provides controlSize
         ) {
             scope.content()

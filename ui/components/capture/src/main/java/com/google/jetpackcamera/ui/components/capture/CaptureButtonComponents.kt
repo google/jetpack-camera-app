@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -965,19 +966,24 @@ internal fun CaptureButtonRing(
 ) {
     val disableAnimations = LocalDisableAnimations.current
     val backgroundStyle = LocalCameraControlBackgroundStyle.current
+    val isBackgroundStyleMeasured = LocalIsCameraControlBackgroundStyleMeasured.current
     val targetBackgroundColor = when (backgroundStyle) {
         CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = ALPHA_WHITE_20)
         CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = ALPHA_BLACK_60)
     }
+    // Not snapshot state: it only selects the spec, and changing it must not recompose.
+    val backgroundStyleTracker = remember { MeasuredStyleTracker() }
     val backgroundColor by animateColorAsState(
         targetValue = targetBackgroundColor,
-        animationSpec = if (disableAnimations) {
-            snap()
-        } else {
-            CaptureTokens.FastEffectsSpec
-        },
+        animationSpec = captureButtonBackgroundColorSpec(
+            disableAnimations = disableAnimations,
+            hasShownMeasuredStyle = backgroundStyleTracker.hasShownMeasuredStyle
+        ),
         label = "backgroundColor"
     )
+    SideEffect {
+        if (isBackgroundStyleMeasured) backgroundStyleTracker.hasShownMeasuredStyle = true
+    }
     val currentBorderWidth by rememberUpdatedState(borderWidth)
     // Only recompose when the border appears or disappears, not on every animation frame.
     val showBorder by remember { derivedStateOf { currentBorderWidth() > 0.dp } }
@@ -1005,6 +1011,34 @@ internal fun CaptureButtonRing(
             )
         }
     }
+}
+
+/**
+ * Records whether a control has shown a background style that comes from its measured position.
+ */
+private class MeasuredStyleTracker {
+    var hasShownMeasuredStyle = false
+}
+
+/**
+ * Returns the animation spec for changes of the capture button background color between
+ * [CameraControlBackgroundStyle]s.
+ *
+ * Until the button has shown a style from its measured position, the style is a placeholder (see
+ * [LocalIsCameraControlBackgroundStyleMeasured]), so the first measured style replaces it with
+ * [snap] instead of fading from it. Later changes, such as the viewfinder moving under the button,
+ * fade with [CaptureTokens.FastEffectsSpec].
+ *
+ * @param disableAnimations Whether animations are disabled, as with [LocalDisableAnimations].
+ * @param hasShownMeasuredStyle Whether the button has already shown a measured style.
+ */
+internal fun captureButtonBackgroundColorSpec(
+    disableAnimations: Boolean,
+    hasShownMeasuredStyle: Boolean
+): AnimationSpec<Color> = if (disableAnimations || !hasShownMeasuredStyle) {
+    snap()
+} else {
+    CaptureTokens.FastEffectsSpec
 }
 
 /**

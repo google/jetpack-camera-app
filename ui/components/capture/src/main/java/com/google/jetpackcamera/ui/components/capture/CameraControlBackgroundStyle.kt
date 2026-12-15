@@ -63,3 +63,12 @@ internal val LocalOverlapTargetBounds = compositionLocalOf<MutableState<Rect>> {
 internal val LocalCameraControlBackgroundStyle = compositionLocalOf {
     CameraControlBackgroundStyle.WHITE_20
 }
+
+/**
+ * Whether [LocalCameraControlBackgroundStyle] comes from the measured position of the control.
+ *
+ * An [OverlapAwareStyleProvider] provides `false` until it has been positioned, while the style is
+ * only a placeholder. Controls that animate between styles should apply the first measured style
+ * without animating from the placeholder.
+ */
+internal val LocalIsCameraControlBackgroundStyleMeasured = compositionLocalOf { true }

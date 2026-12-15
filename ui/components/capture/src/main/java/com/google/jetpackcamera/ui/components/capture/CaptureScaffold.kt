@@ -73,6 +73,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.google.jetpackcamera.core.camera.AudioStreamState
 import com.google.jetpackcamera.core.camera.InitialRecordingSettings
 import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CameraZoomRatio
 import com.google.jetpackcamera.model.CaptureMode
@@ -93,6 +94,7 @@ import com.google.jetpackcamera.ui.controller.ZoomController
 import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.SnackBarUiState
+import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
@@ -105,6 +107,7 @@ import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomControlUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
+import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -1773,6 +1776,10 @@ private fun CaptureScaffold_Locked_Recording() {
  * Placeholder [CaptureUiState.Ready] with disabled controls used by host screens while the camera
  * UI state is still [CaptureUiState.NotReady], allowing [CaptureScaffold] to render its layout
  * immediately without waiting for the camera session to finish initializing.
+ *
+ * The placeholder sizes the viewfinder for the default [AspectRatio.NINE_SIXTEEN] aspect ratio, so
+ * that controls drawn over the viewfinder take their over-viewfinder style from the first frame
+ * instead of switching to it when the settings load.
  */
 val LOADING_CAPTURE_UI_STATE_SKELETON = CaptureUiState.Ready(
     videoRecordingState = VideoRecordingState.Inactive(),
@@ -1785,6 +1792,14 @@ val LOADING_CAPTURE_UI_STATE_SKELETON = CaptureUiState.Ready(
     flipLensUiState = FlipLensUiState.Available(
         selectedLensFacing = LensFacing.BACK,
         availableLensFacings = listOf(SingleSelectableUiState.SelectableUi(LensFacing.BACK))
+    ),
+    previewDisplayUiState = PreviewDisplayUiState(
+        aspectRatioUiState = AspectRatioUiState.Available(
+            selectedAspectRatio = AspectRatio.NINE_SIXTEEN,
+            availableAspectRatios = listOf(
+                SingleSelectableUiState.SelectableUi(AspectRatio.NINE_SIXTEEN)
+            )
+        )
     )
 )
 

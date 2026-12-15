@@ -132,6 +132,36 @@ class OverlapAwareStyleProviderTest {
     }
 
     @Test
+    fun overlapAware_beforeAndAfterLayout_reportsWhetherStyleIsMeasured() {
+        val measuredValues = mutableListOf<Boolean>()
+
+        composeTestRule.setContent {
+            Box(Modifier.size(500.dp)) {
+                OverlapAwareStyleProvider(modifier = Modifier.size(100.dp)) {
+                    measuredValues += LocalIsCameraControlBackgroundStyleMeasured.current
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // The first composition precedes layout, so its style is only a placeholder.
+        assertThat(measuredValues.first()).isFalse()
+        assertThat(measuredValues.last()).isTrue()
+    }
+
+    @Test
+    fun noOverlapAwareProvider_styleIsMeasured() {
+        var isMeasured: Boolean? = null
+
+        composeTestRule.setContent {
+            isMeasured = LocalIsCameraControlBackgroundStyleMeasured.current
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(isMeasured).isTrue()
+    }
+
+    @Test
     fun overlapAware_noProvider_defaultsSafelyToWhite20() {
         var detectedStyle: CameraControlBackgroundStyle? = null
 
