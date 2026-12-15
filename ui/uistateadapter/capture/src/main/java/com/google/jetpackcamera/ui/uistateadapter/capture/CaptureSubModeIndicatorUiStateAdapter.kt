@@ -19,6 +19,7 @@ import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 
 /**
@@ -67,3 +68,17 @@ internal fun CaptureSubModeIndicatorUiState.Companion.from(
         visibility = visibility
     )
 }
+
+/**
+ * Returns the icon that the capture button draws for this indicator, or `null` when no indicator
+ * is shown or its visibility does not include the capture button.
+ */
+internal fun CaptureSubModeIndicatorUiState.toCaptureButtonIcon(): CaptureButtonIconUiState? =
+    (this as? CaptureSubModeIndicatorUiState.Shown)
+        ?.takeIf { it.visibility.captureButton }
+        ?.let {
+            CaptureButtonIconUiState(
+                iconResId = it.iconResId,
+                descriptionResId = it.contentDescriptionResId
+            )
+        }

@@ -24,6 +24,7 @@ import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
 import com.google.jetpackcamera.model.CaptureSubModeIndicatorVisibility
 import com.google.jetpackcamera.settings.model.DEFAULT_CAMERA_APP_SETTINGS
 import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -209,5 +210,37 @@ class CaptureSubModeIndicatorUiStateAdapterTest {
         )
 
         assertThat(uiState).isEqualTo(CaptureSubModeIndicatorUiState.Hidden)
+    }
+
+    @Test
+    fun toCaptureButtonIcon_whenVisibilityIncludesCaptureButton_returnsIcon() {
+        val uiState = CaptureSubModeIndicatorUiState.Shown(
+            iconResId = nightIndicator.iconResId,
+            contentDescriptionResId = nightIndicator.contentDescriptionResId,
+            visibility = CaptureSubModeIndicatorVisibility.SELECTED
+        )
+
+        assertThat(uiState.toCaptureButtonIcon()).isEqualTo(
+            CaptureButtonIconUiState(
+                iconResId = nightIndicator.iconResId,
+                descriptionResId = nightIndicator.contentDescriptionResId
+            )
+        )
+    }
+
+    @Test
+    fun toCaptureButtonIcon_whenVisibilityExcludesCaptureButton_returnsNull() {
+        val uiState = CaptureSubModeIndicatorUiState.Shown(
+            iconResId = nightIndicator.iconResId,
+            contentDescriptionResId = nightIndicator.contentDescriptionResId,
+            visibility = CaptureSubModeIndicatorVisibility.DEFAULT_OVERRIDE
+        )
+
+        assertThat(uiState.toCaptureButtonIcon()).isNull()
+    }
+
+    @Test
+    fun toCaptureButtonIcon_whenHidden_returnsNull() {
+        assertThat(CaptureSubModeIndicatorUiState.Hidden.toCaptureButtonIcon()).isNull()
     }
 }

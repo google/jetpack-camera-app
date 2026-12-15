@@ -50,6 +50,7 @@ import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 import com.google.jetpackcamera.ui.uistateadapter.capture.from
+import com.google.jetpackcamera.ui.uistateadapter.capture.toCaptureButtonIcon
 import com.google.jetpackcamera.ui.uistateadapter.capture.updateFrom
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
@@ -165,6 +166,11 @@ fun captureUiState(
         focusMeteringUiState = focusMeteringUiState?.updateFrom(
             cameraState = roundedCameraState
         ) ?: FocusMeteringUiState.from(roundedCameraState)
+        val captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.from(
+            systemConstraints = systemConstraints,
+            cameraAppSettings = cameraAppSettings,
+            indicatorPolicy = captureSubModeIndicatorPolicy
+        )
         CaptureUiState.Ready(
             externalCaptureMode = externalCaptureMode,
             videoRecordingState = roundedVideoRecordingState,
@@ -205,9 +211,10 @@ fun captureUiState(
             ),
             elapsedTimeUiState = ElapsedTimeUiState.from(roundedCameraState),
             captureButtonUiState = CaptureButtonUiState.from(
-                cameraAppSettings,
-                roundedCameraState,
-                trackedUiState.isRecordingLocked
+                cameraAppSettings = cameraAppSettings,
+                cameraState = roundedCameraState,
+                lockedState = trackedUiState.isRecordingLocked,
+                icon = captureSubModeIndicatorUiState.toCaptureButtonIcon()
             ),
             zoomUiState = ZoomUiState.from(
                 systemConstraints,
@@ -234,11 +241,7 @@ fun captureUiState(
                 externalCaptureMode = externalCaptureMode,
                 cameraFeaturePolicy = cameraFeaturePolicy
             ),
-            captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.from(
-                systemConstraints = systemConstraints,
-                cameraAppSettings = cameraAppSettings,
-                indicatorPolicy = captureSubModeIndicatorPolicy
-            ),
+            captureSubModeIndicatorUiState = captureSubModeIndicatorUiState,
             hdrUiState = hdrUiState,
             focusMeteringUiState = focusMeteringUiState,
             imageWellUiState = ImageWellUiState.from(

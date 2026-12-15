@@ -15,6 +15,8 @@
  */
 package com.google.jetpackcamera.ui.uistate.capture
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import com.google.jetpackcamera.model.CaptureMode
 
 /**
@@ -53,11 +55,14 @@ sealed interface CaptureButtonUiState {
          *   appearance when [isEnabled] becomes `false`. Defaults to `true` to avoid flicker
          *   during brief disabled periods; set to `false` when the button should appear disabled
          *   immediately.
+         * @property icon The icon drawn at the center of the button, or `null` for none. The
+         *   button announces the icon's description as its state description.
          */
         data class Idle(
             val captureMode: CaptureMode,
             override val isEnabled: Boolean = true,
-            val debounceVisualDisable: Boolean = true
+            val debounceVisualDisable: Boolean = true,
+            val icon: CaptureButtonIconUiState? = null
         ) : Enabled
 
         /**
@@ -65,8 +70,14 @@ sealed interface CaptureButtonUiState {
          * progress and does not accept input.
          *
          * @param progress The progress of the capture.
+         * @property icon The icon drawn at the center of the button, or `null` for none. The
+         *   button keeps drawing the icon during the capture, but announces that a capture is in
+         *   progress instead of the icon's description.
          */
-        data class Capturing(val progress: CaptureProgressUiState) : Enabled {
+        data class Capturing(
+            val progress: CaptureProgressUiState,
+            val icon: CaptureButtonIconUiState? = null
+        ) : Enabled {
             override val isEnabled: Boolean get() = false
         }
 
@@ -96,3 +107,17 @@ sealed interface CaptureButtonUiState {
 
     companion object
 }
+
+/**
+ * An icon drawn at the center of the capture button, for example the icon of the capture mode
+ * that the button captures with.
+ *
+ * @property iconResId Android drawable resource ID of the icon.
+ * @property descriptionResId Android string resource ID that describes what the icon shows. The
+ *   idle capture button announces it as its state description, so it must read as a state on its
+ *   own, for example "Night mode on".
+ */
+data class CaptureButtonIconUiState(
+    @param:DrawableRes val iconResId: Int,
+    @param:StringRes val descriptionResId: Int
+)

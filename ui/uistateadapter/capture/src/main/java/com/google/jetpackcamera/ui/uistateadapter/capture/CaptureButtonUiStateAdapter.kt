@@ -18,6 +18,7 @@ package com.google.jetpackcamera.ui.uistateadapter.capture
 import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.settings.model.CameraAppSettings
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 
 /**
@@ -31,6 +32,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
  * @param cameraAppSettings The current application settings, used to determine the capture mode.
  * @param cameraState The current state of the camera, used to check video recording status.
  * @param lockedState A boolean indicating whether the video recording is currently in a locked state.
+ * @param icon The icon to draw on the idle capture button, or `null` for none.
  *
  * @return A [CaptureButtonUiState] representing the current state of the capture button.
  *         - [CaptureButtonUiState.Enabled.Idle] if not recording.
@@ -41,7 +43,8 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 fun CaptureButtonUiState.Companion.from(
     cameraAppSettings: CameraAppSettings,
     cameraState: CameraState,
-    lockedState: Boolean
+    lockedState: Boolean,
+    icon: CaptureButtonIconUiState? = null
 ): CaptureButtonUiState = when (cameraState.videoRecordingState) {
     // if not currently recording, check capturemode to determine idle capture button UI
     is VideoRecordingState.Inactive ->
@@ -50,7 +53,8 @@ fun CaptureButtonUiState.Companion.from(
             isEnabled = cameraState.canStartCapture,
             // Brief camera restarts dim after a delay; hitting capture capacity dims immediately.
             debounceVisualDisable = !cameraState.isCameraRunning ||
-                !cameraState.isCaptureAtCapacity
+                !cameraState.isCaptureAtCapacity,
+            icon = icon
         )
 
     // display different capture button UI depending on if recording is pressed or locked

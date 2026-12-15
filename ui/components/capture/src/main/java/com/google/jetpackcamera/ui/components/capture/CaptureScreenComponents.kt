@@ -1282,10 +1282,6 @@ private fun PreviewDisplayRtlPreview() {
  *   nucleus without the drag-to-lock track; [CaptureMode.VIDEO_ONLY] tap-to-record and
  *   accessibility long-click actions continue to use hands-free locked recording so recording can
  *   still be stopped with a tap.
- * @param captureSubModeIndicatorUiState the [CaptureSubModeIndicatorUiState] of the active capture
- * sub-mode. When its visibility includes the capture button, its icon is drawn on the button while
- * it is idle or capturing, and its description is announced as the idle button's state
- * description.
  */
 @Composable
 fun CaptureButton(
@@ -1297,17 +1293,11 @@ fun CaptureButton(
     onStopVideoRecording: () -> Unit = {},
     onLockVideoRecording: (Boolean) -> Unit = {},
     diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current),
-    useLockSwitch: Boolean = true,
-    captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState =
-        CaptureSubModeIndicatorUiState.Hidden
+    useLockSwitch: Boolean = true
 ) {
     val context = LocalContext.current
     // Gestures can outlive a recomposition; check the latest state, not the one at press time.
     val currentUiState by rememberUpdatedState(captureButtonUiState)
-    val buttonIndicator =
-        (captureSubModeIndicatorUiState as? CaptureSubModeIndicatorUiState.Shown)
-            ?.takeIf { it.visibility.captureButton }
-    val subModeDescription = buttonIndicator?.let { stringResource(it.contentDescriptionResId) }
 
     CaptureButton(
         modifier = modifier.testTag(CAPTURE_BUTTON),
@@ -1332,9 +1322,7 @@ fun CaptureButton(
         captureButtonUiState = captureButtonUiState,
         captureButtonSize = diameter.value,
         useLockSwitch = useLockSwitch,
-        onLockVideoRecording = onLockVideoRecording,
-        subModeIconResId = buttonIndicator?.iconResId,
-        subModeDescription = subModeDescription
+        onLockVideoRecording = onLockVideoRecording
     )
 }
 

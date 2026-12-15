@@ -27,6 +27,7 @@ import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.MediaDescriptor
 import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
@@ -265,6 +266,23 @@ internal class CaptureLockTest {
                     startedAtUptimeMillis = 5L,
                     durationMillis = 3_000L
                 )
+            )
+        )
+    }
+
+    @Test
+    fun withCaptureLock_inProgress_keepsCaptureButtonIcon() {
+        val icon = CaptureButtonIconUiState(iconResId = 1001, descriptionResId = 1002)
+        val idle = unlockedState().captureButtonUiState as CaptureButtonUiState.Enabled.Idle
+
+        val locked = unlockedState()
+            .copy(captureButtonUiState = idle.copy(icon = icon))
+            .withCaptureLock(CaptureLock.IN_PROGRESS)
+
+        assertThat(locked.captureButtonUiState).isEqualTo(
+            CaptureButtonUiState.Enabled.Capturing(
+                progress = CaptureProgressUiState.Indeterminate,
+                icon = icon
             )
         )
     }

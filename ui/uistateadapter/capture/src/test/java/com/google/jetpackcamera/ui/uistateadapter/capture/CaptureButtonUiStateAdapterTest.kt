@@ -22,6 +22,7 @@ import com.google.jetpackcamera.core.camera.DEFAULT_MAX_IN_FLIGHT_CAPTURES
 import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.settings.model.CameraAppSettings
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +65,51 @@ class CaptureButtonUiStateAdapterTest {
         assertThat(uiState.isEnabled).isTrue()
         assertThat((uiState as CaptureButtonUiState.Enabled.Idle).captureMode)
             .isEqualTo(CaptureMode.STANDARD)
+    }
+
+    @Test
+    fun from_recordingInactive_withoutIcon_returnsIdleWithoutIcon() {
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            defaultCameraState,
+            lockedState = false
+        )
+
+        assertThat((uiState as CaptureButtonUiState.Enabled.Idle).icon).isNull()
+    }
+
+    @Test
+    fun from_recordingInactive_withIcon_returnsIdleWithIcon() {
+        val icon = CaptureButtonIconUiState(iconResId = 1001, descriptionResId = 1002)
+
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            defaultCameraState,
+            lockedState = false,
+            icon = icon
+        )
+
+        assertThat((uiState as CaptureButtonUiState.Enabled.Idle).icon).isEqualTo(icon)
+    }
+
+    @Test
+    fun from_recording_withIcon_returnsRecordingState() {
+        val cameraState = defaultCameraState.copy(
+            videoRecordingState = VideoRecordingState.Active.Recording(
+                0L,
+                AudioStreamState.Active(0.0),
+                0L
+            )
+        )
+
+        val uiState = CaptureButtonUiState.from(
+            defaultCameraAppSettings,
+            cameraState,
+            lockedState = true,
+            icon = CaptureButtonIconUiState(iconResId = 1001, descriptionResId = 1002)
+        )
+
+        assertThat(uiState).isEqualTo(CaptureButtonUiState.Enabled.Recording.LockedRecording)
     }
 
     @Test

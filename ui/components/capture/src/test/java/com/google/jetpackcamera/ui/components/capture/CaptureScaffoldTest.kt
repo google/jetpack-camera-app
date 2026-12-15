@@ -97,6 +97,7 @@ import com.google.jetpackcamera.ui.uistate.SnackBarUiState
 import com.google.jetpackcamera.ui.uistate.SnackbarData
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
@@ -984,17 +985,19 @@ class CaptureScaffoldTest {
     }
 
     @Test
-    fun captureScaffold_rendersCaptureSubModeIndicatorWhereItsVisibilityAllows() {
-        fun shownIndicator(visibility: CaptureSubModeIndicatorVisibility) =
-            CaptureSubModeIndicatorUiState.Shown(
-                iconResId = R.drawable.ic_nightlight_filled,
-                contentDescriptionResId = R.string.quick_settings_text_capture_mode_image_only,
-                visibility = visibility
-            )
+    fun captureScaffold_rendersCaptureSubModeIndicatorInTopBarAndIconOnCaptureButton() {
+        val icon = CaptureButtonIconUiState(
+            iconResId = R.drawable.ic_nightlight_filled,
+            descriptionResId = R.string.quick_settings_text_capture_mode_image_only
+        )
+        val idle = CaptureButtonUiState.Enabled.Idle(captureMode = CaptureMode.IMAGE_ONLY)
         var captureUiState by mutableStateOf(
             LOADING_CAPTURE_UI_STATE_SKELETON.copy(
-                captureSubModeIndicatorUiState = shownIndicator(
-                    CaptureSubModeIndicatorVisibility.DEFAULT_OVERRIDE
+                captureButtonUiState = idle,
+                captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.Shown(
+                    iconResId = icon.iconResId,
+                    contentDescriptionResId = icon.descriptionResId,
+                    visibility = CaptureSubModeIndicatorVisibility.DEFAULT_OVERRIDE
                 )
             )
         )
@@ -1010,31 +1013,28 @@ class CaptureScaffoldTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_SUB_MODE_ICON, useUnmergedTree = true)
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
             .assertDoesNotExist()
 
         composeTestRule.runOnIdle {
             captureUiState = captureUiState.copy(
-                captureSubModeIndicatorUiState = shownIndicator(
-                    CaptureSubModeIndicatorVisibility.SELECTED
-                )
-            )
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
-        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_SUB_MODE_ICON, useUnmergedTree = true)
-            .assertExists()
-
-        composeTestRule.runOnIdle {
-            captureUiState = captureUiState.copy(
+                captureButtonUiState = idle.copy(icon = icon),
                 captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.Hidden
             )
         }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
-        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_SUB_MODE_ICON, useUnmergedTree = true)
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
+            .assertExists()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(captureButtonUiState = idle)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
             .assertDoesNotExist()
     }
 
