@@ -58,6 +58,13 @@ internal object CaptureTokens {
         MotionScheme.expressive().defaultEffectsSpec()
 
     /**
+     * Material 3 Expressive slow effects spring for [Float] values, used for the fade between the
+     * enabled and visually disabled appearance of the capture button.
+     */
+    val SlowEffectsFloatSpec: FiniteAnimationSpec<Float> =
+        MotionScheme.expressive().slowEffectsSpec()
+
+    /**
      * Non-bouncy, low-stiffness spring for determinate progress, matching Material 3 progress
      * indicators. Progress reported in steps glides between them instead of jumping.
      */
