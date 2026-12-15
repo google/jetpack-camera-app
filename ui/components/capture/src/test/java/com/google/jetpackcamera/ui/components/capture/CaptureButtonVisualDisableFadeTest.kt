@@ -123,6 +123,26 @@ class CaptureButtonVisualDisableFadeTest {
         }
     }
 
+    @Test
+    fun disabledNucleusColor_forVisibleNucleus_isTranslucentBlack() {
+        assertThat(disabledNucleusColor(isEnabledNucleusHidden = false))
+            .isEqualTo(DISABLED_NUCLEUS_COLOR)
+    }
+
+    @Test
+    fun disabledNucleusColor_forHiddenNucleus_staysHidden() {
+        // The idle standard nucleus is hidden, so the disabled button shows no disc in its ring.
+        assertThat(disabledNucleusColor(isEnabledNucleusHidden = true).alpha).isEqualTo(0f)
+    }
+
+    @Test
+    fun disabledNucleusColor_hiddenAndVisible_differOnlyInAlpha() {
+        val hidden = disabledNucleusColor(isEnabledNucleusHidden = true)
+        val visible = disabledNucleusColor(isEnabledNucleusHidden = false)
+
+        assertThat(hidden.copy(alpha = 1f)).isEqualTo(visible.copy(alpha = 1f))
+    }
+
     private companion object {
         val DISABLED_NUCLEUS_COLOR = Color.Black.copy(alpha = 0.6f)
         const val TOLERANCE = 0.01f

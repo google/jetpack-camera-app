@@ -621,6 +621,19 @@ internal fun crossfadeVisualDisable(
 ): Color = disabledColor.copy(alpha = disabledColor.alpha * visualDisableFraction)
     .compositeOver(enabledColor.copy(alpha = enabledColor.alpha * (1f - visualDisableFraction)))
 
+/**
+ * Returns the color of the capture button nucleus while the button is visually disabled.
+ *
+ * A nucleus that is hidden while the button is enabled, such as the latent nucleus of the idle
+ * standard capture button, stays hidden, so that the disabled button doesn't show a disc inside
+ * its ring. Otherwise the nucleus turns translucent black. Both colors are black, so that a change
+ * between them only fades.
+ *
+ * @param isEnabledNucleusHidden Whether the nucleus is transparent while the button is enabled.
+ */
+internal fun disabledNucleusColor(isEnabledNucleusHidden: Boolean): Color =
+    Color.Black.copy(alpha = if (isEnabledNucleusHidden) 0f else ALPHA_DISABLED_NUCLEUS)
+
 @Composable
 private fun CaptureButton(
     modifier: Modifier = Modifier,
@@ -1579,9 +1592,17 @@ internal fun CaptureButtonNucleus(
         },
         label = "Nucleus Color"
     )
+    val animatedDisabledColor by animateColorAsState(
+        targetValue = disabledNucleusColor(
+            isEnabledNucleusHidden = nucleusSizeState == NucleusSizeState.IdleStandard ||
+                nucleusSizeState == NucleusSizeState.Unavailable
+        ),
+        animationSpec = if (disableAnimations) snap() else CaptureTokens.FastEffectsSpec,
+        label = "Nucleus Disabled Color"
+    )
     val nucleusColor = crossfadeVisualDisable(
         enabledColor = animatedEnabledColor,
-        disabledColor = Color.Black.copy(alpha = ALPHA_DISABLED_NUCLEUS),
+        disabledColor = animatedDisabledColor,
         visualDisableFraction = visualDisableFraction
     )
 
