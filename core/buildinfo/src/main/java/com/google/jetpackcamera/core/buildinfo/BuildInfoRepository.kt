@@ -25,12 +25,8 @@ import java.io.IOException
 import java.util.Optional
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.delay
 
 private const val TAG = "BuildInfo"
-
-/** Delay after startup before the build information is logged. */
-internal const val LOG_DELAY_MILLIS = 3_000L
 
 /** Application ID of the standalone Jetpack Camera App. */
 internal const val JCA_APPLICATION_ID = "com.google.jetpackcamera"
@@ -66,14 +62,13 @@ class BuildInfoRepository @Inject constructor(
     }
 
     /**
-     * Waits [LOG_DELAY_MILLIS], then writes the canonical build ID and the CameraX version to the
-     * log, so that logs and bug reports identify the build.
+     * Writes the canonical build ID and the CameraX version to the log, so that logs and bug
+     * reports identify the build.
      *
-     * Call it once, shortly after startup, from a coroutine on a background dispatcher. The delay
-     * keeps the work out of app startup, and the first access to [buildInfo] performs blocking I/O.
+     * Call it once at startup on a background thread, because the first access to [buildInfo]
+     * performs blocking I/O.
      */
-    suspend fun logBuildInfoAfterStartup() {
-        delay(LOG_DELAY_MILLIS)
+    fun logBuildInfo() {
         Log.i(TAG, BuildInfoFormatter.logLine(buildInfo))
     }
 }

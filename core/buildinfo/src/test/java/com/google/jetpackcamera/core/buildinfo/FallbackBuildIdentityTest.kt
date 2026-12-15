@@ -21,10 +21,6 @@ import android.content.pm.PackageInfo
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
 import java.util.Optional
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.currentTime
-import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -111,7 +107,7 @@ class FallbackBuildIdentityTest {
     }
 
     @Test
-    fun logBuildInfoAfterStartup_logsBuildIdAfterDelay() = runTest {
+    fun logBuildInfo_logsBuildId() {
         ShadowLog.clear()
         val identity = fallbackBuildIdentity(applicationContext, stamp = null).copy(
             versionName = "1.0.393",
@@ -124,12 +120,8 @@ class FallbackBuildIdentityTest {
             Optional.of(BuildIdentityProvider { identity })
         )
 
-        val job = launch { repository.logBuildInfoAfterStartup() }
-        advanceTimeBy(LOG_DELAY_MILLIS - 1)
-        assertThat(ShadowLog.getLogsForTag("BuildInfo")).isEmpty()
+        repository.logBuildInfo()
 
-        job.join()
-        assertThat(currentTime).isEqualTo(LOG_DELAY_MILLIS)
         assertThat(ShadowLog.getLogsForTag("BuildInfo").single().msg)
             .contains("1.0.393-GH-CI-run:1-")
     }
