@@ -118,10 +118,42 @@ class UpstreamRevisionStampTest {
     }
 
     @Test
+    fun read_parsesStampFromResource() {
+        val classLoader = FakeResourceClassLoader(
+            mapOf(
+                STAMP_PATH to
+                    "major=1\nminor=0\nversionName=1.0.395\nrevisionNumber=395\n" +
+                    "commit=db392dbc4ec79fb3d69784f17adfabb73f52d172\n"
+            )
+        )
+
+        assertThat(UpstreamRevisionStamp.read(classLoader)).isEqualTo(
+            UpstreamRevisionStamp(
+                versionName = "1.0.395",
+                revisionNumber = 395,
+                commit = "db392dbc4ec79fb3d69784f17adfabb73f52d172",
+                isModified = false
+            )
+        )
+    }
+
+    @Test
+    fun read_returnsNullWhenReadingFails() {
+        val classLoader = FakeResourceClassLoader(failingPath = STAMP_PATH)
+
+        assertThat(UpstreamRevisionStamp.read(classLoader)).isNull()
+    }
+
+    @Test
     fun read_returnsNullWhenResourceIsAbsent() {
         // Downstream copies of the source tree add the resource to the test classpath, so use a
         // class loader that only sees the bootstrap classes.
         val emptyClassLoader = object : ClassLoader(null) {}
         assertThat(UpstreamRevisionStamp.read(emptyClassLoader)).isNull()
+    }
+
+    private companion object {
+        /** The path of the stamp resource, spelled out independently of the code under test. */
+        const val STAMP_PATH = "com/google/jetpackcamera/core/buildinfo/version.properties"
     }
 }

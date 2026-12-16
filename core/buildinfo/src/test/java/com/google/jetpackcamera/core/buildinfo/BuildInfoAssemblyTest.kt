@@ -97,4 +97,38 @@ class BuildInfoAssemblyTest {
 
         assertThat(buildInfo.cameraX).isNull()
     }
+
+    @Test
+    fun readCameraXVersion_readsTrimmedVersionFromResource() {
+        val classLoader = FakeResourceClassLoader(
+            mapOf(CAMERAX_VERSION_PATH to "  1.8.0-alpha01\n")
+        )
+
+        assertThat(readCameraXVersion(classLoader)).isEqualTo("1.8.0-alpha01")
+    }
+
+    @Test
+    fun readCameraXVersion_returnsNullForBlankResource() {
+        val classLoader = FakeResourceClassLoader(mapOf(CAMERAX_VERSION_PATH to " \n"))
+
+        assertThat(readCameraXVersion(classLoader)).isNull()
+    }
+
+    @Test
+    fun readCameraXVersion_returnsNullWhenResourceIsAbsent() {
+        assertThat(readCameraXVersion(FakeResourceClassLoader())).isNull()
+        assertThat(readCameraXVersion(null)).isNull()
+    }
+
+    @Test
+    fun readCameraXVersion_returnsNullWhenReadingFails() {
+        val classLoader = FakeResourceClassLoader(failingPath = CAMERAX_VERSION_PATH)
+
+        assertThat(readCameraXVersion(classLoader)).isNull()
+    }
+
+    private companion object {
+        /** The path that CameraX core uses for its version resource, spelled out independently. */
+        const val CAMERAX_VERSION_PATH = "META-INF/androidx.camera_camera-core.version"
+    }
 }

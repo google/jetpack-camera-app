@@ -102,7 +102,7 @@ internal fun assembleBuildInfo(
 }
 
 /** Reads the CameraX core version from the resource that the library includes in the app. */
-private fun readCameraXVersion(classLoader: ClassLoader?): String? = try {
+internal fun readCameraXVersion(classLoader: ClassLoader?): String? = try {
     classLoader?.getResourceAsStream(CAMERAX_VERSION_RESOURCE)
         ?.bufferedReader()
         ?.use { it.readText().trim() }
