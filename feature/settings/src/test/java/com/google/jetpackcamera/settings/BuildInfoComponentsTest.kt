@@ -87,6 +87,16 @@ class BuildInfoComponentsTest {
     }
 
     @Test
+    fun versionSetting_withoutClickHandler_isNotClickable() {
+        composeTestRule.setContent {
+            VersionSetting(buildInfo = PreviewBuildInfo.gitHubCi, onClick = null)
+        }
+
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
     fun content_showsSummaryAndSections() {
         setPageContent(PreviewBuildInfo.gitHubCi)
 
@@ -140,6 +150,44 @@ class BuildInfoComponentsTest {
 
         composeTestRule.onNodeWithText("Modified from upstream revision").performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun localChanges_areHiddenWhenAbsent() {
+        setPageContent(PreviewBuildInfo.gitHubCi)
+
+        composeTestRule.onNodeWithText("Source status").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Modified from upstream revision").assertDoesNotExist()
+    }
+
+    @Test
+    fun pullRequestBuild_explainsMissingRevision() {
+        val pullRequestBuild = PreviewBuildInfo.gitHubCi.let { buildInfo ->
+            buildInfo.copy(
+                identity = buildInfo.identity.copy(
+                    versionName = "1.0.0-pr.691",
+                    revisionNumber = null
+                )
+            )
+        }
+        setPageContent(pullRequestBuild)
+
+        composeTestRule.onNodeWithText("None (pull request build)").performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Unknown (repository history unavailable)")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun fingerprintRow_copiesFingerprintWithoutLineBreakOpportunities() {
+        setPageContent(PreviewBuildInfo.gitHubCi)
+
+        composeTestRule.onNodeWithText("Build fingerprint").performScrollTo().performClick()
+
+        assertThat(copied.single()).isEqualTo(
+            "Build fingerprint" to PreviewBuildInfo.gitHubCi.device.fingerprint
+        )
+        assertThat(copied.single().second).doesNotContain("\u200B")
     }
 
     @Test
@@ -198,5 +246,25 @@ class BuildInfoComponentsTest {
         composeTestRule.onNodeWithTag(BTN_COPY_BUILD_INFO_TAG).performClick()
 
         composeTestRule.onNodeWithText("Copied to clipboard").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun page_reliesOnSystemConfirmationFromAndroid13() {
+        composeTestRule.setContent {
+            val snackbarHostState = remember { SnackbarHostState() }
+            Box {
+                BuildInfoPage(
+                    buildInfo = PreviewBuildInfo.localRelease,
+                    snackbarHostState = snackbarHostState
+                )
+                SnackbarHost(hostState = snackbarHostState)
+            }
+        }
+
+        composeTestRule.onNodeWithTag(BTN_COPY_BUILD_INFO_TAG).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Copied to clipboard").assertDoesNotExist()
     }
 }

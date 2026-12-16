@@ -326,6 +326,8 @@
     <string name="build_info_revision">Revision</string>
     <!-- Value of the Revision row when the app was built from a copy of the source code without its full history, so the revision number cannot be determined. [CHAR LIMIT=NONE] -->
     <string name="build_info_revision_history_unavailable">Unknown (repository history unavailable)</string>
+    <!-- Value of the Revision row when the app was built from a pull request: proposed source code changes that are not yet part of the main history, so there is no revision number. "Pull request" is a version control term. [CHAR LIMIT=NONE] -->
+    <string name="build_info_revision_pull_request">None (pull request build)</string>
     <!-- Label on the build information screen for the ID (hash) of the source code commit the app was built from. "Commit" is a version control term. [CHAR LIMIT=NONE] -->
     <string name="build_info_commit">Commit</string>
     <!-- Label on the build information screen for whether the source code was changed after the revision shown in the Revision row. [CHAR LIMIT=NONE] -->

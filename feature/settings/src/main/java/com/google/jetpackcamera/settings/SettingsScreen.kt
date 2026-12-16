@@ -53,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,7 @@ import com.google.jetpackcamera.settings.ui.VersionSetting
 import com.google.jetpackcamera.settings.ui.VideoQualitySetting
 
 private val LOADING_INDICATOR_SIZE = 50.dp
+private const val SETTINGS_PAGE_STATE_KEY = "SettingsPage"
 
 /**
  * Screen used for the Settings feature.
@@ -200,6 +202,9 @@ internal fun SettingsScreen(
     // Remembered outside the animated content, so that the settings list keeps its scroll position
     // when the user returns from the build information page.
     val settingsScrollState = rememberScrollState()
+    // Keeps the saveable state of the settings list, such as a pending location permission request,
+    // while the animated content shows the build information page instead.
+    val settingsStateHolder = rememberSaveableStateHolder()
     val settingsTopAppBarState = rememberTopAppBarState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -273,25 +278,29 @@ internal fun SettingsScreen(
                     modifier = pageSemantics
                 )
             } else {
-                when (uiState) {
-                    SettingsUiState.Loading -> Box(
-                        modifier = pageSemantics
-                            .fillMaxSize()
-                            .background(color = MaterialTheme.colorScheme.background),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(LOADING_INDICATOR_SIZE))
-                    }
+                settingsStateHolder.SaveableStateProvider(key = SETTINGS_PAGE_STATE_KEY) {
+                    when (uiState) {
+                        SettingsUiState.Loading -> Box(
+                            modifier = pageSemantics
+                                .fillMaxSize()
+                                .background(color = MaterialTheme.colorScheme.background),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(LOADING_INDICATOR_SIZE)
+                            )
+                        }
 
-                    is SettingsUiState.Enabled -> Column(
-                        modifier = pageSemantics
-                            .fillMaxSize()
-                            .background(color = MaterialTheme.colorScheme.background)
-                            .verticalScroll(settingsScrollState)
-                    ) {
-                        cameraSettingsSlot()
-                        recordingSettingsSlot()
-                        appSettingsSlot()
+                        is SettingsUiState.Enabled -> Column(
+                            modifier = pageSemantics
+                                .fillMaxSize()
+                                .background(color = MaterialTheme.colorScheme.background)
+                                .verticalScroll(settingsScrollState)
+                        ) {
+                            cameraSettingsSlot()
+                            recordingSettingsSlot()
+                            appSettingsSlot()
+                        }
                     }
                 }
             }
@@ -458,7 +467,8 @@ fun DefaultRecordingSettings(
  * @param rememberLocationPermissionsState Creates the [MultiplePermissionsState] for the location
  * permissions. Its argument must be called with the result of each location permission request.
  * @param onOpenAppSettings Optional callback when user chooses to open system app settings.
- * @param onOpenBuildInfo Callback when the user opens the build information page.
+ * @param onOpenBuildInfo Callback when the user opens the build information page, or `null` to
+ * show the Version row without opening the page.
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -477,7 +487,7 @@ fun DefaultAppSettings(
         )
     },
     onOpenAppSettings: (() -> Unit)? = null,
-    onOpenBuildInfo: () -> Unit = {}
+    onOpenBuildInfo: (() -> Unit)? = null
 ) {
     val uiState by viewModel.settingsUiState.collectAsState()
     val enabledState = uiState as? SettingsUiState.Enabled ?: return
@@ -584,7 +594,8 @@ fun DefaultAppSettings(
  * @param enabledState The current [SettingsUiState.Enabled] state.
  * @param setDarkMode Callback to set the dark mode.
  * @param setLocationEnabled Callback to set whether location is enabled.
- * @param onOpenBuildInfo Callback when the user opens the build information page.
+ * @param onOpenBuildInfo Callback when the user opens the build information page, or `null` to
+ * show the Version row without opening the page.
  */
 @Composable
 fun DefaultAppSettings(
@@ -592,7 +603,7 @@ fun DefaultAppSettings(
     enabledState: SettingsUiState.Enabled,
     setDarkMode: (DarkMode) -> Unit,
     setLocationEnabled: (Boolean) -> Unit = {},
-    onOpenBuildInfo: () -> Unit = {}
+    onOpenBuildInfo: (() -> Unit)? = null
 ) {
     SectionHeader(title = stringResource(id = R.string.section_title_app_settings))
 

@@ -16,11 +16,16 @@
 package com.google.jetpackcamera.settings
 
 import android.Manifest
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -49,6 +54,7 @@ import com.google.jetpackcamera.settings.ui.CONTAINER_BUILD_INFO_PAGE_TAG
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
 import com.google.jetpackcamera.settings.ui.LocationSetting
 import com.google.jetpackcamera.settings.ui.PreviewBuildInfo
+import com.google.jetpackcamera.settings.ui.SETTINGS_TITLE
 import java.util.Optional
 import org.junit.Rule
 import org.junit.Test
@@ -397,6 +403,36 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
         // The settings list keeps its scroll position, so the row is still on screen.
         composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_systemBack_closesBuildInfoPageBeforeLeavingSettings() {
+        val settingsViewModel = createSettingsViewModel()
+        var navigatedBack = false
+        var backDispatcher: OnBackPressedDispatcher? = null
+        composeTestRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            SettingsScreen(
+                onNavigateBack = { navigatedBack = true },
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SETTINGS_TITLE)
+            .assert(hasAnyDescendant(hasText("Build information")))
+
+        composeTestRule.runOnUiThread { checkNotNull(backDispatcher).onBackPressed() }
+
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(SETTINGS_TITLE)
+            .assert(hasAnyDescendant(hasText("Settings")))
+        assertThat(navigatedBack).isFalse()
     }
 }
 

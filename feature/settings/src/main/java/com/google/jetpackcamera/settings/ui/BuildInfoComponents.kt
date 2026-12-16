@@ -64,6 +64,9 @@ import kotlinx.coroutines.launch
 
 private const val SUMMARY_SEPARATOR = " · "
 
+/** Matches the version name of pull request builds, for example `1.0.0-pr.662`. */
+private val PULL_REQUEST_VERSION_NAME = Regex("""^\d+\.\d+\.0-pr\.\d+""")
+
 /** Dimensions of the build information page. */
 private object Tokens {
     /** Padding around the summary at the top of the page. */
@@ -81,19 +84,19 @@ private object Tokens {
  * information page when clicked.
  *
  * @param buildInfo The build information of the running app.
- * @param onClick Called when the row is clicked.
+ * @param onClick Called when the row is clicked, or `null` if the row only shows the version.
  * @param modifier Modifier for the row.
  */
 @Composable
 internal fun VersionSetting(
     buildInfo: BuildInfo,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     ListItem(
         modifier = modifier
             .testTag(BTN_OPEN_BUILD_INFO_TAG)
-            .clickable(onClick = onClick),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         headlineContent = { Text(text = stringResource(id = R.string.version_info_title)) },
         supportingContent = {
             Text(
@@ -103,11 +106,15 @@ internal fun VersionSetting(
                 modifier = Modifier.testTag(TEXT_SETTING_APP_VERSION_TAG)
             )
         },
-        trailingContent = {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_chevron_right),
-                contentDescription = null
-            )
+        trailingContent = if (onClick != null) {
+            {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_chevron_right),
+                    contentDescription = null
+                )
+            }
+        } else {
+            null
         }
     )
 }
@@ -198,10 +205,14 @@ internal fun BuildInfoContent(buildInfo: BuildInfo, onCopy: (label: String, text
     )
 
     SectionHeader(title = stringResource(id = R.string.build_info_section_source))
-    val unknownRevision = if (identity.originCode == OriginCodes.UNKNOWN) {
-        stringResource(id = R.string.build_info_unknown)
-    } else {
-        stringResource(id = R.string.build_info_revision_history_unavailable)
+    val unknownRevision = when {
+        identity.originCode == OriginCodes.UNKNOWN -> stringResource(
+            id = R.string.build_info_unknown
+        )
+        // Pull request builds are not part of the main history, so they have no revision number.
+        PULL_REQUEST_VERSION_NAME.containsMatchIn(identity.versionName) ->
+            stringResource(id = R.string.build_info_revision_pull_request)
+        else -> stringResource(id = R.string.build_info_revision_history_unavailable)
     }
     BuildInfoRow(
         label = stringResource(id = R.string.build_info_revision),
