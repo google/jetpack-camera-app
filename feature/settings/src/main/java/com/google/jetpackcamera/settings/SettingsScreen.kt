@@ -280,27 +280,21 @@ internal fun SettingsScreen(
             )
             val pageSemantics = Modifier.semantics { paneTitle = pageTitle }
             if (isBuildInfoPage) {
-                // The page can only be opened after the build information has loaded.
-                buildInfo?.let {
+                // The page can be shown before the build information has loaded, for example when
+                // it is restored after the process was recreated.
+                if (buildInfo != null) {
                     BuildInfoPage(
-                        buildInfo = it,
+                        buildInfo = buildInfo,
                         snackbarHostState = snackbarHostState,
                         modifier = pageSemantics
                     )
+                } else {
+                    LoadingIndicator(modifier = pageSemantics)
                 }
             } else {
                 settingsStateHolder.SaveableStateProvider(key = SETTINGS_PAGE_STATE_KEY) {
                     when (uiState) {
-                        SettingsUiState.Loading -> Box(
-                            modifier = pageSemantics
-                                .fillMaxSize()
-                                .background(color = MaterialTheme.colorScheme.background),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(LOADING_INDICATOR_SIZE)
-                            )
-                        }
+                        SettingsUiState.Loading -> LoadingIndicator(modifier = pageSemantics)
 
                         is SettingsUiState.Enabled -> Column(
                             modifier = pageSemantics
@@ -316,6 +310,19 @@ internal fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+/** Full-page progress indicator shown while the content of a page loads. */
+@Composable
+private fun LoadingIndicator(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(color = MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(LOADING_INDICATOR_SIZE))
     }
 }
 

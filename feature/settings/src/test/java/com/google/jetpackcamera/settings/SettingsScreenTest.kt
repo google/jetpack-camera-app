@@ -24,9 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -428,6 +430,30 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Custom about").performScrollTo().performClick()
 
         composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_buildInfoPageBeforeBuildInfoLoads_showsLoadingIndicator() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = null,
+                appSettingsSlot = { openBuildInfo ->
+                    Button(onClick = openBuildInfo) { Text("Custom about") }
+                }
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithText("Custom about").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
+        composeTestRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+            .assertIsDisplayed()
     }
 
     @Test
