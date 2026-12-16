@@ -134,15 +134,19 @@ internal fun BuildInfoPage(
     val coroutineScope = rememberCoroutineScope()
     val copiedMessage = stringResource(id = R.string.build_info_copied)
 
-    val copyToClipboard: (String, String) -> Unit = { label, text ->
-        coroutineScope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text)))
-            // Android 13 and higher show a system confirmation when an app copies to the clipboard.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                snackbarHostState.showSnackbar(copiedMessage)
+    val copyToClipboard: (String, String) -> Unit =
+        remember(clipboard, coroutineScope, copiedMessage, snackbarHostState) {
+            { label, text ->
+                coroutineScope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, text)))
+                    // Android 13 and higher show a system confirmation when an app copies to the
+                    // clipboard.
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        snackbarHostState.showSnackbar(copiedMessage)
+                    }
+                }
             }
         }
-    }
 
     Column(
         modifier = modifier

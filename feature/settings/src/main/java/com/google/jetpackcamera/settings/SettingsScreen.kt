@@ -204,7 +204,9 @@ internal fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val showBuildInfoPage = buildInfoPageStatus.value
-    val closeBuildInfoPage = { buildInfoPageStatus.value = false }
+    val closeBuildInfoPage = remember(buildInfoPageStatus) {
+        { buildInfoPageStatus.value = false }
+    }
     BackHandler(enabled = showBuildInfoPage, onBack = closeBuildInfoPage)
 
     // The build information page always opens scrolled to the top, so its app bar state starts
