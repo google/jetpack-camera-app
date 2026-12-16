@@ -57,7 +57,7 @@ val ciRunId = providers.environmentVariable("GITHUB_RUN_ID").orElse("")
 val ciRef = providers.environmentVariable("GITHUB_REF").orElse("")
 val ciRefName = providers.environmentVariable("GITHUB_REF_NAME").orElse("")
 val cameraXSnapshotBuildId = providers.gradleProperty("jca.androidxSnapshotBuildId").orElse("")
-val cameraXVersion = libs.versions.androidxCamera.get()
+val cameraXVersion = libs.versions.androidxCamera
 
 androidComponents {
     onVariants { variant ->
@@ -96,7 +96,10 @@ androidComponents {
                 "CI_REF_NAME",
                 ciRefName.asJavaStringLiteral().map { BuildConfigField("String", it, null) }
             )
-            put("CAMERAX_VERSION", BuildConfigField("String", "\"$cameraXVersion\"", null))
+            put(
+                "CAMERAX_VERSION",
+                cameraXVersion.asJavaStringLiteral().map { BuildConfigField("String", it, null) }
+            )
             put(
                 "CAMERAX_SNAPSHOT_BUILD_ID",
                 cameraXSnapshotBuildId.asJavaStringLiteral()

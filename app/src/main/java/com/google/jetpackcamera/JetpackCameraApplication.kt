@@ -16,14 +16,18 @@
 package com.google.jetpackcamera
 
 import android.app.Application
+import android.util.Log
 import com.google.jetpackcamera.core.buildinfo.BuildInfoRepository
 import com.google.jetpackcamera.di.DefaultCoroutineScope
 import com.google.jetpackcamera.di.IODispatcher
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+
+private const val TAG = "JetpackCameraApplication"
 
 /**
  * [Application] class for JetpackCameraApp.
@@ -47,6 +51,16 @@ class JetpackCameraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         // Record the build in logs and bug reports, off the main thread.
-        appScope.launch(ioDispatcher) { buildInfoRepository.logBuildInfo() }
+        appScope.launch(ioDispatcher) {
+            // The build information only helps diagnose issues, so failing to assemble it must not
+            // crash the app.
+            try {
+                buildInfoRepository.logBuildInfo()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to log the build information", e)
+            }
+        }
     }
 }

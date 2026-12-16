@@ -108,6 +108,18 @@ class GradleBuildIdentityTest {
     }
 
     @Test
+    fun localBuildWithChanges_doesNotRepeatModifiedSuffix() {
+        // The version name from the build script already ends with the suffix when the source
+        // tree has local changes.
+        val identity = createGradleBuildIdentity(
+            localValues.copy(versionName = "1.0.393+modified", hasLocalChanges = true),
+            labels
+        )
+
+        assertThat(identity.versionName).isEqualTo("1.0.393+modified")
+    }
+
+    @Test
     fun ciFlagWithoutRunId_isTreatedAsLocalBuild() {
         val identity = createGradleBuildIdentity(mainBranchCiValues.copy(ciRunId = ""), labels)
 
@@ -147,5 +159,16 @@ class GradleBuildIdentityTest {
         )
         assertThat(release.libraryVersions)
             .containsExactly(LibraryVersion(LibraryNames.CAMERAX, "1.5.0", null))
+    }
+
+    @Test
+    fun snapshotVersionWithoutBuildId_hasNoQualifier() {
+        val identity = createGradleBuildIdentity(
+            mainBranchCiValues.copy(cameraXSnapshotBuildId = " "),
+            labels
+        )
+
+        assertThat(identity.libraryVersions)
+            .containsExactly(LibraryVersion(LibraryNames.CAMERAX, "1.7.0-SNAPSHOT", null))
     }
 }
