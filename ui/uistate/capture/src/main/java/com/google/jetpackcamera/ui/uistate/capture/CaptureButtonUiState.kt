@@ -120,4 +120,6 @@ sealed interface CaptureButtonUiState {
 data class CaptureButtonIconUiState(
     @param:DrawableRes val iconResId: Int,
     @param:StringRes val descriptionResId: Int
-)
+) {
+    companion object
+}

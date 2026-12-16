@@ -19,6 +19,6 @@
     <string name="capture_mode_night">Night</string>
     <!-- Title header at the top of the quick settings bottom sheet when night mode photo capture is active. [CHAR LIMIT=40] -->
     <string name="quick_settings_title_night_settings">Night settings</string>
-    <!-- Accessibility description of the crescent moon icon shown while night mode photo capture is active. Screen readers read it for the icon in the indicator row at the top of the preview screen, or announce it as the state of the capture button when the icon is drawn on the button. Describes the current state, not a command. [CHAR LIMIT=NONE] -->
+    <!-- Accessibility description of the crescent moon icon shown while night mode photo capture is active. Screen readers announce it as the state of the capture button while night mode is selected. Describes the current state, not a command. [CHAR LIMIT=NONE] -->
     <string name="night_mode_indicator_description">Night mode on</string>
 </resources>

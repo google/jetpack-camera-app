@@ -169,7 +169,6 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState.Unavailable.findSelectableStateFor
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState.Unavailable.isCaptureModeSelectable
-import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.FocusMeteringUiState
@@ -1437,38 +1436,6 @@ private fun StabilizationUiState.indicatorResources(): StabilizationIndicatorRes
             else -> null
         }
     }
-
-/**
- * A composable that displays the indicator icon of the active capture sub-mode in the indicator
- * row.
- *
- * The icon is only visible when [captureSubModeIndicatorUiState] is
- * [CaptureSubModeIndicatorUiState.Shown] and its visibility includes the top bar.
- *
- * @param captureSubModeIndicatorUiState the [CaptureSubModeIndicatorUiState] for this component.
- * @param modifier the modifier for this component.
- */
-@Composable
-fun CaptureSubModeIndicatorIcon(
-    captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState,
-    modifier: Modifier = Modifier
-) {
-    val activeState = (captureSubModeIndicatorUiState as? CaptureSubModeIndicatorUiState.Shown)
-        ?.takeIf { it.visibility.topBar }
-    val displayedState = rememberLastNonNull(activeState)
-    IndicatorPillIcon(
-        visible = activeState != null,
-        modifier = modifier.testTag(CAPTURE_SUB_MODE_INDICATOR)
-    ) {
-        if (displayedState != null) {
-            Icon(
-                modifier = Modifier.size(IconButtonDefaults.smallIconSize),
-                painter = painterResource(displayedState.iconResId),
-                contentDescription = stringResource(displayedState.contentDescriptionResId)
-            )
-        }
-    }
-}
 
 /**
  * A composable that displays an icon indicating the current video quality setting.

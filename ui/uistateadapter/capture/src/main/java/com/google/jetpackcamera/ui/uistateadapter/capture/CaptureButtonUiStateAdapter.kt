@@ -17,7 +17,9 @@ package com.google.jetpackcamera.ui.uistateadapter.capture
 
 import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.settings.model.CameraAppSettings
+import com.google.jetpackcamera.settings.model.CameraSystemConstraints
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 
@@ -67,4 +69,34 @@ fun CaptureButtonUiState.Companion.from(
 
     is VideoRecordingState.Starting ->
         CaptureButtonUiState.Enabled.Recording.Starting
+}
+
+/**
+ * Derives the [CaptureButtonIconUiState] for the active capture sub-mode, or `null` when no icon
+ * should be drawn on the capture button.
+ *
+ * Returns an icon only when the user selected a capture sub-mode
+ * (`captureSubModeId != CaptureSubModeId.DEFAULT`), that same sub-mode is active in the current
+ * session (`activeCaptureSubModeId == captureSubModeId`), and its descriptor defines an
+ * `indicator`. Sub-modes applied silently as a parent capture mode's default do not take over the
+ * capture button.
+ *
+ * @param systemConstraints The camera system constraints, which hold the sub-mode descriptors.
+ * @param cameraAppSettings The current settings, which hold the selected and the active sub-mode.
+ */
+internal fun CaptureButtonIconUiState.Companion.from(
+    systemConstraints: CameraSystemConstraints,
+    cameraAppSettings: CameraAppSettings
+): CaptureButtonIconUiState? {
+    val activeSubModeId = cameraAppSettings.activeCaptureSubModeId
+        .takeIf {
+            it != CaptureSubModeId.DEFAULT && it == cameraAppSettings.captureSubModeId
+        }
+        ?: return null
+    val indicator = systemConstraints.captureSubModeDescriptors[activeSubModeId]?.indicator
+        ?: return null
+    return CaptureButtonIconUiState(
+        iconResId = indicator.iconResId,
+        descriptionResId = indicator.contentDescriptionResId
+    )
 }

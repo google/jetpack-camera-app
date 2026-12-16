@@ -21,7 +21,11 @@ import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.core.camera.DEFAULT_MAX_IN_FLIGHT_CAPTURES
 import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeDescriptor
+import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeIndicator
 import com.google.jetpackcamera.settings.model.CameraAppSettings
+import com.google.jetpackcamera.settings.model.CameraSystemConstraints
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import org.junit.Test
@@ -382,4 +386,127 @@ class CaptureButtonUiStateAdapterTest {
         assertThat(uiState.isEnabled).isFalse()
         assertThat((uiState as CaptureButtonUiState.Enabled.Idle).debounceVisualDisable).isTrue()
     }
+
+    @Test
+    fun iconFrom_whenNoSubModeActive_returnsNull() {
+        val icon = CaptureButtonIconUiState.from(
+            systemConstraints = subModeSystemConstraints,
+            cameraAppSettings = CameraAppSettings(captureMode = CaptureMode.IMAGE_ONLY)
+        )
+
+        assertThat(icon).isNull()
+    }
+
+    @Test
+    fun iconFrom_whenSelectedSubModeActiveWithIndicator_returnsIcon() {
+        val icon = CaptureButtonIconUiState.from(
+            systemConstraints = subModeSystemConstraints,
+            cameraAppSettings = CameraAppSettings(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                captureSubModeId = nightModeId,
+                activeCaptureSubModeId = nightModeId
+            )
+        )
+
+        assertThat(icon).isEqualTo(
+            CaptureButtonIconUiState(
+                iconResId = nightIndicator.iconResId,
+                descriptionResId = nightIndicator.contentDescriptionResId
+            )
+        )
+    }
+
+    @Test
+    fun iconFrom_whenSelectedSubModeHasNoIndicator_returnsNull() {
+        val noIndicatorModeId = CaptureSubModeId("no_indicator_mode")
+        val constraints = CameraSystemConstraints(
+            captureSubModeDescriptors = mapOf(
+                noIndicatorModeId to CaptureSubModeDescriptor(
+                    id = noIndicatorModeId,
+                    parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                    labelResId = 1003
+                )
+            )
+        )
+
+        val icon = CaptureButtonIconUiState.from(
+            systemConstraints = constraints,
+            cameraAppSettings = CameraAppSettings(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                captureSubModeId = noIndicatorModeId,
+                activeCaptureSubModeId = noIndicatorModeId
+            )
+        )
+
+        assertThat(icon).isNull()
+    }
+
+    @Test
+    fun iconFrom_whenSelectedSubModeNotActive_returnsNull() {
+        val icon = CaptureButtonIconUiState.from(
+            systemConstraints = subModeSystemConstraints,
+            cameraAppSettings = CameraAppSettings(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                captureSubModeId = nightModeId,
+                activeCaptureSubModeId = CaptureSubModeId.DEFAULT
+            )
+        )
+
+        assertThat(icon).isNull()
+    }
+
+    @Test
+    fun iconFrom_whenDefaultOverrideActive_returnsNull() {
+        val icon = CaptureButtonIconUiState.from(
+            systemConstraints = subModeSystemConstraints,
+            cameraAppSettings = CameraAppSettings(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                captureSubModeId = CaptureSubModeId.DEFAULT,
+                activeCaptureSubModeId = autoModeId
+            )
+        )
+
+        assertThat(icon).isNull()
+    }
+
+    @Test
+    fun iconFrom_whenSelectedSubModeFallsBackToDefaultOverride_returnsNull() {
+        val icon = CaptureButtonIconUiState.from(
+            systemConstraints = subModeSystemConstraints,
+            cameraAppSettings = CameraAppSettings(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                captureSubModeId = nightModeId,
+                activeCaptureSubModeId = autoModeId
+            )
+        )
+
+        assertThat(icon).isNull()
+    }
+
+    private val nightModeId = CaptureSubModeId("night_mode")
+    private val autoModeId = CaptureSubModeId("auto_mode")
+    private val nightIndicator = CaptureSubModeIndicator(
+        iconResId = 2001,
+        contentDescriptionResId = 3001
+    )
+    private val autoIndicator = CaptureSubModeIndicator(
+        iconResId = 2002,
+        contentDescriptionResId = 3002
+    )
+    private val subModeSystemConstraints = CameraSystemConstraints(
+        captureSubModeDescriptors = mapOf(
+            nightModeId to CaptureSubModeDescriptor(
+                id = nightModeId,
+                parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                labelResId = 1001,
+                indicator = nightIndicator
+            ),
+            autoModeId to CaptureSubModeDescriptor(
+                id = autoModeId,
+                parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                labelResId = 1002,
+                indicator = autoIndicator
+            )
+        )
+    )
 }

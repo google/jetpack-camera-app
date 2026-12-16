@@ -19,7 +19,6 @@ import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
-import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraAppSettings
@@ -30,10 +29,10 @@ import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
-import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
@@ -50,7 +49,6 @@ import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 import com.google.jetpackcamera.ui.uistateadapter.capture.from
-import com.google.jetpackcamera.ui.uistateadapter.capture.toCaptureButtonIcon
 import com.google.jetpackcamera.ui.uistateadapter.capture.updateFrom
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.Flow
@@ -73,8 +71,6 @@ import kotlinx.coroutines.flow.filterNotNull
  * camera is launched (e.g., from an external intent).
  * @param timePrecision The precision to use for rounding the elapsed time of video recording.
  * @param cameraFeaturePolicy The optional [CameraFeaturePolicy] providing session restrictions, or null for default behavior.
- * @param captureSubModeIndicatorPolicy Where the app shows the indicators of its capture
- * sub-modes. The default policy uses the default visibility for every sub-mode.
  *
  * @return A [Flow] that emits a new [CaptureUiState] whenever any of its underlying
  * data sources change.
@@ -86,8 +82,7 @@ fun captureUiState(
     trackedCaptureUiState: StateFlow<TrackedCaptureUiState>,
     externalCaptureMode: ExternalCaptureMode,
     timePrecision: TimeUnit = TimeUnit.SECONDS,
-    cameraFeaturePolicy: CameraFeaturePolicy? = null,
-    captureSubModeIndicatorPolicy: CaptureSubModeIndicatorPolicy = CaptureSubModeIndicatorPolicy()
+    cameraFeaturePolicy: CameraFeaturePolicy? = null
 ): Flow<CaptureUiState> {
     var flashModeUiState: FlashModeUiState? = null
     var focusMeteringUiState: FocusMeteringUiState? = null
@@ -166,11 +161,6 @@ fun captureUiState(
         focusMeteringUiState = focusMeteringUiState?.updateFrom(
             cameraState = roundedCameraState
         ) ?: FocusMeteringUiState.from(roundedCameraState)
-        val captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.from(
-            systemConstraints = systemConstraints,
-            cameraAppSettings = cameraAppSettings,
-            indicatorPolicy = captureSubModeIndicatorPolicy
-        )
         CaptureUiState.Ready(
             externalCaptureMode = externalCaptureMode,
             videoRecordingState = roundedVideoRecordingState,
@@ -214,7 +204,10 @@ fun captureUiState(
                 cameraAppSettings = cameraAppSettings,
                 cameraState = roundedCameraState,
                 lockedState = trackedUiState.isRecordingLocked,
-                icon = captureSubModeIndicatorUiState.toCaptureButtonIcon()
+                icon = CaptureButtonIconUiState.from(
+                    systemConstraints = systemConstraints,
+                    cameraAppSettings = cameraAppSettings
+                )
             ),
             zoomUiState = ZoomUiState.from(
                 systemConstraints,
@@ -241,7 +234,6 @@ fun captureUiState(
                 externalCaptureMode = externalCaptureMode,
                 cameraFeaturePolicy = cameraFeaturePolicy
             ),
-            captureSubModeIndicatorUiState = captureSubModeIndicatorUiState,
             hdrUiState = hdrUiState,
             focusMeteringUiState = focusMeteringUiState,
             imageWellUiState = ImageWellUiState.from(

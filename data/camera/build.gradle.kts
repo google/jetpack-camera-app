@@ -84,7 +84,6 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(project(":core:camera:testing"))
     testImplementation(project(":data:settings:testing"))
-    kaptTest(libs.dagger.hilt.compiler)
 }
 
 // Allow references to generated code

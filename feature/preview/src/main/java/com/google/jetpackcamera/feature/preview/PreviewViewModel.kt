@@ -32,7 +32,6 @@ import com.google.jetpackcamera.feature.preview.navigation.getDebugSettings
 import com.google.jetpackcamera.feature.preview.navigation.getExternalCaptureMode
 import com.google.jetpackcamera.feature.preview.navigation.getRequestedSaveMode
 import com.google.jetpackcamera.model.CaptureEvent
-import com.google.jetpackcamera.model.CaptureSubModeIndicatorPolicy
 import com.google.jetpackcamera.model.DebugSettings
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.ImageCaptureEvent
@@ -99,8 +98,6 @@ class PreviewViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val defaultSaveMode: SaveMode,
     private val cameraFeaturePolicy: CameraFeaturePolicy = CameraFeaturePolicy(),
-    private val captureSubModeIndicatorPolicy: CaptureSubModeIndicatorPolicy =
-        CaptureSubModeIndicatorPolicy(),
     private val settingsRepository: SettingsRepository,
     private val mediaRepository: MediaRepository,
     private val locationProvider: Optional<LocationProvider>
@@ -135,7 +132,6 @@ class PreviewViewModel @Inject constructor(
     val captureUiState: StateFlow<CaptureUiState> = captureUiState(
         currentSettings = cameraSystemRepository.currentSettings,
         cameraFeaturePolicy = cameraFeaturePolicy,
-        captureSubModeIndicatorPolicy = captureSubModeIndicatorPolicy,
         systemConstraints = cameraSystemRepository.systemConstraints,
         currentCameraState = cameraSystemRepository.currentCameraState,
         trackedCaptureUiState = trackedCaptureUiState,
