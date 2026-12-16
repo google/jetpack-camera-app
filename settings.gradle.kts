@@ -26,7 +26,8 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         maven {
-            setUrl("https://androidx.dev/snapshots/builds/17224869/artifacts/repository")
+            val snapshotBuildId = providers.gradleProperty("jca.androidxSnapshotBuildId").get()
+            setUrl("https://androidx.dev/snapshots/builds/$snapshotBuildId/artifacts/repository")
             mavenContent {
                 snapshotsOnly()
             }
@@ -57,6 +58,7 @@ include(":data:media:testing")
 include(":core:common")
 include(":core:common:testing")
 include(":core:buildinfo")
+include(":core:buildinfo:gradle")
 include(":benchmark")
 include(":microbenchmark")
 include(":feature:permissions")
