@@ -260,9 +260,10 @@ class CameraXCameraSystem(
 
     private val compatibleDefaultCaptureSubModes: Map<CaptureMode, CaptureSubModeId> by lazy {
         defaultCaptureSubModes
-            .filterValues { key ->
-                val provider = registeredSubModes[key.id]?.provider ?: return@filterValues false
-                cameraFeaturePolicy.isCompatibleWith(provider.featurePolicy)
+            .filter { (captureMode, key) ->
+                val provider = registeredSubModes[key.id]?.provider ?: return@filter false
+                cameraFeaturePolicy.captureMode?.permits(captureMode) != false &&
+                    cameraFeaturePolicy.isCompatibleWith(provider.featurePolicy)
             }
             .mapValues { (_, key) -> key.id }
     }
@@ -462,13 +463,8 @@ class CameraXCameraSystem(
                             .map { (key, _) -> key.id }
                             .toSet()
 
-                        val lensDefaultCaptureSubModes = defaultCaptureSubModes
-                            .mapNotNull { (captureMode, key) ->
-                                key.id.takeIf { it in supportedCaptureSubModes }?.let {
-                                    captureMode to it
-                                }
-                            }
-                            .toMap()
+                        val lensDefaultCaptureSubModes = compatibleDefaultCaptureSubModes
+                            .filterValues { it in supportedCaptureSubModes }
 
                         val supportedImageFormatsBySubMode = buildMap {
                             for (subModeId in supportedCaptureSubModes) {

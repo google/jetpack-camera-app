@@ -2897,6 +2897,38 @@ class CameraXCameraSystemTest {
                 .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
             assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
         }
+
+    @Test
+    fun initialize_withHostPolicyExcludingDefaultCaptureMode_omitsItFromConstraints(): Unit =
+        runBlocking {
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.VIDEO_ONLY
+                ),
+                captureSubModeProvider = FakeCaptureSubModeProvider(),
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                ),
+                cameraFeaturePolicy = CameraFeaturePolicy(
+                    captureMode = SettingConfig(CaptureMode.VIDEO_ONLY, OptionVisibility.Hidden)
+                )
+            )
+
+            val constraints = cameraSystem.getSystemConstraints().value!!
+            assertThat(constraints.defaultCaptureSubModes).isEmpty()
+            for (lensConstraints in constraints.perLensConstraints.values) {
+                assertThat(lensConstraints.defaultCaptureSubModes).isEmpty()
+            }
+            var settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+
+            // Selecting a default for a disallowed capture mode is ignored.
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.defaultCaptureSubModeSelections)
+                .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        }
 }
 
 object FakeImagePostProcessorFeatureKey : ImagePostProcessorFeatureKey
