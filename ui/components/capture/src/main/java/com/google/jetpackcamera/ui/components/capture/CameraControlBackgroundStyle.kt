@@ -15,12 +15,14 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.snap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
@@ -79,42 +81,42 @@ internal val LocalCameraControlBackgroundStyle = compositionLocalOf {
 }
 
 /**
- * Returns the animation spec for a color that follows [LocalCameraControlBackgroundStyle], such
- * as an animated container color: [snap] until the control has shown a resolved style, and
- * [animationSpec] after that.
+ * Animates a color that follows [LocalCameraControlBackgroundStyle], such as a control's container
+ * or track color.
  *
- * While the style is [CameraControlBackgroundStyle.UNRESOLVED], containers are transparent. The
- * first resolved style replaces that at once, so that a control that appears doesn't fade its
- * container in from transparent. Later style changes, such as the viewfinder moving under the
- * control, animate with [animationSpec].
+ * While the style is [CameraControlBackgroundStyle.UNRESOLVED], containers are transparent. On the
+ * first composition with a resolved style, the returned state starts at [targetValue] immediately
+ * so the container draws on that frame without fading in or waiting an extra frame for an
+ * animation to snap. Later style changes, such as the viewfinder moving under the control, animate
+ * with [animationSpec].
  *
+ * @param targetValue The target color to animate to.
  * @param animationSpec The animation spec for changes after the first resolved style.
+ * @param label A label for animation tooling.
  */
 @Composable
-internal fun rememberCameraControlColorSpec(
-    animationSpec: AnimationSpec<Color>
-): AnimationSpec<Color> {
-    val style = LocalCameraControlBackgroundStyle.current
-    // Not snapshot state: it only selects the spec, and changing it must not recompose.
-    val tracker = remember { ResolvedStyleTracker() }
-    val spec = cameraControlColorSpec(animationSpec, tracker.hasShownResolvedStyle)
-    SideEffect {
-        if (style != CameraControlBackgroundStyle.UNRESOLVED) tracker.hasShownResolvedStyle = true
-    }
-    return spec
-}
-
-/**
- * Returns [animationSpec] if the control has shown a resolved background style, or [snap] if not.
- * See [rememberCameraControlColorSpec].
- *
- * @param animationSpec The animation spec for changes after the first resolved style.
- * @param hasShownResolvedStyle Whether the control has already shown a resolved style.
- */
-internal fun cameraControlColorSpec(
+internal fun animateCameraControlColorAsState(
+    targetValue: Color,
     animationSpec: AnimationSpec<Color>,
-    hasShownResolvedStyle: Boolean
-): AnimationSpec<Color> = if (hasShownResolvedStyle) animationSpec else snap()
+    label: String = "CameraControlColor"
+): State<Color> {
+    val style = LocalCameraControlBackgroundStyle.current
+    // Not snapshot state: it only tracks whether a resolved style has committed, and changing it
+    // must not recompose.
+    val tracker = remember { ResolvedStyleTracker() }
+    val hasResolved = tracker.hasShownResolvedStyle ||
+        style != CameraControlBackgroundStyle.UNRESOLVED
+    SideEffect {
+        if (hasResolved) tracker.hasShownResolvedStyle = true
+    }
+    return key(hasResolved) {
+        animateColorAsState(
+            targetValue = targetValue,
+            animationSpec = animationSpec,
+            label = label
+        )
+    }
+}
 
 /**
  * Records whether a control has shown a resolved background style.

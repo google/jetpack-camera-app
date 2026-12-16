@@ -183,13 +183,14 @@ class CameraControlRenderingTest {
     }
 
     @Test
-    fun background_firstResolvedStyle_appearsWithoutFading() {
+    fun background_firstResolvedStyle_appearsOnFirstMeasuredFrame() {
         targetBounds.value = COVERING_BOUNDS
         composeTestRule.mainClock.autoAdvance = false
         setRingInStyleProviderContent()
 
-        // A few frames for the measured style to apply; a fade would still be far from its end.
-        composeTestRule.mainClock.advanceTimeBy(SETTLE_FRAMES * FRAME_MILLIS)
+        // One frame after layout resolves the bounds, the background draws immediately without
+        // fading or waiting an extra frame for an animation to snap.
+        composeTestRule.mainClock.advanceTimeBy(FRAME_MILLIS)
 
         assertThat(centerColor().isCloseTo(Color.Black.copy(alpha = 0.6f).compositeOver(BACKDROP)))
             .isTrue()
@@ -240,10 +241,53 @@ class CameraControlRenderingTest {
         }
 
         showToggle = true
+        val samples = sampleEveryFrame(durationMillis = FADE_SAMPLE_MILLIS) {
+            toggleThumbColor() to toggleTrackColor()
+        }
+        val thumbSamples = samples.map { it.first }
+        val trackSamples = samples.map { it.second }
+
+        // The toggle draws its thumb on the frame it enters composition (while the slot measures);
+        // the track must resolve on the very next frame with no extra animation lag and no fade-in.
+        val thumbOnset = thumbSamples.onsetIndex(start = BACKDROP)
+        val trackOnset = trackSamples.onsetIndex(start = BACKDROP)
+        assertThat(trackOnset).isEqualTo(thumbOnset + 1)
+        assertThat(trackSamples[trackOnset].isCloseTo(trackSamples.last())).isTrue()
+        assertThat(trackSamples.last().isCloseTo(BACKDROP)).isFalse()
+    }
+
+    @Test
+    fun modeToggle_laterStyleChange_fades() {
+        targetBounds.value = Rect(0f, 0f, 1f, 1f)
+        setTestContent(disableAnimations = false) {
+            CompositionLocalProvider(LocalOverlapTargetBounds provides targetBounds) {
+                OverlapAwareStyleProvider {
+                    CaptureModeToggleButton(
+                        uiState = CaptureModeToggleUiState.Available(
+                            selectedCaptureMode = CaptureMode.IMAGE_ONLY,
+                            imageOnlyUiState =
+                            SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY),
+                            videoOnlyUiState =
+                            SingleSelectableUiState.SelectableUi(CaptureMode.VIDEO_ONLY)
+                        ),
+                        onChangeCaptureMode = {}
+                    )
+                }
+            }
+        }
+        val belowViewfinder = toggleTrackColor()
+
+        targetBounds.value = COVERING_BOUNDS
         val samples = sampleEveryFrame(durationMillis = FADE_SAMPLE_MILLIS) { toggleTrackColor() }
 
-        assertSnaps(samples, start = BACKDROP)
-        assertThat(samples.last().isCloseTo(BACKDROP)).isFalse()
+        val overViewfinder = Color.Black.copy(alpha = 0.6f).compositeOver(BACKDROP)
+        assertThat(
+            belowViewfinder.isCloseTo(Color.White.copy(alpha = 0.2f).compositeOver(BACKDROP))
+        )
+            .isTrue()
+        val onset = samples.onsetIndex(start = belowViewfinder)
+        assertThat(samples[onset].isCloseTo(overViewfinder)).isFalse()
+        assertThat(samples.last().isCloseTo(overViewfinder)).isTrue()
     }
 
     private fun setNucleusContent(disableAnimations: Boolean = false) {
@@ -310,7 +354,7 @@ class CameraControlRenderingTest {
     private fun sampleCenterEveryFrame(durationMillis: Long): List<Color> =
         sampleEveryFrame(durationMillis) { centerColor() }
 
-    private fun sampleEveryFrame(durationMillis: Long, sample: () -> Color): List<Color> =
+    private fun <T> sampleEveryFrame(durationMillis: Long, sample: () -> T): List<T> =
         List((durationMillis / FRAME_MILLIS).toInt()) {
             composeTestRule.mainClock.advanceTimeBy(FRAME_MILLIS)
             sample()
@@ -322,9 +366,13 @@ class CameraControlRenderingTest {
     private fun ringColor(): Color =
         pixel(x = ROOT_SIZE / 2, y = ROOT_SIZE / 2 - BUTTON_SIZE.toInt() / 2 + 1)
 
-    // A pixel inside the end of the mode toggle track, clear of its icon and thumb.
+    // A pixel inside the unselected end of the mode toggle track, clear of its icon and thumb.
     private fun toggleTrackColor(): Color =
         pixel(x = ROOT_SIZE / 2 + TOGGLE_TRACK_SAMPLE_OFFSET, y = ROOT_SIZE / 2)
+
+    // A pixel inside the selected start thumb of the mode toggle (checked = false), clear of icon.
+    private fun toggleThumbColor(): Color =
+        pixel(x = ROOT_SIZE / 2 - TOGGLE_THUMB_SAMPLE_OFFSET, y = ROOT_SIZE / 2)
 
     private fun pixel(x: Int, y: Int): Color =
         composeTestRule.onNodeWithTag(ROOT_TAG).captureToImage().toPixelMap()[x, y]
@@ -385,10 +433,12 @@ class CameraControlRenderingTest {
         const val BUTTON_SIZE = 100f
         const val FRAME_MILLIS = 16L
         const val FRAMES_AFTER_ONSET = 3
-        const val SETTLE_FRAMES = 3
 
         // The standard horizontal toggle track is 116 dp long; this is 6 dp inside its end.
         const val TOGGLE_TRACK_SAMPLE_OFFSET = 52
+
+        // Inside the selected start thumb (centered at -26 dp, radius 20 dp), clear of the icon.
+        const val TOGGLE_THUMB_SAMPLE_OFFSET = 40
         const val FADE_SAMPLE_MILLIS = 800L
         const val COLOR_TOLERANCE = 3f / 255f
         const val MONOTONIC_TOLERANCE = 2f / 255f

@@ -1028,11 +1028,9 @@ internal fun CaptureButtonRing(
 ) {
     val disableAnimations = LocalDisableAnimations.current
     val backgroundStyle = LocalCameraControlBackgroundStyle.current
-    val backgroundColor by animateColorAsState(
+    val backgroundColor by animateCameraControlColorAsState(
         targetValue = backgroundStyle.containerColor,
-        animationSpec = rememberCameraControlColorSpec(
-            if (disableAnimations) snap() else CaptureTokens.FastEffectsSpec
-        ),
+        animationSpec = if (disableAnimations) snap() else CaptureTokens.FastEffectsSpec,
         label = "backgroundColor"
     )
     val currentBorderWidth by rememberUpdatedState(borderWidth)

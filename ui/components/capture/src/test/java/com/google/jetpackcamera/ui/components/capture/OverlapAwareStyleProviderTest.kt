@@ -15,14 +15,16 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -186,15 +188,91 @@ class OverlapAwareStyleProviderTest {
     }
 
     @Test
-    fun cameraControlColorSpec_beforeResolvedStyle_snaps() {
-        assertThat(cameraControlColorSpec(tween(300), hasShownResolvedStyle = false))
-            .isEqualTo(snap<Color>())
+    fun animateCameraControlColor_firstResolvedStyle_appliesSynchronously() {
+        var style by mutableStateOf(CameraControlBackgroundStyle.UNRESOLVED)
+        var colorOnFirstResolvedComposition: Color? = null
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalCameraControlBackgroundStyle provides style) {
+                val color by animateCameraControlColorAsState(
+                    targetValue = style.containerColor,
+                    animationSpec = tween(300)
+                )
+                if (style != CameraControlBackgroundStyle.UNRESOLVED &&
+                    colorOnFirstResolvedComposition == null
+                ) {
+                    colorOnFirstResolvedComposition = color
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(colorOnFirstResolvedComposition).isNull()
+
+        style = CameraControlBackgroundStyle.WHITE_20
+        composeTestRule.waitForIdle()
+
+        // The very first composition with a resolved style must already carry the target color,
+        // without waiting an extra animation frame to snap.
+        assertThat(colorOnFirstResolvedComposition)
+            .isEqualTo(CameraControlBackgroundStyle.WHITE_20.containerColor)
     }
 
     @Test
-    fun cameraControlColorSpec_afterResolvedStyle_isGivenSpec() {
-        assertThat(cameraControlColorSpec(tween(300), hasShownResolvedStyle = true))
-            .isEqualTo(tween<Color>(300))
+    fun animateCameraControlColor_afterFirstResolvedStyle_animatesWithGivenSpec() {
+        var style by mutableStateOf(CameraControlBackgroundStyle.UNRESOLVED)
+        var latestColor = Color.Unspecified
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalCameraControlBackgroundStyle provides style) {
+                latestColor = animateCameraControlColorAsState(
+                    targetValue = style.containerColor,
+                    animationSpec = tween(300)
+                ).value
+            }
+        }
+        composeTestRule.waitForIdle()
+        style = CameraControlBackgroundStyle.WHITE_20
+        composeTestRule.waitForIdle()
+        assertThat(latestColor).isEqualTo(CameraControlBackgroundStyle.WHITE_20.containerColor)
+
+        composeTestRule.mainClock.autoAdvance = false
+        style = CameraControlBackgroundStyle.BLACK_60
+        Snapshot.sendApplyNotifications()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(150L)
+
+        assertThat(latestColor).isNotEqualTo(CameraControlBackgroundStyle.WHITE_20.containerColor)
+        assertThat(latestColor).isNotEqualTo(CameraControlBackgroundStyle.BLACK_60.containerColor)
+
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        assertThat(latestColor).isEqualTo(CameraControlBackgroundStyle.BLACK_60.containerColor)
+    }
+
+    @Test
+    fun animateCameraControlColor_initiallyResolved_animatesChanges() {
+        var targetColor by mutableStateOf(CameraControlBackgroundStyle.WHITE_20.containerColor)
+        var latestColor = Color.Unspecified
+
+        composeTestRule.setContent {
+            latestColor = animateCameraControlColorAsState(
+                targetValue = targetColor,
+                animationSpec = tween(300)
+            ).value
+        }
+        composeTestRule.waitForIdle()
+        assertThat(latestColor).isEqualTo(CameraControlBackgroundStyle.WHITE_20.containerColor)
+
+        composeTestRule.mainClock.autoAdvance = false
+        targetColor = CameraControlBackgroundStyle.BLACK_60.containerColor
+        Snapshot.sendApplyNotifications()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(150L)
+
+        assertThat(latestColor).isNotEqualTo(CameraControlBackgroundStyle.WHITE_20.containerColor)
+        assertThat(latestColor).isNotEqualTo(CameraControlBackgroundStyle.BLACK_60.containerColor)
+
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        assertThat(latestColor).isEqualTo(CameraControlBackgroundStyle.BLACK_60.containerColor)
     }
 
     @Test
