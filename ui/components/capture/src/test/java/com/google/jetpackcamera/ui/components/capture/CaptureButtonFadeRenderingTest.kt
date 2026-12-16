@@ -1,0 +1,359 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.google.jetpackcamera.ui.components.capture
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import com.google.common.truth.Truth.assertThat
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
+import kotlin.math.abs
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Checks how the capture button draws its visual-disable fade and its background style, by reading
+ * the rendered pixels frame by frame.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "mdpi")
+class CaptureButtonFadeRenderingTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private var uiState: CaptureButtonUiState by mutableStateOf(IMAGE_ONLY_IDLE)
+    private var isVisuallyDisabled by mutableStateOf(false)
+    private var targetBounds = mutableStateOf(Rect.Zero)
+
+    @Test
+    fun nucleus_visualDisable_fadesSlowlyAndMonotonically() {
+        setNucleusContent()
+        val enabled = centerColor()
+
+        isVisuallyDisabled = true
+        val samples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        val disabled = Color.Black.copy(alpha = 0.6f).compositeOver(BACKDROP)
+        assertThat(enabled.isCloseTo(Color.White)).isTrue()
+        assertThat(samples.last().isCloseTo(disabled)).isTrue()
+        assertMonotonic(samples.map { it.luminanceValue() }, decreasing = true)
+        assertFadesSlowly(samples, start = enabled, stop = disabled)
+    }
+
+    @Test
+    fun nucleus_visualEnable_fadesBackMonotonically() {
+        isVisuallyDisabled = true
+        setNucleusContent()
+
+        isVisuallyDisabled = false
+        val samples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        assertMonotonic(samples.map { it.luminanceValue() }, decreasing = false)
+        assertThat(samples.last().isCloseTo(Color.White)).isTrue()
+    }
+
+    @Test
+    fun nucleus_visualDisable_withAnimationsDisabled_snaps() {
+        setNucleusContent(disableAnimations = true)
+
+        val enabled = centerColor()
+        isVisuallyDisabled = true
+        val samples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        assertSnaps(samples, start = enabled)
+        assertThat(samples.last().isCloseTo(Color.Black.copy(alpha = 0.6f).compositeOver(BACKDROP)))
+            .isTrue()
+    }
+
+    @Test
+    fun nucleus_standardIdle_staysClearThroughFade() {
+        uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+        setNucleusContent()
+
+        isVisuallyDisabled = true
+        val disableSamples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+        isVisuallyDisabled = false
+        val enableSamples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        for (sample in disableSamples + enableSamples) {
+            assertThat(sample.isCloseTo(BACKDROP)).isTrue()
+        }
+    }
+
+    @Test
+    fun nucleus_disabledThenCapturing_keepsCapturingColor() {
+        isVisuallyDisabled = true
+        setNucleusContent()
+        val disabled = centerColor()
+
+        // A capture shows its progress instead of the disabled look; both use the same color.
+        uiState = CaptureButtonUiState.Enabled.Capturing(CaptureProgressUiState.Indeterminate)
+        isVisuallyDisabled = false
+        val samples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        for (sample in samples) {
+            assertThat(sample.isCloseTo(disabled)).isTrue()
+        }
+    }
+
+    @Test
+    fun ring_visualDisable_fadesSlowlyAndMonotonically() {
+        uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+        setCaptureButtonContent()
+        val enabled = ringColor()
+
+        uiState = CaptureButtonUiState.Enabled.Idle(
+            captureMode = CaptureMode.STANDARD,
+            isEnabled = false,
+            debounceVisualDisable = false
+        )
+        val samples = sampleEveryFrame(durationMillis = FADE_SAMPLE_MILLIS) { ringColor() }
+
+        val luminance = samples.map { it.luminanceValue() }
+        assertMonotonic(luminance, decreasing = true)
+        assertFadesSlowly(samples, start = enabled, stop = samples.last())
+        // The ring dims to 20% of the content color.
+        assertThat(luminance.last()).isLessThan(enabled.luminanceValue() - 0.3f)
+    }
+
+    @Test
+    fun ring_visualDisable_withAnimationsDisabled_snaps() {
+        uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+        setCaptureButtonContent(disableAnimations = true)
+        val enabled = ringColor()
+
+        uiState = CaptureButtonUiState.Enabled.Idle(
+            captureMode = CaptureMode.STANDARD,
+            isEnabled = false,
+            debounceVisualDisable = false
+        )
+        val samples = sampleEveryFrame(durationMillis = FADE_SAMPLE_MILLIS) { ringColor() }
+
+        assertSnaps(samples, start = enabled)
+    }
+
+    @Test
+    fun background_beforePositionIsKnown_isNotDrawn() {
+        targetBounds.value = COVERING_BOUNDS
+        composeTestRule.mainClock.autoAdvance = false
+        setRingInStyleProviderContent()
+
+        // The first frame precedes layout, so the style is unresolved and draws no background.
+        assertThat(centerColor().isCloseTo(BACKDROP)).isTrue()
+    }
+
+    @Test
+    fun background_firstResolvedStyle_appearsWithoutFading() {
+        targetBounds.value = COVERING_BOUNDS
+        composeTestRule.mainClock.autoAdvance = false
+        setRingInStyleProviderContent()
+
+        // A few frames for the measured style to apply; a fade would still be far from its end.
+        composeTestRule.mainClock.advanceTimeBy(SETTLE_FRAMES * FRAME_MILLIS)
+
+        assertThat(centerColor().isCloseTo(Color.Black.copy(alpha = 0.6f).compositeOver(BACKDROP)))
+            .isTrue()
+    }
+
+    @Test
+    fun background_laterStyleChange_fades() {
+        targetBounds.value = COVERING_BOUNDS
+        setRingInStyleProviderContent()
+        composeTestRule.mainClock.autoAdvance = false
+        val overViewfinder = centerColor()
+
+        targetBounds.value = Rect(0f, 0f, 1f, 1f)
+        val samples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        val belowViewfinder = Color.White.copy(alpha = 0.2f).compositeOver(BACKDROP)
+        assertThat(overViewfinder.isCloseTo(Color.Black.copy(alpha = 0.6f).compositeOver(BACKDROP)))
+            .isTrue()
+        // The first changed frame is between the two styles, and the new style follows.
+        val onset = samples.onsetIndex(start = overViewfinder)
+        assertThat(samples[onset].isCloseTo(belowViewfinder)).isFalse()
+        assertThat(samples.last().isCloseTo(belowViewfinder)).isTrue()
+    }
+
+    private fun setNucleusContent(disableAnimations: Boolean = false) {
+        setTestContent(disableAnimations) {
+            CaptureButtonNucleus(
+                captureButtonUiState = uiState,
+                isTapping = false,
+                captureButtonSize = BUTTON_SIZE,
+                isVisuallyDisabled = isVisuallyDisabled
+            )
+        }
+    }
+
+    private fun setCaptureButtonContent(disableAnimations: Boolean = false) {
+        setTestContent(disableAnimations) {
+            CaptureButton(
+                onImageCapture = {},
+                onStartRecording = {},
+                onStopRecording = {},
+                onLockVideoRecording = {},
+                onIncrementZoom = {},
+                captureButtonUiState = uiState,
+                captureButtonSize = BUTTON_SIZE
+            )
+        }
+    }
+
+    private fun setRingInStyleProviderContent() {
+        setTestContent(disableAnimations = false) {
+            CompositionLocalProvider(LocalOverlapTargetBounds provides targetBounds) {
+                OverlapAwareStyleProvider {
+                    CaptureButtonRing(
+                        captureButtonSize = BUTTON_SIZE,
+                        color = { Color.Transparent }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun setTestContent(disableAnimations: Boolean, content: @Composable () -> Unit) {
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalDisableAnimations provides disableAnimations,
+                LocalContentColor provides Color.White
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(ROOT_SIZE.dp)
+                        .background(BACKDROP)
+                        .testTag(ROOT_TAG),
+                    contentAlignment = Alignment.Center
+                ) {
+                    content()
+                }
+            }
+        }
+        if (composeTestRule.mainClock.autoAdvance) {
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.autoAdvance = false
+        }
+    }
+
+    private fun sampleCenterEveryFrame(durationMillis: Long): List<Color> =
+        sampleEveryFrame(durationMillis) { centerColor() }
+
+    private fun sampleEveryFrame(durationMillis: Long, sample: () -> Color): List<Color> =
+        List((durationMillis / FRAME_MILLIS).toInt()) {
+            composeTestRule.mainClock.advanceTimeBy(FRAME_MILLIS)
+            sample()
+        }
+
+    private fun centerColor(): Color = pixel(x = ROOT_SIZE / 2, y = ROOT_SIZE / 2)
+
+    // A pixel inside the 3 dp ring at the top of the button.
+    private fun ringColor(): Color =
+        pixel(x = ROOT_SIZE / 2, y = ROOT_SIZE / 2 - BUTTON_SIZE.toInt() / 2 + 1)
+
+    private fun pixel(x: Int, y: Int): Color =
+        composeTestRule.onNodeWithTag(ROOT_TAG).captureToImage().toPixelMap()[x, y]
+
+    private fun Color.isCloseTo(other: Color): Boolean = abs(red - other.red) <= COLOR_TOLERANCE &&
+        abs(green - other.green) <= COLOR_TOLERANCE &&
+        abs(blue - other.blue) <= COLOR_TOLERANCE
+
+    private fun Color.luminanceValue(): Float = (red + green + blue) / 3f
+
+    private fun progress(start: Float, stop: Float, value: Float): Float =
+        (value - start) / (stop - start)
+
+    /** Returns the index of the first sample that differs from [start]. */
+    private fun List<Color>.onsetIndex(start: Color): Int {
+        val onset = indexOfFirst { !it.isCloseTo(start) }
+        assertThat(onset).isAtLeast(0)
+        return onset
+    }
+
+    /**
+     * Asserts that the samples change from [start] to [stop] with a fade slower than the fast
+     * effects spring, measured from the first changed frame so that the frames the change takes
+     * to reach the screen don't count.
+     */
+    private fun assertFadesSlowly(samples: List<Color>, start: Color, stop: Color) {
+        val onset = samples.onsetIndex(start)
+        assertThat(samples[onset].isCloseTo(stop)).isFalse()
+        // The fast effects spring would be 80% to 90% done 48 ms to 64 ms in; this fade is slower.
+        val progressAfterFrames = progress(
+            start = start.luminanceValue(),
+            stop = stop.luminanceValue(),
+            value = samples[onset + FRAMES_AFTER_ONSET].luminanceValue()
+        )
+        assertThat(progressAfterFrames).isGreaterThan(0.1f)
+        assertThat(progressAfterFrames).isLessThan(0.7f)
+    }
+
+    /** Asserts that the samples change from [start] to their final value in a single frame. */
+    private fun assertSnaps(samples: List<Color>, start: Color) {
+        val onset = samples.onsetIndex(start)
+        assertThat(samples[onset].isCloseTo(samples.last())).isTrue()
+    }
+
+    private fun assertMonotonic(values: List<Float>, decreasing: Boolean) {
+        values.zipWithNext().forEach { (previous, next) ->
+            if (decreasing) {
+                assertThat(next).isAtMost(previous + MONOTONIC_TOLERANCE)
+            } else {
+                assertThat(next).isAtLeast(previous - MONOTONIC_TOLERANCE)
+            }
+        }
+    }
+
+    private companion object {
+        const val ROOT_TAG = "CaptureButtonFadeRoot"
+        const val ROOT_SIZE = 200
+        const val BUTTON_SIZE = 100f
+        const val FRAME_MILLIS = 16L
+        const val FRAMES_AFTER_ONSET = 3
+        const val SETTLE_FRAMES = 3
+        const val FADE_SAMPLE_MILLIS = 800L
+        const val COLOR_TOLERANCE = 3f / 255f
+        const val MONOTONIC_TOLERANCE = 2f / 255f
+        val BACKDROP = Color(0xFF808080)
+        val COVERING_BOUNDS = Rect(-10_000f, -10_000f, 10_000f, 10_000f)
+        val IMAGE_ONLY_IDLE: CaptureButtonUiState =
+            CaptureButtonUiState.Enabled.Idle(CaptureMode.IMAGE_ONLY)
+    }
+}

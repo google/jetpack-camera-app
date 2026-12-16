@@ -47,25 +47,6 @@ class CaptureButtonVisualDisableFadeTest {
     }
 
     @Test
-    fun captureButtonRingColor_whenEnabled_isEnabledColor() {
-        assertThat(captureButtonRingColor(enabledColor = Color.White, visualDisableFraction = 0f))
-            .isEqualTo(Color.White)
-    }
-
-    @Test
-    fun captureButtonRingColor_whenVisuallyDisabled_isDimmedEnabledColor() {
-        assertThat(captureButtonRingColor(enabledColor = Color.White, visualDisableFraction = 1f))
-            .isEqualTo(Color.White.copy(alpha = 0.2f))
-    }
-
-    @Test
-    fun captureButtonRingColor_whenTransparent_staysTransparent() {
-        assertThat(
-            captureButtonRingColor(enabledColor = Color.Transparent, visualDisableFraction = 1f)
-        ).isEqualTo(Color.Transparent)
-    }
-
-    @Test
     fun crossfadeVisualDisable_whenEnabled_isEnabledColor() {
         assertThat(
             crossfadeVisualDisable(
@@ -121,6 +102,70 @@ class CaptureButtonVisualDisableFadeTest {
 
             assertThat(shown.red).isAtMost(lightest + TOLERANCE)
         }
+    }
+
+    @Test
+    fun crossfadeVisualDisable_whiteToTranslucentBlack_opacityIsLinear() {
+        // Compositing the two layers instead would dip to 0.65 here.
+        val halfway = crossfadeVisualDisable(
+            enabledColor = Color.White,
+            disabledColor = DISABLED_NUCLEUS_COLOR,
+            visualDisableFraction = 0.5f
+        )
+
+        assertThat(halfway.alpha).isWithin(TOLERANCE).of(0.8f)
+    }
+
+    @Test
+    fun crossfadeVisualDisable_overBackground_isLinearBetweenEnds() {
+        val background = Color(red = 0.3f, green = 0.5f, blue = 0.7f)
+        val pairs = listOf(
+            Color.White to DISABLED_NUCLEUS_COLOR,
+            Color.White.copy(alpha = 0f) to DISABLED_NUCLEUS_COLOR,
+            CaptureTokens.RecordingRed to DISABLED_NUCLEUS_COLOR,
+            Color.White to Color.White.copy(alpha = 0.2f)
+        )
+        for ((enabledColor, disabledColor) in pairs) {
+            val start = enabledColor.compositeOver(background)
+            val stop = disabledColor.compositeOver(background)
+            for (step in 0..10) {
+                val fraction = step / 10f
+                val shown = crossfadeVisualDisable(enabledColor, disabledColor, fraction)
+                    .compositeOver(background)
+
+                assertThat(shown.red)
+                    .isWithin(TOLERANCE).of(start.red + (stop.red - start.red) * fraction)
+                assertThat(shown.green)
+                    .isWithin(TOLERANCE).of(start.green + (stop.green - start.green) * fraction)
+                assertThat(shown.blue)
+                    .isWithin(TOLERANCE).of(start.blue + (stop.blue - start.blue) * fraction)
+            }
+        }
+    }
+
+    @Test
+    fun crossfadeVisualDisable_equalColors_staysUnchanged() {
+        // A visually disabled nucleus that starts capturing keeps the same translucent black.
+        for (step in 0..10) {
+            assertThat(
+                crossfadeVisualDisable(
+                    enabledColor = DISABLED_NUCLEUS_COLOR,
+                    disabledColor = DISABLED_NUCLEUS_COLOR,
+                    visualDisableFraction = step / 10f
+                )
+            ).isEqualTo(DISABLED_NUCLEUS_COLOR)
+        }
+    }
+
+    @Test
+    fun crossfadeVisualDisable_bothTransparent_isTransparent() {
+        assertThat(
+            crossfadeVisualDisable(
+                enabledColor = Color.White.copy(alpha = 0f),
+                disabledColor = Color.Black.copy(alpha = 0f),
+                visualDisableFraction = 0.5f
+            )
+        ).isEqualTo(Color.Transparent)
     }
 
     @Test
