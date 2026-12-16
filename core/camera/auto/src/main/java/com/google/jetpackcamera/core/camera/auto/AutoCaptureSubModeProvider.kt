@@ -23,12 +23,14 @@ import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.concurrent.futures.await
+import androidx.lifecycle.asFlow
 import com.google.jetpackcamera.core.camera.submode.CameraSessionBinding
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeDescriptor
 import com.google.jetpackcamera.model.CaptureSubModeIndicator
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.NONE_EFFECT_ID
@@ -39,10 +41,20 @@ import com.google.jetpackcamera.settings.model.CameraSystemConstraints
 import com.google.jetpackcamera.settings.model.OptionVisibility
 import com.google.jetpackcamera.settings.model.SettingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "AutoSubModeProvider"
+
+// How long the Auto extension must stay in a mode before that mode is reported, so that the
+// capture button icon doesn't flicker while the scene is near a threshold.
+internal const val VARIANT_STABLE_MILLIS = 500L
 
 /**
  * [CaptureSubModeProvider] for the Auto CameraX extension under [CaptureMode.IMAGE_ONLY].
@@ -59,7 +71,14 @@ class AutoCaptureSubModeProvider internal constructor(
         { cameraProvider ->
             ExtensionsManager.getInstanceAsync(applicationContext, cameraProvider).await()
         },
-    private val compatibleCameraEffects: Set<CameraEffectId> = emptySet()
+    private val compatibleCameraEffects: Set<CameraEffectId> = emptySet(),
+    private val currentExtensionModes: (ExtensionsManager, CameraInfo) -> Flow<Int>? =
+        { extensionsManager, cameraInfo ->
+            extensionsManager.getCameraExtensionsInfo(cameraInfo)
+                .takeIf { it.isCurrentExtensionModeAvailable }
+                ?.currentExtensionMode
+                ?.asFlow()
+        }
 ) : CaptureSubModeProvider {
 
     /**
@@ -94,7 +113,21 @@ class AutoCaptureSubModeProvider internal constructor(
         quickSettingsTitleResId = R.string.quick_settings_title_auto_settings,
         indicator = CaptureSubModeIndicator(
             iconResId = R.drawable.ic_auto_mode_indicator,
-            contentDescriptionResId = R.string.auto_mode_indicator_description
+            contentDescriptionResId = R.string.auto_mode_indicator_description,
+            variants = mapOf(
+                AUTO_NIGHT_VARIANT_ID to CaptureSubModeIndicator(
+                    iconResId = R.drawable.ic_auto_mode_night_indicator,
+                    contentDescriptionResId = R.string.auto_mode_night_indicator_description
+                ),
+                AUTO_BOKEH_VARIANT_ID to CaptureSubModeIndicator(
+                    iconResId = R.drawable.ic_auto_mode_bokeh_indicator,
+                    contentDescriptionResId = R.string.auto_mode_bokeh_indicator_description
+                ),
+                AUTO_FACE_RETOUCH_VARIANT_ID to CaptureSubModeIndicator(
+                    iconResId = R.drawable.ic_auto_mode_face_retouch_indicator,
+                    contentDescriptionResId = R.string.auto_mode_face_retouch_indicator_description
+                )
+            )
         )
     )
 
@@ -154,6 +187,35 @@ class AutoCaptureSubModeProvider internal constructor(
     ): Boolean = super.isCompatibleWith(settings, systemConstraints, externalCaptureMode) &&
         externalCaptureMode != ExternalCaptureMode.VideoCapture
 
+    /**
+     * Reports the mode that the Auto extension uses while it runs, when the device reports it.
+     *
+     * Night, Bokeh and Face retouch are reported as [AUTO_NIGHT_VARIANT_ID],
+     * [AUTO_BOKEH_VARIANT_ID] and [AUTO_FACE_RETOUCH_VARIANT_ID]. HDR is Auto's default
+     * processing, so it is reported as `null`, like Auto itself. A mode is reported only after the
+     * extension has used it for [VARIANT_STABLE_MILLIS].
+     */
+    override fun activeVariant(cameraInfo: CameraInfo): Flow<CaptureSubModeVariantId?> = flow {
+        val extensionsManager = mutex.withLock { cachedExtensionsManager }
+        val modes = try {
+            extensionsManager?.let { currentExtensionModes(it, cameraInfo) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to observe the current Auto extension mode", e)
+            null
+        }
+        if (modes == null) {
+            emit(null)
+        } else {
+            emitAll(
+                modes.map { it.toAutoVariant() }
+                    .distinctUntilChanged()
+                    .debounce(VARIANT_STABLE_MILLIS)
+            )
+        }
+    }
+
     override val sessionBinding =
         CameraSessionBinding.SingleCamera { cameraProvider, baseSelector ->
             val extensionsManager = getExtensionsManager(cameraProvider)
@@ -162,4 +224,11 @@ class AutoCaptureSubModeProvider internal constructor(
             }
             enableAutoSelector(extensionsManager, baseSelector)
         }
+}
+
+private fun Int.toAutoVariant(): CaptureSubModeVariantId? = when (this) {
+    ExtensionMode.NIGHT -> AUTO_NIGHT_VARIANT_ID
+    ExtensionMode.BOKEH -> AUTO_BOKEH_VARIANT_ID
+    ExtensionMode.FACE_RETOUCH -> AUTO_FACE_RETOUCH_VARIANT_ID
+    else -> null
 }

@@ -21,4 +21,10 @@
     <string name="quick_settings_title_auto_settings">Auto settings</string>
     <!-- Accessibility description of the sparkle icon shown while photos are taken with the Auto camera extension. Screen readers read it for the icon in the indicator row at the top of the preview screen, or announce it as the state of the capture button when the icon is drawn on the button. Describes the current state, not a command. [CHAR LIMIT=NONE] -->
     <string name="auto_mode_indicator_description">Auto mode on</string>
+    <!-- Accessibility description of the crescent moon icon drawn on the capture button while the Auto camera extension has switched to its Night mode, which it does on its own in low light. Screen readers announce it as the state of the capture button. Describes the current state, not a command. [CHAR LIMIT=NONE] -->
+    <string name="auto_mode_night_indicator_description">Auto mode on, using Night</string>
+    <!-- Accessibility description of the icon drawn on the capture button while the Auto camera extension has switched to its Bokeh mode, which keeps the subject sharp and blurs the background. The extension picks this mode on its own. Screen readers announce it as the state of the capture button. Describes the current state, not a command. [CHAR LIMIT=NONE] -->
+    <string name="auto_mode_bokeh_indicator_description">Auto mode on, using Bokeh</string>
+    <!-- Accessibility description of the icon drawn on the capture button while the Auto camera extension has switched to its Face retouch mode, which smooths skin in photos of people. The extension picks this mode on its own. Screen readers announce it as the state of the capture button. Describes the current state, not a command. [CHAR LIMIT=NONE] -->
+    <string name="auto_mode_face_retouch_indicator_description">Auto mode on, using Face retouch</string>
 </resources>
