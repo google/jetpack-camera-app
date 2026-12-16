@@ -156,6 +156,50 @@ class AutoCaptureSubModeProviderTest {
     }
 
     @Test
+    fun activeVariant_whenCurrentModeQueryThrows_reportsNoVariant() = runTest {
+        val throwingProvider = AutoCaptureSubModeProvider(
+            applicationContext = context,
+            isAutoAvailable = { _, _ -> true },
+            enableAutoSelector = { _, selector -> selector },
+            currentExtensionModes = { _, _ -> throw IllegalStateException("Mode failure") }
+        )
+        val cameraInfo = fakeCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        assertThat(
+            throwingProvider.isSupported(
+                context,
+                ProcessCameraProvider.awaitInstance(context),
+                cameraInfo
+            )
+        ).isTrue()
+
+        assertThat(throwingProvider.activeVariant(cameraInfo).toList()).containsExactly(null)
+    }
+
+    @Test
+    fun activeVariant_whenCurrentModeQueryCancelled_rethrowsCancellationException() = runTest {
+        val cancellingProvider = AutoCaptureSubModeProvider(
+            applicationContext = context,
+            isAutoAvailable = { _, _ -> true },
+            enableAutoSelector = { _, selector -> selector },
+            currentExtensionModes = { _, _ -> throw CancellationException("Cancelled") }
+        )
+        val cameraInfo = fakeCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        assertThat(
+            cancellingProvider.isSupported(
+                context,
+                ProcessCameraProvider.awaitInstance(context),
+                cameraInfo
+            )
+        ).isTrue()
+
+        val exception = assertSuspendingThrows<CancellationException> {
+            cancellingProvider.activeVariant(cameraInfo).toList()
+        }
+
+        assertThat(exception).hasMessageThat().isEqualTo("Cancelled")
+    }
+
+    @Test
     fun activeVariant_mapsStableExtensionModesToVariants() = runTest {
         val currentMode = MutableStateFlow(ExtensionMode.AUTO)
         val reportingProvider = AutoCaptureSubModeProvider(

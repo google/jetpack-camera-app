@@ -72,6 +72,7 @@ import com.google.jetpackcamera.model.CameraEffectTarget
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeDescriptor
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
@@ -107,8 +108,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.transform
@@ -2640,6 +2644,40 @@ class CameraXCameraSystemTest {
         }
 
     @Test
+    fun runCamera_withActiveSubMode_mirrorsReportedVariantUntilSubModeEnds(): Unit = runBlocking {
+        val reportedVariant = MutableStateFlow<CaptureSubModeVariantId?>(null)
+        val nightVariant = CaptureSubModeVariantId("night")
+        val cameraSystem = createAndInitCameraXCameraSystem(
+            appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                captureMode = CaptureMode.IMAGE_ONLY
+            ),
+            captureSubModeProvider = FakeCaptureSubModeProvider(
+                activeVariants = reportedVariant
+            )
+        )
+        cameraSystem.startCameraAndWaitUntilRunning()
+
+        cameraSystem.setCaptureSubMode(FAKE_CAPTURE_SUB_MODE_ID)
+        reportedVariant.value = nightVariant
+
+        val mirrored = withTimeoutOrNull(CAMERA_START_TIMEOUT_MS) {
+            cameraSystem.getCurrentCameraState().first {
+                it.activeCaptureSubModeVariant == nightVariant
+            }
+        }
+        assertThat(mirrored).isNotNull()
+
+        cameraSystem.setCaptureSubMode(CaptureSubModeId.DEFAULT)
+
+        val cleared = withTimeoutOrNull(CAMERA_START_TIMEOUT_MS) {
+            cameraSystem.getCurrentCameraState().first {
+                it.isCameraRunning && it.activeCaptureSubModeVariant == null
+            }
+        }
+        assertThat(cleared).isNotNull()
+    }
+
+    @Test
     fun runCamera_back_setsIsPreviewLandscapeMatchingSensorOrientation(): Unit = runBlocking {
         assertIsPreviewLandscapeMatchesSensorOrientation(LensFacing.BACK)
     }
@@ -2958,6 +2996,7 @@ private class FakeCaptureSubModeProvider(
     private val supportedLenses: Set<LensFacing> = setOf(LensFacing.FRONT, LensFacing.BACK),
     private val isCompatiblePredicate: (CameraAppSettings) -> Boolean = { true },
     private val isExternalCaptureModeCompatible: (ExternalCaptureMode) -> Boolean = { true },
+    private val activeVariants: Flow<CaptureSubModeVariantId?> = flowOf(null),
     override val sessionBinding: CameraSessionBinding =
         CameraSessionBinding.SingleCamera { _, baseSelector -> baseSelector }
 ) : CaptureSubModeProvider {
@@ -2980,6 +3019,9 @@ private class FakeCaptureSubModeProvider(
     ): Boolean = super.isCompatibleWith(settings, systemConstraints, externalCaptureMode) &&
         isCompatiblePredicate(settings) &&
         isExternalCaptureModeCompatible(externalCaptureMode)
+
+    override fun activeVariant(cameraInfo: CameraInfo): Flow<CaptureSubModeVariantId?> =
+        activeVariants
 }
 
 class FakeImagePostProcessor(val shouldError: Boolean = false) : ImagePostProcessor {
