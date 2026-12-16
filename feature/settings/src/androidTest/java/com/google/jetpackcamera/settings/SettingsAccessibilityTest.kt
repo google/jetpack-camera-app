@@ -40,9 +40,11 @@ import com.google.jetpackcamera.core.location.testing.FakeLocationProvider
 import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
 import com.google.jetpackcamera.settings.testing.FakeConstraintsRepository
 import com.google.jetpackcamera.settings.testing.FakeSettingsDataSource
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_BUILD_INFO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_DARK_MODE_TAG
 import com.google.jetpackcamera.settings.ui.CLOSE_BUTTON
+import com.google.jetpackcamera.settings.ui.CONTAINER_BUILD_INFO_PAGE_TAG
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
 import com.google.jetpackcamera.settings.ui.PreviewBuildInfo
 import com.google.jetpackcamera.settings.ui.theme.SettingsPreviewTheme
@@ -84,6 +86,7 @@ class SettingsAccessibilityTest {
     fun settingsScreen_andPopupDialogs_meetAccessibilityChecks() {
         val viewModel = createSettingsViewModel()
         val buildInfo = PreviewBuildInfo.gitHubCi
+        val buildInfoPageStatus = mutableStateOf(false)
         val grantedPermissions = FakeMultiplePermissionsState(
             permissions = listOf(
                 FakePermissionState(Manifest.permission.CAMERA, PermissionStatus.Granted),
@@ -121,12 +124,14 @@ class SettingsAccessibilityTest {
                     viewModel = viewModel,
                     onOpenAppSettings = {},
                     permissionStates = grantedPermissions,
+                    buildInfoPageStatus = buildInfoPageStatus,
                     appSettingsSlot = {
                         DefaultAppSettings(
                             buildInfo = buildInfo,
                             viewModel = viewModel,
                             rememberLocationPermissionsState = { grantedLocationPermissions },
-                            onOpenAppSettings = {}
+                            onOpenAppSettings = {},
+                            onOpenBuildInfo = { buildInfoPageStatus.value = true }
                         )
                     }
                 )
@@ -155,6 +160,13 @@ class SettingsAccessibilityTest {
         composeTestRule.onNodeWithTag(CLOSE_BUTTON).assertIsDisplayed()
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
         composeTestRule.onNodeWithTag(CLOSE_BUTTON).performClick()
+
+        // Open the build information page from the Version row and verify its rows and actions
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG)
+            .performScrollTo()
+            .performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }
 
     @Test

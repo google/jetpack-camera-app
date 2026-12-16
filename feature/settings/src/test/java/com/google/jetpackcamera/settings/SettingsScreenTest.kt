@@ -22,9 +22,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
@@ -454,6 +458,56 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
         composeTestRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun defaultAppSettings_whileBuildInfoLoads_versionRowIsNotClickable() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            Column {
+                DefaultAppSettings(
+                    buildInfo = null,
+                    viewModel = settingsViewModel,
+                    rememberLocationPermissionsState = {
+                        locationPermissionStates(PermissionStatus.Granted)
+                    },
+                    onOpenBuildInfo = {}
+                )
+            }
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun settingsScreen_keepsSlotStateWhileBuildInfoPageIsShown() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi,
+                appSettingsSlot = { openBuildInfo ->
+                    var count by rememberSaveable { mutableIntStateOf(0) }
+                    Button(onClick = { count++ }) { Text("Count $count") }
+                    Button(onClick = openBuildInfo) { Text("Custom about") }
+                }
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithText("Count 0").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Custom about").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(BACK_BUTTON).performClick()
+
+        composeTestRule.onNodeWithText("Count 1").assertExists()
     }
 
     @Test
