@@ -44,6 +44,7 @@ import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_DARK_MODE_TAG
 import com.google.jetpackcamera.settings.ui.CLOSE_BUTTON
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
+import com.google.jetpackcamera.settings.ui.PreviewBuildInfo
 import com.google.jetpackcamera.settings.ui.theme.SettingsPreviewTheme
 import java.util.Optional
 import org.junit.Before
@@ -82,7 +83,7 @@ class SettingsAccessibilityTest {
     @Test
     fun settingsScreen_andPopupDialogs_meetAccessibilityChecks() {
         val viewModel = createSettingsViewModel()
-        val versionInfo = VersionInfoHolder("1.0.0", "debug")
+        val buildInfo = PreviewBuildInfo.gitHubCi
         val grantedPermissions = FakeMultiplePermissionsState(
             permissions = listOf(
                 FakePermissionState(Manifest.permission.CAMERA, PermissionStatus.Granted),
@@ -115,14 +116,14 @@ class SettingsAccessibilityTest {
         composeTestRule.setContent {
             SettingsPreviewTheme {
                 SettingsScreen(
-                    versionInfo = versionInfo,
+                    buildInfo = buildInfo,
                     onNavigateBack = {},
                     viewModel = viewModel,
                     onOpenAppSettings = {},
                     permissionStates = grantedPermissions,
                     appSettingsSlot = {
                         DefaultAppSettings(
-                            versionInfo = versionInfo,
+                            buildInfo = buildInfo,
                             viewModel = viewModel,
                             rememberLocationPermissionsState = { grantedLocationPermissions },
                             onOpenAppSettings = {}

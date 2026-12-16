@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.MultiplePermissionsState
 import com.google.accompanist.permissions.PermissionState
@@ -35,15 +36,19 @@ import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
 import com.google.jetpackcamera.settings.testing.FakeConstraintsRepository
 import com.google.jetpackcamera.settings.testing.FakeSettingsDataSource
 import com.google.jetpackcamera.settings.ui.AspectRatioSetting
+import com.google.jetpackcamera.settings.ui.BACK_BUTTON
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_1_1_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_3_4_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_TAG
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CANCEL_TAG
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CONFIRM_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_BUILD_INFO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_LOCATION_TAG
+import com.google.jetpackcamera.settings.ui.CONTAINER_BUILD_INFO_PAGE_TAG
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
 import com.google.jetpackcamera.settings.ui.LocationSetting
+import com.google.jetpackcamera.settings.ui.PreviewBuildInfo
 import java.util.Optional
 import org.junit.Rule
 import org.junit.Test
@@ -92,7 +97,7 @@ class SettingsScreenTest {
             // DefaultAppSettings emits sibling rows, so it needs a layout parent.
             Column {
                 DefaultAppSettings(
-                    versionInfo = VersionInfoHolder("1.0", "debug"),
+                    buildInfo = PreviewBuildInfo.gitHubCi,
                     viewModel = settingsViewModel,
                     rememberLocationPermissionsState = { onPermissionsResult ->
                         locationPermissionsResult = onPermissionsResult
@@ -369,6 +374,29 @@ class SettingsScreenTest {
             AspectRatio.ONE_ONE,
             AspectRatio.NINE_SIXTEEN
         ).inOrder()
+    }
+
+    @Test
+    fun settingsScreen_versionRow_opensAndClosesBuildInfoPage() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(BACK_BUTTON).performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
+        // The settings list keeps its scroll position, so the row is still on screen.
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).assertIsDisplayed()
     }
 }
 

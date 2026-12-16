@@ -61,7 +61,7 @@ Pixel 8 (API 34) emulators which can be used to run instrumentation tests with:
 `$ ./gradlew pixel2Api28StableDebugAndroidTest` and
 `$ ./gradlew pixel8Api34StableDebugAndroidTest`
 
-# Versioning 🏷️
+# Versioning and Reporting Issues 🏷️
 
 The app version follows [Semantic Versioning](https://semver.org/) and has the form
 `<major>.<minor>.<revision>`, for example `1.0.393`. The major and minor version are set in
@@ -79,7 +79,13 @@ Some builds use a different form:
   `<major>.<minor>.0-unknown` and version code 1.
 * Builds with uncommitted changes append `+modified`, for example `1.0.393+modified`.
 
-The version name of an installed build can be read with
+When reporting an issue, include the build information of the app:
+
+1. Open **Settings** and select **Version** in the **About** section.
+2. Select **Copy build info** and paste the copied text into the report. It contains the build ID,
+   the commit, the CameraX version, and the device and Android version.
+
+The version name of an installed build can also be read with
 `adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
 
 # Features ✨🧰✨

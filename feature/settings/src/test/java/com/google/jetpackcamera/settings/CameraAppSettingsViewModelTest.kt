@@ -67,6 +67,7 @@ import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FLASH_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG
 import com.google.jetpackcamera.settings.ui.FlashModeSetting
+import com.google.jetpackcamera.settings.ui.PreviewBuildInfo
 import com.google.jetpackcamera.settings.ui.SingleChoiceSelector
 import java.util.Optional
 import kotlinx.coroutines.Dispatchers
@@ -1014,9 +1015,9 @@ internal class CameraAppSettingsViewModelTest {
         )
         composeTestRule.setContent {
             SettingsScreen(
-                versionInfo = VersionInfoHolder(versionName = "1.0.0", buildType = "debug"),
                 onNavigateBack = {},
-                viewModel = viewModel
+                viewModel = viewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
             )
         }
         composeTestRule.onNodeWithTag(BTN_OPEN_DIALOG_SETTING_FLASH_TAG)
@@ -1036,9 +1037,9 @@ internal class CameraAppSettingsViewModelTest {
         )
         composeTestRule.setContent {
             SettingsScreen(
-                versionInfo = VersionInfoHolder(versionName = "1.0.0", buildType = "debug"),
                 onNavigateBack = {},
-                viewModel = viewModel
+                viewModel = viewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
             )
         }
         val mirrorSwitch =
@@ -1066,9 +1067,9 @@ internal class CameraAppSettingsViewModelTest {
         )
         composeTestRule.setContent {
             SettingsScreen(
-                versionInfo = VersionInfoHolder(versionName = "1.0.0", buildType = "debug"),
                 onNavigateBack = {},
-                viewModel = viewModel
+                viewModel = viewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
             )
         }
         composeTestRule.onNodeWithTag(BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG)
