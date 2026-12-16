@@ -16,6 +16,8 @@
 
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.android.legacy.kapt)
+    alias(libs.plugins.dagger.hilt.android)
 }
 
 android {
@@ -41,10 +43,25 @@ android {
     kotlin {
         jvmToolchain(17)
     }
+
+    @Suppress("UnstableApiUsage")
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 dependencies {
+    // Hilt
+    implementation(libs.dagger.hilt.android)
+    kapt(libs.dagger.hilt.compiler)
+
     // Testing
     testImplementation(libs.junit)
     testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+}
+
+kapt {
+    correctErrorTypes = true
 }
