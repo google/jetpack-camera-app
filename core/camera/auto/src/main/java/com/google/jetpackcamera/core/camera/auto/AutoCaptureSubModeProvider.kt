@@ -226,7 +226,7 @@ class AutoCaptureSubModeProvider internal constructor(
         }
 }
 
-private fun Int.toAutoVariant(): CaptureSubModeVariantId? = when (this) {
+private fun Int?.toAutoVariant(): CaptureSubModeVariantId? = when (this) {
     ExtensionMode.NIGHT -> AUTO_NIGHT_VARIANT_ID
     ExtensionMode.BOKEH -> AUTO_BOKEH_VARIANT_ID
     ExtensionMode.FACE_RETOUCH -> AUTO_FACE_RETOUCH_VARIANT_ID
