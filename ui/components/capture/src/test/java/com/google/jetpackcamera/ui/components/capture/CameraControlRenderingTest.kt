@@ -37,7 +37,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
 import kotlin.math.abs
 import org.junit.Rule
@@ -48,13 +50,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Checks how the capture button draws its visual-disable fade and its background style, by reading
+ * Checks how camera controls draw their visual-disable fade and their background style, by reading
  * the rendered pixels frame by frame.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "mdpi")
-class CaptureButtonFadeRenderingTest {
+class CameraControlRenderingTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
@@ -212,6 +214,38 @@ class CaptureButtonFadeRenderingTest {
         assertThat(samples.last().isCloseTo(belowViewfinder)).isTrue()
     }
 
+    @Test
+    fun modeToggle_appearingInEmptySlot_showsTrackWithoutFading() {
+        // Below the viewfinder, so the track takes the gray style once its position is known.
+        targetBounds.value = Rect(0f, 0f, 1f, 1f)
+        var showToggle by mutableStateOf(false)
+        setTestContent(disableAnimations = false) {
+            CompositionLocalProvider(LocalOverlapTargetBounds provides targetBounds) {
+                // The slot is empty, and so has no position, until the toggle appears.
+                OverlapAwareStyleProvider {
+                    if (showToggle) {
+                        CaptureModeToggleButton(
+                            uiState = CaptureModeToggleUiState.Available(
+                                selectedCaptureMode = CaptureMode.IMAGE_ONLY,
+                                imageOnlyUiState =
+                                SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY),
+                                videoOnlyUiState =
+                                SingleSelectableUiState.SelectableUi(CaptureMode.VIDEO_ONLY)
+                            ),
+                            onChangeCaptureMode = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        showToggle = true
+        val samples = sampleEveryFrame(durationMillis = FADE_SAMPLE_MILLIS) { toggleTrackColor() }
+
+        assertSnaps(samples, start = BACKDROP)
+        assertThat(samples.last().isCloseTo(BACKDROP)).isFalse()
+    }
+
     private fun setNucleusContent(disableAnimations: Boolean = false) {
         setTestContent(disableAnimations) {
             CaptureButtonNucleus(
@@ -288,6 +322,10 @@ class CaptureButtonFadeRenderingTest {
     private fun ringColor(): Color =
         pixel(x = ROOT_SIZE / 2, y = ROOT_SIZE / 2 - BUTTON_SIZE.toInt() / 2 + 1)
 
+    // A pixel inside the end of the mode toggle track, clear of its icon and thumb.
+    private fun toggleTrackColor(): Color =
+        pixel(x = ROOT_SIZE / 2 + TOGGLE_TRACK_SAMPLE_OFFSET, y = ROOT_SIZE / 2)
+
     private fun pixel(x: Int, y: Int): Color =
         composeTestRule.onNodeWithTag(ROOT_TAG).captureToImage().toPixelMap()[x, y]
 
@@ -342,12 +380,15 @@ class CaptureButtonFadeRenderingTest {
     }
 
     private companion object {
-        const val ROOT_TAG = "CaptureButtonFadeRoot"
+        const val ROOT_TAG = "CameraControlRenderingRoot"
         const val ROOT_SIZE = 200
         const val BUTTON_SIZE = 100f
         const val FRAME_MILLIS = 16L
         const val FRAMES_AFTER_ONSET = 3
         const val SETTLE_FRAMES = 3
+
+        // The standard horizontal toggle track is 116 dp long; this is 6 dp inside its end.
+        const val TOGGLE_TRACK_SAMPLE_OFFSET = 52
         const val FADE_SAMPLE_MILLIS = 800L
         const val COLOR_TOLERANCE = 3f / 255f
         const val MONOTONIC_TOLERANCE = 2f / 255f

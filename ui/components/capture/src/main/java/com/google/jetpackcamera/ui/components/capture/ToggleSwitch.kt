@@ -390,11 +390,15 @@ fun ToggleSwitch(
 
     val trackColorState: State<Color> = animateColorAsState(
         targetValue = trackColor,
-        animationSpec = if (disableAnimations) {
-            snap()
-        } else {
-            tween(durationMillis = ToggleSwitchTokens.ToggleAnimationDurationMillis)
-        },
+        // Inside an OverlapAwareStyleProvider, the track takes its first resolved container color
+        // at once instead of fading it in from transparent.
+        animationSpec = rememberCameraControlColorSpec(
+            if (disableAnimations) {
+                snap()
+            } else {
+                tween(durationMillis = ToggleSwitchTokens.ToggleAnimationDurationMillis)
+            }
+        ),
         label = "trackColor"
     )
     val thumbColorState: State<Color> = animateColorAsState(

@@ -15,6 +15,8 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -181,6 +183,18 @@ class OverlapAwareStyleProviderTest {
             .isEqualTo(Color.Transparent)
         assertThat(CameraControlBackgroundStyle.UNRESOLVED.disabledContainerColor)
             .isEqualTo(Color.Transparent)
+    }
+
+    @Test
+    fun cameraControlColorSpec_beforeResolvedStyle_snaps() {
+        assertThat(cameraControlColorSpec(tween(300), hasShownResolvedStyle = false))
+            .isEqualTo(snap<Color>())
+    }
+
+    @Test
+    fun cameraControlColorSpec_afterResolvedStyle_isGivenSpec() {
+        assertThat(cameraControlColorSpec(tween(300), hasShownResolvedStyle = true))
+            .isEqualTo(tween<Color>(300))
     }
 
     @Test

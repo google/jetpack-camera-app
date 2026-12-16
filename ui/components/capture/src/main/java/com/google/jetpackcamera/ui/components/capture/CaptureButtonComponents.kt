@@ -1028,21 +1028,13 @@ internal fun CaptureButtonRing(
 ) {
     val disableAnimations = LocalDisableAnimations.current
     val backgroundStyle = LocalCameraControlBackgroundStyle.current
-    // Not snapshot state: it only selects the spec, and changing it must not recompose.
-    val backgroundStyleTracker = remember { ResolvedStyleTracker() }
     val backgroundColor by animateColorAsState(
         targetValue = backgroundStyle.containerColor,
-        animationSpec = captureButtonBackgroundColorSpec(
-            disableAnimations = disableAnimations,
-            hasShownResolvedStyle = backgroundStyleTracker.hasShownResolvedStyle
+        animationSpec = rememberCameraControlColorSpec(
+            if (disableAnimations) snap() else CaptureTokens.FastEffectsSpec
         ),
         label = "backgroundColor"
     )
-    SideEffect {
-        if (backgroundStyle != CameraControlBackgroundStyle.UNRESOLVED) {
-            backgroundStyleTracker.hasShownResolvedStyle = true
-        }
-    }
     val currentBorderWidth by rememberUpdatedState(borderWidth)
     // Only recompose when the border appears or disappears, not on every animation frame.
     val showBorder by remember { derivedStateOf { currentBorderWidth() > 0.dp } }
@@ -1070,34 +1062,6 @@ internal fun CaptureButtonRing(
             )
         }
     }
-}
-
-/**
- * Records whether a control has shown a resolved background style.
- */
-private class ResolvedStyleTracker {
-    var hasShownResolvedStyle = false
-}
-
-/**
- * Returns the animation spec for changes of the capture button background color between
- * [CameraControlBackgroundStyle]s.
- *
- * Until the button has shown a resolved style, its background is transparent (see
- * [CameraControlBackgroundStyle.UNRESOLVED]), so the first resolved style appears with [snap]
- * instead of fading in. Later changes, such as the viewfinder moving under the button, fade with
- * [CaptureTokens.FastEffectsSpec].
- *
- * @param disableAnimations Whether animations are disabled, as with [LocalDisableAnimations].
- * @param hasShownResolvedStyle Whether the button has already shown a resolved style.
- */
-internal fun captureButtonBackgroundColorSpec(
-    disableAnimations: Boolean,
-    hasShownResolvedStyle: Boolean
-): AnimationSpec<Color> = if (disableAnimations || !hasShownResolvedStyle) {
-    snap()
-} else {
-    CaptureTokens.FastEffectsSpec
 }
 
 /**

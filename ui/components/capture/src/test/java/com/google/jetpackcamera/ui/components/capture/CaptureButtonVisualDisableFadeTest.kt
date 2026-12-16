@@ -188,36 +188,6 @@ class CaptureButtonVisualDisableFadeTest {
         assertThat(hidden.copy(alpha = 1f)).isEqualTo(visible.copy(alpha = 1f))
     }
 
-    @Test
-    fun captureButtonBackgroundColorSpec_beforeResolvedStyle_snaps() {
-        assertThat(
-            captureButtonBackgroundColorSpec(
-                disableAnimations = false,
-                hasShownResolvedStyle = false
-            )
-        ).isEqualTo(snap<Color>())
-    }
-
-    @Test
-    fun captureButtonBackgroundColorSpec_afterResolvedStyle_isFastEffectsSpec() {
-        assertThat(
-            captureButtonBackgroundColorSpec(
-                disableAnimations = false,
-                hasShownResolvedStyle = true
-            )
-        ).isEqualTo(CaptureTokens.FastEffectsSpec)
-    }
-
-    @Test
-    fun captureButtonBackgroundColorSpec_withAnimationsDisabled_snaps() {
-        assertThat(
-            captureButtonBackgroundColorSpec(
-                disableAnimations = true,
-                hasShownResolvedStyle = true
-            )
-        ).isEqualTo(snap<Color>())
-    }
-
     private companion object {
         val DISABLED_NUCLEUS_COLOR = Color.Black.copy(alpha = 0.6f)
         const val TOLERANCE = 0.01f
