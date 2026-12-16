@@ -19,6 +19,8 @@ import android.Manifest
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -403,6 +406,28 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
         // The settings list keeps its scroll position, so the row is still on screen.
         composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_customAppSettingsSlot_canOpenBuildInfoPage() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi,
+                appSettingsSlot = { openBuildInfo ->
+                    Button(onClick = openBuildInfo) { Text("Custom about") }
+                }
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithText("Custom about").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
     }
 
     @Test

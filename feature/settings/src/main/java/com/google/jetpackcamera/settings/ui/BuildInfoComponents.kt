@@ -83,13 +83,13 @@ private object Tokens {
  * Settings row that shows the version, origin, and build type of the app, and opens the build
  * information page when clicked.
  *
- * @param buildInfo The build information of the running app.
+ * @param buildInfo The build information of the running app, or `null` while it is loading.
  * @param onClick Called when the row is clicked, or `null` if the row only shows the version.
  * @param modifier Modifier for the row.
  */
 @Composable
 internal fun VersionSetting(
-    buildInfo: BuildInfo,
+    buildInfo: BuildInfo?,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
@@ -98,13 +98,15 @@ internal fun VersionSetting(
             .testTag(BTN_OPEN_BUILD_INFO_TAG)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         headlineContent = { Text(text = stringResource(id = R.string.version_info_title)) },
-        supportingContent = {
-            Text(
-                text = listOf(buildInfo.identity.versionName, originAndBuildType(buildInfo))
-                    .filter { it.isNotBlank() }
-                    .joinToString(separator = SUMMARY_SEPARATOR),
-                modifier = Modifier.testTag(TEXT_SETTING_APP_VERSION_TAG)
-            )
+        supportingContent = buildInfo?.let {
+            {
+                Text(
+                    text = listOf(it.identity.versionName, originAndBuildType(it))
+                        .filter { part -> part.isNotBlank() }
+                        .joinToString(separator = SUMMARY_SEPARATOR),
+                    modifier = Modifier.testTag(TEXT_SETTING_APP_VERSION_TAG)
+                )
+            }
         },
         trailingContent = if (onClick != null) {
             {

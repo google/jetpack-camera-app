@@ -16,16 +16,30 @@
 package com.google.jetpackcamera.settings
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.google.jetpackcamera.core.buildinfo.BuildInfo
 import com.google.jetpackcamera.core.buildinfo.BuildInfoRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
 
 /** Provides the [BuildInfo] shown in the About section and on the build information page. */
 @HiltViewModel
 class BuildInfoViewModel @Inject constructor(
     buildInfoRepository: BuildInfoRepository
 ) : ViewModel() {
-    /** The build information of the running app. */
-    val buildInfo: BuildInfo = buildInfoRepository.buildInfo
+    /**
+     * The build information of the running app, or `null` until it is loaded.
+     *
+     * The first access to [BuildInfoRepository.buildInfo] performs blocking I/O, so it is loaded off
+     * the main thread.
+     */
+    val buildInfo: StateFlow<BuildInfo?> = flow { emit(buildInfoRepository.buildInfo) }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, initialValue = null)
 }

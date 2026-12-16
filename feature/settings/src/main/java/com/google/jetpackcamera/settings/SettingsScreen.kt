@@ -111,11 +111,13 @@ private const val SETTINGS_PAGE_STATE_KEY = "SettingsPage"
  * @param onNavigateBack Callback when the user navigates back from settings.
  * @param viewModel The [SettingsViewModel] providing the settings state.
  * @param onOpenAppSettings Optional callback when user chooses to open system app settings.
- * @param buildInfo The [BuildInfo] shown in the About section and on the build information page.
+ * @param buildInfo The [BuildInfo] shown in the About section and on the build information page,
+ * or `null` while it is loading.
  * @param cameraSettingsSlot Slot for the camera settings section.
  * @param recordingSettingsSlot Slot for the recording settings section.
  * @param appSettingsSlot Slot for the general application settings section, or `null` for the
- * default section, whose Version row opens the build information page.
+ * default section, whose Version row opens the build information page. The slot receives a
+ * callback that opens the build information page.
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
@@ -123,14 +125,15 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
     onOpenAppSettings: (() -> Unit)? = null,
-    buildInfo: BuildInfo = hiltViewModel<BuildInfoViewModel>().buildInfo,
+    buildInfo: BuildInfo? = hiltViewModel<BuildInfoViewModel>().buildInfo.collectAsState().value,
     cameraSettingsSlot: @Composable () -> Unit = { DefaultCameraSettings(viewModel = viewModel) },
     recordingSettingsSlot: @Composable () -> Unit = {
         DefaultRecordingSettings(viewModel = viewModel)
     },
-    appSettingsSlot: (@Composable () -> Unit)? = null
+    appSettingsSlot: (@Composable (onOpenBuildInfo: () -> Unit) -> Unit)? = null
 ) {
     val buildInfoPageStatus = rememberSaveable { mutableStateOf(false) }
+    val openBuildInfoPage = remember(buildInfoPageStatus) { { buildInfoPageStatus.value = true } }
     SettingsScreen(
         buildInfo = buildInfo,
         onNavigateBack = onNavigateBack,
@@ -148,13 +151,17 @@ fun SettingsScreen(
         buildInfoPageStatus = buildInfoPageStatus,
         cameraSettingsSlot = cameraSettingsSlot,
         recordingSettingsSlot = recordingSettingsSlot,
-        appSettingsSlot = appSettingsSlot ?: {
-            DefaultAppSettings(
-                buildInfo = buildInfo,
-                viewModel = viewModel,
-                onOpenAppSettings = onOpenAppSettings,
-                onOpenBuildInfo = { buildInfoPageStatus.value = true }
-            )
+        appSettingsSlot = {
+            if (appSettingsSlot != null) {
+                appSettingsSlot(openBuildInfoPage)
+            } else {
+                DefaultAppSettings(
+                    buildInfo = buildInfo,
+                    viewModel = viewModel,
+                    onOpenAppSettings = onOpenAppSettings,
+                    onOpenBuildInfo = openBuildInfoPage
+                )
+            }
         }
     )
 }
@@ -163,7 +170,8 @@ fun SettingsScreen(
  * Settings screen with the build information page, which slides in below the shared top app bar
  * when the Version row is clicked.
  *
- * @param buildInfo The [BuildInfo] shown in the About section and on the build information page.
+ * @param buildInfo The [BuildInfo] shown in the About section and on the build information page,
+ * or `null` while it is loading.
  * @param onNavigateBack Callback when the user navigates back from settings.
  * @param permissionStates The permission states used by the settings that need permissions.
  * @param viewModel The [SettingsViewModel] providing the settings state.
@@ -176,7 +184,7 @@ fun SettingsScreen(
 @OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(
-    buildInfo: BuildInfo,
+    buildInfo: BuildInfo?,
     onNavigateBack: () -> Unit,
     permissionStates: MultiplePermissionsState,
     viewModel: SettingsViewModel = hiltViewModel(),
@@ -272,11 +280,14 @@ internal fun SettingsScreen(
             )
             val pageSemantics = Modifier.semantics { paneTitle = pageTitle }
             if (isBuildInfoPage) {
-                BuildInfoPage(
-                    buildInfo = buildInfo,
-                    snackbarHostState = snackbarHostState,
-                    modifier = pageSemantics
-                )
+                // The page can only be opened after the build information has loaded.
+                buildInfo?.let {
+                    BuildInfoPage(
+                        buildInfo = it,
+                        snackbarHostState = snackbarHostState,
+                        modifier = pageSemantics
+                    )
+                }
             } else {
                 settingsStateHolder.SaveableStateProvider(key = SETTINGS_PAGE_STATE_KEY) {
                     when (uiState) {
@@ -462,7 +473,7 @@ fun DefaultRecordingSettings(
 /**
  * Stateful wrapper for the default app settings section.
  *
- * @param buildInfo The [BuildInfo] shown in the About section.
+ * @param buildInfo The [BuildInfo] shown in the About section, or `null` while it is loading.
  * @param viewModel The [SettingsViewModel] providing the settings state.
  * @param rememberLocationPermissionsState Creates the [MultiplePermissionsState] for the location
  * permissions. Its argument must be called with the result of each location permission request.
@@ -473,7 +484,7 @@ fun DefaultRecordingSettings(
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun DefaultAppSettings(
-    buildInfo: BuildInfo,
+    buildInfo: BuildInfo?,
     viewModel: SettingsViewModel = hiltViewModel(),
     rememberLocationPermissionsState: @Composable (
         onPermissionsResult: (Map<String, Boolean>) -> Unit
@@ -590,7 +601,7 @@ fun DefaultAppSettings(
 /**
  * Stateless default app settings section.
  *
- * @param buildInfo The [BuildInfo] shown in the About section.
+ * @param buildInfo The [BuildInfo] shown in the About section, or `null` while it is loading.
  * @param enabledState The current [SettingsUiState.Enabled] state.
  * @param setDarkMode Callback to set the dark mode.
  * @param setLocationEnabled Callback to set whether location is enabled.
@@ -599,7 +610,7 @@ fun DefaultAppSettings(
  */
 @Composable
 fun DefaultAppSettings(
-    buildInfo: BuildInfo,
+    buildInfo: BuildInfo?,
     enabledState: SettingsUiState.Enabled,
     setDarkMode: (DarkMode) -> Unit,
     setLocationEnabled: (Boolean) -> Unit = {},
@@ -621,7 +632,11 @@ fun DefaultAppSettings(
 
     SectionHeader(title = stringResource(id = R.string.section_title_about))
 
-    VersionSetting(buildInfo = buildInfo, onClick = onOpenBuildInfo)
+    VersionSetting(
+        buildInfo = buildInfo,
+        // The build information page can only be opened once the build information has loaded.
+        onClick = onOpenBuildInfo?.takeIf { buildInfo != null }
+    )
 }
 
 /**

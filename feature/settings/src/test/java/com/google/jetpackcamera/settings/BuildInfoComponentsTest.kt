@@ -87,6 +87,18 @@ class BuildInfoComponentsTest {
     }
 
     @Test
+    fun versionSetting_whileLoading_showsNoVersionAndIsNotClickable() {
+        composeTestRule.setContent {
+            VersionSetting(buildInfo = null, onClick = null)
+        }
+
+        composeTestRule.onNodeWithTag(TEXT_SETTING_APP_VERSION_TAG, useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
     fun versionSetting_withoutClickHandler_isNotClickable() {
         composeTestRule.setContent {
             VersionSetting(buildInfo = PreviewBuildInfo.gitHubCi, onClick = null)
