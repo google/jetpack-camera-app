@@ -457,6 +457,55 @@ class PreviewViewModelTest {
     }
 
     @Test
+    fun defaultSubModeOverrideError_doesNotEnqueueSnackbar() = runTest(StandardTestDispatcher()) {
+        val defaultSubModeId = CaptureSubModeId("auto")
+        cameraSystem.setSystemConstraints(
+            TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to defaultSubModeId)
+            )
+        )
+        startCameraUntilRunning()
+
+        cameraSystem.setCurrentCameraState(
+            CameraState(
+                captureSubModeState = CaptureSubModeState.Error(
+                    subModeId = defaultSubModeId,
+                    error = IllegalStateException("Extension failed to bind")
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        assertThat(previewViewModel.snackBarUiState.value.snackBarQueue).isEmpty()
+    }
+
+    @Test
+    fun explicitlySelectedDefaultSubModeError_enqueuesErrorSnackbar() =
+        runTest(StandardTestDispatcher()) {
+            val defaultSubModeId = CaptureSubModeId("auto")
+            cameraSystem.setSystemConstraints(
+                TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                    defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to defaultSubModeId)
+                )
+            )
+            startCameraUntilRunning()
+            cameraSystem.setCaptureSubMode(defaultSubModeId)
+
+            cameraSystem.setCurrentCameraState(
+                CameraState(
+                    captureSubModeState = CaptureSubModeState.Error(
+                        subModeId = defaultSubModeId,
+                        error = IllegalStateException("Extension failed to bind")
+                    )
+                )
+            )
+            advanceUntilIdle()
+
+            val snackbarToShow = previewViewModel.snackBarUiState.value.snackBarQueue.peek()
+            assertThat(snackbarToShow?.cookie).startsWith("CaptureSubMode-")
+        }
+
+    @Test
     fun locationUpdates_withLocationProviderPresent_triggersUpdates() =
         runTest(StandardTestDispatcher()) {
             val fakeLocation = FakeLocationProvider()
