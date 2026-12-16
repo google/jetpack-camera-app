@@ -91,6 +91,7 @@ import com.google.jetpackcamera.settings.model.CameraSystemConstraints
 import com.google.jetpackcamera.settings.model.PolicyOverrides
 import com.google.jetpackcamera.settings.model.forCurrentLens
 import com.google.jetpackcamera.settings.model.permits
+import com.google.jetpackcamera.settings.model.withDefaultCaptureSubModeSelection
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
@@ -257,6 +258,15 @@ class CameraXCameraSystem(
         registeredSubModes.values.associate { it.key to it.provider }
     }
 
+    private val compatibleDefaultCaptureSubModes: Map<CaptureMode, CaptureSubModeId> by lazy {
+        defaultCaptureSubModes
+            .filterValues { key ->
+                val provider = registeredSubModes[key.id]?.provider ?: return@filterValues false
+                cameraFeaturePolicy.isCompatibleWith(provider.featurePolicy)
+            }
+            .mapValues { (_, key) -> key.id }
+    }
+
     // Could be improved by setting initial value only when camera is initialized
     private var currentCameraState =
         MutableStateFlow(CameraState(maxInFlightCaptures = maxInFlightCaptures))
@@ -360,6 +370,7 @@ class CameraXCameraSystem(
             availableLenses = availableCameraLenses,
             captureSubModeDescriptors = subModeDescriptors,
             captureSubModePolicies = subModePolicies,
+            defaultCaptureSubModes = compatibleDefaultCaptureSubModes,
             perLensConstraints = buildMap {
                 val availableCameraInfos = cameraProvider.availableCameraInfos
                 for (lensFacing in availableCameraLenses) {
@@ -1407,12 +1418,17 @@ class CameraXCameraSystem(
         registeredSubModes[activeCaptureSubModeId]?.provider?.featurePolicy
             ?.let(cameraFeaturePolicy::intersect)
 
-    private fun CameraAppSettings.defaultCaptureSubModeIdForLens(): CaptureSubModeId =
-        systemConstraints.forCurrentLens(this)
+    private fun CameraAppSettings.defaultCaptureSubModeIdForLens(): CaptureSubModeId {
+        val registeredDefault = systemConstraints.forCurrentLens(this)
             ?.defaultCaptureSubModes
             ?.get(captureMode)
-            ?.takeIf { (cameraLensFacing to it) !in failedDefaultSubModes }
+            ?: return CaptureSubModeId.DEFAULT
+        if (defaultCaptureSubModeSelections[captureMode] == CaptureSubModeId.DEFAULT) {
+            return CaptureSubModeId.DEFAULT
+        }
+        return registeredDefault.takeIf { (cameraLensFacing to it) !in failedDefaultSubModes }
             ?: CaptureSubModeId.DEFAULT
+    }
 
     /**
      * Returns the provider of [subModeId] if that sub-mode is registered, supported on the current
@@ -1572,6 +1588,27 @@ class CameraXCameraSystem(
     override suspend fun setCaptureSubMode(captureSubModeId: CaptureSubModeId) {
         currentSettings.update { old ->
             old?.copy(captureSubModeId = captureSubModeId)
+                ?.tryApplyCaptureSubModeConstraints()
+        }
+    }
+
+    override fun setDefaultCaptureSubMode(
+        captureMode: CaptureMode,
+        captureSubModeId: CaptureSubModeId?
+    ) {
+        if (captureSubModeId != null &&
+            captureSubModeId != CaptureSubModeId.DEFAULT &&
+            captureSubModeId != compatibleDefaultCaptureSubModes[captureMode]
+        ) {
+            Log.w(
+                TAG,
+                "Ignoring ${captureSubModeId.value}: it is not the registered, " +
+                    "policy-compatible default sub-mode for $captureMode"
+            )
+            return
+        }
+        currentSettings.update { old ->
+            old?.withDefaultCaptureSubModeSelection(captureMode, captureSubModeId)
                 ?.tryApplyCaptureSubModeConstraints()
         }
     }

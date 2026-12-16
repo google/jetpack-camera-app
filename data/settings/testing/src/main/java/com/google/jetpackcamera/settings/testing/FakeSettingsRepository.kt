@@ -17,6 +17,8 @@ package com.google.jetpackcamera.settings.testing
 
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
@@ -31,6 +33,7 @@ import com.google.jetpackcamera.settings.SettingsRepository
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
 import com.google.jetpackcamera.settings.model.DEFAULT_CAMERA_APP_SETTINGS
+import com.google.jetpackcamera.settings.model.withDefaultCaptureSubModeSelection
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -129,6 +132,15 @@ class FakeSettingsRepository(
     override suspend fun updateGridType(gridType: GridType) {
         _defaultCameraAppSettings.update {
             it.copy(gridType = gridType)
+        }
+    }
+
+    override suspend fun updateDefaultCaptureSubMode(
+        captureMode: CaptureMode,
+        captureSubModeId: CaptureSubModeId?
+    ) {
+        _defaultCameraAppSettings.update {
+            it.withDefaultCaptureSubModeSelection(captureMode, captureSubModeId)
         }
     }
 }

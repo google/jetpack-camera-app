@@ -62,7 +62,9 @@ sealed interface SettingsUiState {
         val videoQualityUiState: VideoQualityUiState,
         val audioUiState: AudioUiState,
         val locationUiState: LocationUiState,
-        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState
+        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState,
+        val defaultCaptureSubModeUiState: DefaultCaptureSubModeUiState =
+            DefaultCaptureSubModeUiState.Hidden
     ) : SettingsUiState
 }
 
@@ -270,6 +272,40 @@ sealed interface LowLightBoostPriorityUiState {
     ) : LowLightBoostPriorityUiState
 
     data class Disabled(val disabledRationale: DisabledRationale) : LowLightBoostPriorityUiState
+}
+
+/**
+ * Represents the UI state of the default capture sub-mode setting.
+ */
+sealed interface DefaultCaptureSubModeUiState {
+    /** No default capture sub-mode is registered in the application. */
+    data object Hidden : DefaultCaptureSubModeUiState
+
+    /**
+     * A default capture sub-mode is registered and supported on the current lens.
+     *
+     * @property isEnabled Whether the default capture sub-mode is enabled.
+     * @property subModeLabelResId The string resource ID for the sub-mode's display label.
+     */
+    data class Enabled(
+        val isEnabled: Boolean,
+        val subModeLabelResId: Int
+    ) : DefaultCaptureSubModeUiState
+
+    /**
+     * A default capture sub-mode is registered but unsupported on the device or current lens.
+     *
+     * @property isEnabled The value shown by the disabled switch. When only the current lens is
+     * unsupported, this is the saved preference, which still applies to lenses that support the
+     * sub-mode. When the device is unsupported, this is `false`.
+     * @property subModeLabelResId The string resource ID for the sub-mode's display label.
+     * @property disabledRationale The reason the setting is disabled.
+     */
+    data class Disabled(
+        val isEnabled: Boolean,
+        val subModeLabelResId: Int,
+        val disabledRationale: DisabledRationale
+    ) : DefaultCaptureSubModeUiState
 }
 
 // ////////////////////////////////////////////////////////////

@@ -21,6 +21,7 @@ import androidx.datastore.core.DataStoreFactory
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
@@ -181,6 +182,15 @@ class ProtoDataStoreSettingsDataSource(
     override suspend fun updateGridType(gridType: GridType) {
         jcaSettings.updateData { currentSettings ->
             currentSettings.copy { this.gridType = gridType.toProto() }
+        }
+    }
+
+    override suspend fun updateDefaultCaptureSubMode(
+        captureMode: CaptureMode,
+        captureSubModeId: CaptureSubModeId?
+    ) {
+        jcaSettings.updateData { currentSettings ->
+            currentSettings.withDefaultCaptureSubModeSelection(captureMode, captureSubModeId)
         }
     }
 

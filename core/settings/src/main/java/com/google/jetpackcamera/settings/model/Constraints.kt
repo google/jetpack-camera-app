@@ -49,12 +49,16 @@ import com.google.jetpackcamera.model.VideoQuality
  *                                     for all registered capture sub-modes.
  * @property captureSubModePolicies A map of [CaptureSubModeId] to the [CameraFeaturePolicy]
  *                                  enforced when that sub-mode is active.
+ * @property defaultCaptureSubModes A map of [CaptureMode] to the [CaptureSubModeId] registered as
+ *                                  the default sub-mode override for that capture mode, excluding
+ *                                  defaults incompatible with the host [CameraFeaturePolicy].
  */
 data class CameraSystemConstraints(
     val availableLenses: List<LensFacing> = emptyList(),
     val perLensConstraints: Map<LensFacing, CameraConstraints> = emptyMap(),
     val captureSubModeDescriptors: Map<CaptureSubModeId, CaptureSubModeDescriptor> = emptyMap(),
-    val captureSubModePolicies: Map<CaptureSubModeId, CameraFeaturePolicy> = emptyMap()
+    val captureSubModePolicies: Map<CaptureSubModeId, CameraFeaturePolicy> = emptyMap(),
+    val defaultCaptureSubModes: Map<CaptureMode, CaptureSubModeId> = emptyMap()
 ) {
     init {
         for ((id, policy) in captureSubModePolicies) {

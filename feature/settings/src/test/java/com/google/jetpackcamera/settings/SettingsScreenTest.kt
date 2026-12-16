@@ -21,9 +21,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.MultiplePermissionsState
 import com.google.accompanist.permissions.PermissionState
@@ -31,6 +35,10 @@ import com.google.accompanist.permissions.PermissionStatus
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.location.testing.FakeLocationProvider
 import com.google.jetpackcamera.model.AspectRatio
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeDescriptor
+import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.settings.model.CameraSystemConstraints
 import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
 import com.google.jetpackcamera.settings.testing.FakeConstraintsRepository
 import com.google.jetpackcamera.settings.testing.FakeSettingsDataSource
@@ -41,7 +49,9 @@ import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CANCEL_TAG
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CONFIRM_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO_TAG
+import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_LOCATION_TAG
+import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
 import com.google.jetpackcamera.settings.ui.LocationSetting
 import java.util.Optional
@@ -57,11 +67,13 @@ class SettingsScreenTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private fun createSettingsViewModel(): SettingsViewModel {
+    private fun createSettingsViewModel(
+        systemConstraints: CameraSystemConstraints = TYPICAL_SYSTEM_CONSTRAINTS
+    ): SettingsViewModel {
         val settingsRepository = LocalSettingsRepository(
             settingsDataSource = FakeSettingsDataSource()
         )
-        val constraintsRepository = FakeConstraintsRepository(TYPICAL_SYSTEM_CONSTRAINTS)
+        val constraintsRepository = FakeConstraintsRepository(systemConstraints)
         return SettingsViewModel(
             settingsRepository,
             constraintsRepository,
@@ -369,6 +381,86 @@ class SettingsScreenTest {
             AspectRatio.ONE_ONE,
             AspectRatio.NINE_SIXTEEN
         ).inOrder()
+    }
+
+    @Test
+    fun settingsScreen_defaultCaptureSubMode_hiddenWhenNoDefaultRegistered() {
+        val viewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                versionInfo = VersionInfoHolder("1.0", "debug"),
+                onNavigateBack = {},
+                viewModel = viewModel
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            viewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithTag(BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsScreen_defaultCaptureSubMode_togglesAndShowsOffSubtitle() {
+        val subModeId = CaptureSubModeId("test_default")
+        val viewModel = createSettingsViewModel(
+            systemConstraints = TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to subModeId),
+                captureSubModeDescriptors = mapOf(
+                    subModeId to CaptureSubModeDescriptor(
+                        id = subModeId,
+                        parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                        labelResId = R.string.settings_title
+                    )
+                ),
+                perLensConstraints = TYPICAL_SYSTEM_CONSTRAINTS.perLensConstraints.mapValues {
+                    it.value.copy(supportedCaptureSubModes = setOf(subModeId))
+                }
+            )
+        )
+        composeTestRule.setContent {
+            SettingsScreen(
+                versionInfo = VersionInfoHolder("1.0", "debug"),
+                onNavigateBack = {},
+                viewModel = viewModel
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            viewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        val toggle = composeTestRule.onNodeWithTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG)
+        toggle.performScrollTo().assertIsDisplayed().assertIsOn()
+        composeTestRule.onNodeWithText("Default to Settings Capture Mode")
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("Using Settings extension for default photo capture")
+            .assertIsDisplayed()
+
+        toggle.performClick()
+        composeTestRule.waitUntil(5_000) {
+            (viewModel.settingsUiState.value as? SettingsUiState.Enabled)
+                ?.defaultCaptureSubModeUiState == DefaultCaptureSubModeUiState.Enabled(
+                isEnabled = false,
+                subModeLabelResId = R.string.settings_title
+            )
+        }
+        toggle.assertIsOff()
+        composeTestRule.onNodeWithText("Not using Settings extension for default photo capture")
+            .assertIsDisplayed()
+
+        toggle.performClick()
+        composeTestRule.waitUntil(5_000) {
+            (viewModel.settingsUiState.value as? SettingsUiState.Enabled)
+                ?.defaultCaptureSubModeUiState == DefaultCaptureSubModeUiState.Enabled(
+                isEnabled = true,
+                subModeLabelResId = R.string.settings_title
+            )
+        }
+        toggle.assertIsOn()
     }
 }
 
