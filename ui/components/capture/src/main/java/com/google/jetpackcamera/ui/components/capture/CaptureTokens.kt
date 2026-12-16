@@ -46,6 +46,12 @@ internal object CaptureTokens {
     val FastEffectsSpec: FiniteAnimationSpec<Color> = MotionScheme.expressive().fastEffectsSpec()
 
     /**
+     * Material 3 Expressive fast effects spring, used for quick fades.
+     */
+    val FastEffectsAlphaSpec: FiniteAnimationSpec<Float> =
+        MotionScheme.expressive().fastEffectsSpec()
+
+    /**
      * Material 3 Expressive default effects spring, used for less prominent color transitions.
      */
     val DefaultEffectsSpec: FiniteAnimationSpec<Color> =
