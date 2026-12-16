@@ -169,6 +169,32 @@ class CaptureButtonVisualDisableFadeTest {
     }
 
     @Test
+    fun crossfadeVisualDisable_unspecifiedColor_actsAsTransparent() {
+        val disabled = Color.Black.copy(alpha = 0.6f)
+
+        assertThat(
+            crossfadeVisualDisable(
+                enabledColor = Color.Unspecified,
+                disabledColor = disabled,
+                visualDisableFraction = 0f
+            )
+        ).isEqualTo(Color.Transparent)
+        val halfway = crossfadeVisualDisable(
+            enabledColor = Color.Unspecified,
+            disabledColor = disabled,
+            visualDisableFraction = 0.5f
+        )
+        assertThat(halfway.alpha).isWithin(TOLERANCE).of(0.3f)
+        assertThat(
+            crossfadeVisualDisable(
+                enabledColor = Color.Unspecified,
+                disabledColor = disabled,
+                visualDisableFraction = 1f
+            ).alpha
+        ).isWithin(TOLERANCE).of(0.6f)
+    }
+
+    @Test
     fun disabledNucleusColor_forVisibleNucleus_isTranslucentBlack() {
         assertThat(disabledNucleusColor(isEnabledNucleusHidden = false))
             .isEqualTo(DISABLED_NUCLEUS_COLOR)

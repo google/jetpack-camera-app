@@ -428,7 +428,7 @@ class CameraControlRenderingTest {
     }
 
     private companion object {
-        const val ROOT_TAG = "CameraControlRenderingRoot"
+        const val ROOT_TAG = "container_rendering_root"
         const val ROOT_SIZE = 200
         const val BUTTON_SIZE = 100f
         const val FRAME_MILLIS = 16L
