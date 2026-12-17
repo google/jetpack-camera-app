@@ -994,8 +994,9 @@ private fun CaptureButtonIcon(
     )
     Icon(
         modifier = Modifier
-            .testTag(CAPTURE_BUTTON_ICON)
-            .size((captureButtonSize * CAPTURE_BUTTON_ICON_SCALE).dp),
+            .size((captureButtonSize * CAPTURE_BUTTON_ICON_SCALE).dp)
+            .animateToUpright()
+            .testTag(CAPTURE_BUTTON_ICON),
         painter = painterResource(iconResId),
         contentDescription = null,
         tint = tint
