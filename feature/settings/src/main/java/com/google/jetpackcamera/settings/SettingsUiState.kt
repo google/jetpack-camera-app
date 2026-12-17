@@ -62,7 +62,9 @@ sealed interface SettingsUiState {
         val videoQualityUiState: VideoQualityUiState,
         val audioUiState: AudioUiState,
         val locationUiState: LocationUiState,
-        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState
+        val lowLightBoostPriorityUiState: LowLightBoostPriorityUiState,
+        val defaultCaptureSubModeUiState: DefaultCaptureSubModeUiState =
+            DefaultCaptureSubModeUiState.Hidden
     ) : SettingsUiState
 }
 
@@ -270,6 +272,55 @@ sealed interface LowLightBoostPriorityUiState {
     ) : LowLightBoostPriorityUiState
 
     data class Disabled(val disabledRationale: DisabledRationale) : LowLightBoostPriorityUiState
+}
+
+/**
+ * Represents the UI state of the default capture sub-mode setting.
+ */
+sealed interface DefaultCaptureSubModeUiState {
+    /** No default capture sub-mode is registered in the application. */
+    data object Hidden : DefaultCaptureSubModeUiState
+
+    /**
+     * A default capture sub-mode is registered, so the setting is shown.
+     *
+     * @property isEnabled The value shown by the switch.
+     * @property subModeLabelResId The string resource ID for the sub-mode's display label.
+     */
+    sealed interface Visible : DefaultCaptureSubModeUiState {
+        val isEnabled: Boolean
+        val subModeLabelResId: Int
+    }
+
+    /**
+     * A default capture sub-mode is registered and supported on at least one lens.
+     *
+     * The selection applies to every lens that supports the sub-mode, so the switch stays
+     * interactive even when the saved default lens doesn't support it.
+     *
+     * @property isEnabled Whether the default capture sub-mode is enabled.
+     * @property subModeLabelResId The string resource ID for the sub-mode's display label.
+     * @property unsupportedLensRationale Set when the saved default lens doesn't support the
+     *   sub-mode, to note that the selection applies only to the other lens.
+     */
+    data class Enabled(
+        override val isEnabled: Boolean,
+        override val subModeLabelResId: Int,
+        val unsupportedLensRationale: LensUnsupportedRationale? = null
+    ) : Visible
+
+    /**
+     * A default capture sub-mode is registered but no lens on the device supports it.
+     *
+     * @property isEnabled The value shown by the disabled switch, which is `false`.
+     * @property subModeLabelResId The string resource ID for the sub-mode's display label.
+     * @property disabledRationale The reason the setting is disabled.
+     */
+    data class Disabled(
+        override val isEnabled: Boolean,
+        override val subModeLabelResId: Int,
+        val disabledRationale: DisabledRationale
+    ) : Visible
 }
 
 // ////////////////////////////////////////////////////////////

@@ -24,7 +24,9 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -65,7 +67,9 @@ import com.google.jetpackcamera.settings.ui.AspectRatioSetting
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_FLASH_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG
+import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG
+import com.google.jetpackcamera.settings.ui.DefaultCaptureSubModeSetting
 import com.google.jetpackcamera.settings.ui.FlashModeSetting
 import com.google.jetpackcamera.settings.ui.SingleChoiceSelector
 import java.util.Optional
@@ -442,11 +446,11 @@ internal class CameraAppSettingsViewModelTest {
         activeCaptureSubModeId: CaptureSubModeId = CaptureSubModeId.DEFAULT,
         constraintsRepository: FakeConstraintsRepository =
             FakeConstraintsRepository(systemConstraints, activeCaptureSubModeId),
-        initialSettings: CameraAppSettings = DEFAULT_CAMERA_APP_SETTINGS
-    ): SettingsViewModel {
-        val settingsDataSource = FakeSettingsDataSource(
+        initialSettings: CameraAppSettings = DEFAULT_CAMERA_APP_SETTINGS,
+        settingsDataSource: FakeSettingsDataSource = FakeSettingsDataSource(
             initialSettings.copy(captureMode = defaultCaptureMode)
         )
+    ): SettingsViewModel {
         val settingsRepository = LocalSettingsRepository(
             settingsDataSource = settingsDataSource
         )
@@ -1162,6 +1166,207 @@ internal class CameraAppSettingsViewModelTest {
             assertThat(enabledState.fpsUiState)
                 .isInstanceOf(FpsUiState.Enabled::class.java)
         }
+
+    @Test
+    fun defaultCaptureSubMode_whenSupportedOnCurrentLens_isEnabledAndToggles() =
+        runTest(StandardTestDispatcher()) {
+            val constraints = TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to TEST_SUB_MODE_ID),
+                captureSubModeDescriptors = mapOf(
+                    TEST_SUB_MODE_ID to CaptureSubModeDescriptor(
+                        id = TEST_SUB_MODE_ID,
+                        parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                        labelResId = TEST_SUB_MODE_LABEL_RES_ID
+                    )
+                ),
+                perLensConstraints = TYPICAL_SYSTEM_CONSTRAINTS.perLensConstraints.mapValues {
+                    it.value.copy(supportedCaptureSubModes = setOf(TEST_SUB_MODE_ID))
+                }
+            )
+            val settingsDataSource = FakeSettingsDataSource(
+                DEFAULT_CAMERA_APP_SETTINGS.copy(captureMode = CaptureMode.VIDEO_ONLY)
+            )
+            val customViewModel = createViewModelWithConstraints(
+                systemConstraints = constraints,
+                settingsDataSource = settingsDataSource
+            )
+            backgroundScope.launch { customViewModel.settingsUiState.collect {} }
+            advanceUntilIdle()
+
+            val initialState = assertIsEnabled(
+                customViewModel.settingsUiState.first { it is SettingsUiState.Enabled }
+            )
+            assertThat(initialState.defaultCaptureSubModeUiState).isEqualTo(
+                DefaultCaptureSubModeUiState.Enabled(
+                    isEnabled = true,
+                    subModeLabelResId = TEST_SUB_MODE_LABEL_RES_ID
+                )
+            )
+
+            customViewModel.setDefaultCaptureSubModeEnabled(false)
+            advanceUntilIdle()
+
+            val updatedState = assertIsEnabled(customViewModel.settingsUiState.value)
+            assertThat(updatedState.defaultCaptureSubModeUiState).isEqualTo(
+                DefaultCaptureSubModeUiState.Enabled(
+                    isEnabled = false,
+                    subModeLabelResId = TEST_SUB_MODE_LABEL_RES_ID
+                )
+            )
+            assertThat(
+                settingsDataSource.getCurrentDefaultCameraAppSettings()
+                    .defaultCaptureSubModeSelections
+            ).containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+
+            customViewModel.setDefaultCaptureSubModeEnabled(true)
+            advanceUntilIdle()
+
+            val reEnabledState = assertIsEnabled(customViewModel.settingsUiState.value)
+            assertThat(reEnabledState.defaultCaptureSubModeUiState).isEqualTo(
+                DefaultCaptureSubModeUiState.Enabled(
+                    isEnabled = true,
+                    subModeLabelResId = TEST_SUB_MODE_LABEL_RES_ID
+                )
+            )
+            assertThat(
+                settingsDataSource.getCurrentDefaultCameraAppSettings()
+                    .defaultCaptureSubModeSelections
+            ).containsExactly(CaptureMode.IMAGE_ONLY, TEST_SUB_MODE_ID)
+        }
+
+    @Test
+    fun defaultCaptureSubMode_whenUnsupportedByDevice_isDisabledWithDeviceRationale() =
+        runTest(StandardTestDispatcher()) {
+            val constraints = TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to TEST_SUB_MODE_ID),
+                captureSubModeDescriptors = mapOf(
+                    TEST_SUB_MODE_ID to CaptureSubModeDescriptor(
+                        id = TEST_SUB_MODE_ID,
+                        parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                        labelResId = TEST_SUB_MODE_LABEL_RES_ID
+                    )
+                )
+            )
+            val customViewModel = createViewModelWithConstraints(systemConstraints = constraints)
+            advanceUntilIdle()
+
+            val enabledState = assertIsEnabled(
+                customViewModel.settingsUiState.first { it is SettingsUiState.Enabled }
+            )
+            assertThat(enabledState.defaultCaptureSubModeUiState).isEqualTo(
+                DefaultCaptureSubModeUiState.Disabled(
+                    isEnabled = false,
+                    subModeLabelResId = TEST_SUB_MODE_LABEL_RES_ID,
+                    disabledRationale = DisabledRationale.DeviceUnsupportedRationale(
+                        R.string.default_capture_sub_mode_rationale_prefix
+                    )
+                )
+            )
+        }
+
+    @Test
+    fun defaultCaptureSubMode_whenUnsupportedByCurrentLens_staysToggleableWithLensRationale() =
+        runTest(StandardTestDispatcher()) {
+            val constraints = TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to TEST_SUB_MODE_ID),
+                captureSubModeDescriptors = mapOf(
+                    TEST_SUB_MODE_ID to CaptureSubModeDescriptor(
+                        id = TEST_SUB_MODE_ID,
+                        parentCaptureMode = CaptureMode.IMAGE_ONLY,
+                        labelResId = TEST_SUB_MODE_LABEL_RES_ID
+                    )
+                ),
+                perLensConstraints = TYPICAL_SYSTEM_CONSTRAINTS.perLensConstraints
+                    .mapValues { (lens, lensConstraints) ->
+                        if (lens == LensFacing.FRONT) {
+                            lensConstraints.copy(supportedCaptureSubModes = setOf(TEST_SUB_MODE_ID))
+                        } else {
+                            lensConstraints
+                        }
+                    }
+            )
+            val settingsDataSource = FakeSettingsDataSource(DEFAULT_CAMERA_APP_SETTINGS)
+            val customViewModel = createViewModelWithConstraints(
+                systemConstraints = constraints,
+                settingsDataSource = settingsDataSource
+            )
+            backgroundScope.launch { customViewModel.settingsUiState.collect {} }
+            advanceUntilIdle()
+
+            // Default lens is BACK, which does not support TEST_SUB_MODE_ID.
+            val enabledState = assertIsEnabled(
+                customViewModel.settingsUiState.first { it is SettingsUiState.Enabled }
+            )
+            assertThat(enabledState.defaultCaptureSubModeUiState).isEqualTo(
+                DefaultCaptureSubModeUiState.Enabled(
+                    // The selection still applies to the front lens, so it stays toggleable.
+                    isEnabled = true,
+                    subModeLabelResId = TEST_SUB_MODE_LABEL_RES_ID,
+                    unsupportedLensRationale =
+                    DisabledRationale.LensUnsupportedRationale.RearLensUnsupportedRationale(
+                        R.string.default_capture_sub_mode_rationale_prefix
+                    )
+                )
+            )
+
+            customViewModel.setDefaultCaptureSubModeEnabled(false)
+            advanceUntilIdle()
+
+            assertThat(
+                settingsDataSource.getCurrentDefaultCameraAppSettings()
+                    .defaultCaptureSubModeSelections
+            ).containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        }
+
+    @Test
+    fun defaultCaptureSubModeSetting_whenDisabled_showsRationaleAndIsNotEnabled() {
+        Dispatchers.resetMain()
+        composeTestRule.setContent {
+            DefaultCaptureSubModeSetting(
+                defaultCaptureSubModeUiState = DefaultCaptureSubModeUiState.Disabled(
+                    isEnabled = false,
+                    subModeLabelResId = R.string.settings_title,
+                    disabledRationale = DisabledRationale.DeviceUnsupportedRationale(
+                        R.string.default_capture_sub_mode_rationale_prefix
+                    )
+                ),
+                setDefaultCaptureSubModeEnabled = {}
+            )
+        }
+
+        composeTestRule.onNodeWithTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG)
+            .assertIsDisplayed()
+            .assert(isNotEnabled())
+        composeTestRule.onNodeWithText(
+            "Default photo capture mode is unsupported by the device"
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun defaultCaptureSubModeSetting_whenLensUnsupported_showsLensNoteAndIsEnabled() {
+        Dispatchers.resetMain()
+        composeTestRule.setContent {
+            DefaultCaptureSubModeSetting(
+                defaultCaptureSubModeUiState = DefaultCaptureSubModeUiState.Enabled(
+                    isEnabled = true,
+                    subModeLabelResId = R.string.settings_title,
+                    unsupportedLensRationale =
+                    DisabledRationale.LensUnsupportedRationale.RearLensUnsupportedRationale(
+                        R.string.default_capture_sub_mode_rationale_prefix
+                    )
+                ),
+                setDefaultCaptureSubModeEnabled = {}
+            )
+        }
+
+        composeTestRule.onNodeWithTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG)
+            .assertIsDisplayed()
+            .assert(isEnabled())
+            .assert(isOn())
+        composeTestRule.onNodeWithText(
+            "Default photo capture mode is unsupported by the rear lens"
+        ).assertIsDisplayed()
+    }
 }
 
 private fun assertIsEnabled(settingsUiState: SettingsUiState): SettingsUiState.Enabled =

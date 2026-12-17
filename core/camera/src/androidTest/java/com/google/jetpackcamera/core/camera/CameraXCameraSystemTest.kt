@@ -2678,6 +2678,298 @@ class CameraXCameraSystemTest {
             .that(isPreviewLandscape)
             .isEqualTo(expectedIsLandscape)
     }
+
+    @Test
+    fun setDefaultCaptureSubMode_selectsDefaultOverrideAndRestoresPolicy(): Unit = runBlocking {
+        val provider = FakeCaptureSubModeProvider(
+            featurePolicy = CameraFeaturePolicy(
+                aspectRatio = SettingConfig(
+                    AspectRatio.NINE_SIXTEEN,
+                    OptionVisibility.Hidden
+                )
+            )
+        )
+        val cameraSystem = createAndInitCameraXCameraSystem(
+            appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                aspectRatio = AspectRatio.THREE_FOUR
+            ),
+            captureSubModeProvider = provider,
+            defaultCaptureSubModes = mapOf(
+                CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+            )
+        )
+
+        // Initially there is no selection, so the registered default override is active and
+        // enforces its 9:16 aspect ratio policy.
+        var settings = cameraSystem.getCurrentSettings().value!!
+        assertThat(settings.defaultCaptureSubModeSelections).isEmpty()
+        assertThat(settings.captureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+        assertThat(settings.activeCaptureSubModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+        assertThat(settings.aspectRatio).isEqualTo(AspectRatio.NINE_SIXTEEN)
+
+        // Selecting DEFAULT turns the default sub-mode off, which reverts
+        // activeCaptureSubModeId to DEFAULT and restores the user's 3:4 aspect ratio.
+        cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        settings = cameraSystem.getCurrentSettings().value!!
+        assertThat(settings.defaultCaptureSubModeSelections)
+            .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        assertThat(settings.captureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+        assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+        assertThat(settings.aspectRatio).isEqualTo(AspectRatio.THREE_FOUR)
+        assertThat(settings.captureSubModeOverrides).isNull()
+
+        // Selecting the registered default activates the override and its policy again.
+        cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+        settings = cameraSystem.getCurrentSettings().value!!
+        assertThat(settings.activeCaptureSubModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+        assertThat(settings.aspectRatio).isEqualTo(AspectRatio.NINE_SIXTEEN)
+
+        // Clearing the selection with null uses the registered default.
+        cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, null)
+        settings = cameraSystem.getCurrentSettings().value!!
+        assertThat(settings.defaultCaptureSubModeSelections).isEmpty()
+        assertThat(settings.activeCaptureSubModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+
+        // An ID that isn't the registered default is ignored, so it can't turn a default
+        // sub-mode that the user turned off back on.
+        cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        cameraSystem.setDefaultCaptureSubMode(
+            CaptureMode.IMAGE_ONLY,
+            CaptureSubModeId("unregistered")
+        )
+        settings = cameraSystem.getCurrentSettings().value!!
+        assertThat(settings.defaultCaptureSubModeSelections)
+            .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+        assertThat(settings.aspectRatio).isEqualTo(AspectRatio.THREE_FOUR)
+    }
+
+    @Test
+    fun setDefaultCaptureSubMode_turnedBackOnAfterBindFailure_retriesDefaultOverride(): Unit =
+        runBlocking {
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.IMAGE_ONLY
+                ),
+                captureSubModeProvider = FakeCaptureSubModeProvider(
+                    sessionBinding = CameraSessionBinding.SingleCamera { _, _ ->
+                        throw IllegalArgumentException("Default sub-mode unavailable")
+                    }
+                ),
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                )
+            )
+            cameraJob = cameraSystemScope.launch { cameraSystem.runCamera() }
+
+            // The default override fails to bind, so the camera falls back to the base camera.
+            val fallbackSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                cameraSystem.getCurrentSettings().filterNotNull().first {
+                    it.activeCaptureSubModeId == CaptureSubModeId.DEFAULT
+                }
+            }
+            assertThat(fallbackSettings).isNotNull()
+
+            // Turning the default sub-mode off and back on retries the default override.
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(cameraSystem.getCurrentSettings().value!!.activeCaptureSubModeId)
+                .isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+
+            // The retry fails to bind again and falls back to the base camera.
+            val secondFallbackSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                cameraSystem.getCurrentSettings().filterNotNull().first {
+                    it.activeCaptureSubModeId == CaptureSubModeId.DEFAULT
+                }
+            }
+            assertThat(secondFallbackSettings).isNotNull()
+        }
+
+    @Test
+    fun initialize_withDefaultCaptureSubModePersistedOff_keepsDefaultOverrideInactive(): Unit =
+        runBlocking {
+            val provider = FakeCaptureSubModeProvider(
+                featurePolicy = CameraFeaturePolicy(
+                    aspectRatio = SettingConfig(
+                        AspectRatio.NINE_SIXTEEN,
+                        OptionVisibility.Hidden
+                    )
+                )
+            )
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.IMAGE_ONLY,
+                    aspectRatio = AspectRatio.THREE_FOUR,
+                    defaultCaptureSubModeSelections = mapOf(
+                        CaptureMode.IMAGE_ONLY to CaptureSubModeId.DEFAULT
+                    )
+                ),
+                captureSubModeProvider = provider,
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                )
+            )
+
+            assertThat(cameraSystem.getSystemConstraints().value!!.defaultCaptureSubModes)
+                .containsExactly(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            val settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.defaultCaptureSubModeSelections)
+                .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            assertThat(settings.captureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+            assertThat(settings.aspectRatio).isEqualTo(AspectRatio.THREE_FOUR)
+            assertThat(settings.captureSubModeOverrides).isNull()
+        }
+
+    @Test
+    fun setDefaultCaptureSubMode_whileExplicitSubModeActive_appliesOnlyAfterExit(): Unit =
+        runBlocking {
+            val secondaryKey = object : CaptureSubModeFeatureKey {
+                override val id = SECOND_FAKE_CAPTURE_SUB_MODE_ID
+            }
+            val defaultProvider = FakeCaptureSubModeProvider(
+                featurePolicy = CameraFeaturePolicy(
+                    aspectRatio = SettingConfig(
+                        AspectRatio.NINE_SIXTEEN,
+                        OptionVisibility.Hidden
+                    )
+                )
+            )
+            val secondaryProvider = FakeCaptureSubModeProvider(
+                featurePolicy = CameraFeaturePolicy(
+                    aspectRatio = SettingConfig(AspectRatio.ONE_ONE, OptionVisibility.Hidden)
+                ),
+                subModeId = SECOND_FAKE_CAPTURE_SUB_MODE_ID
+            )
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.IMAGE_ONLY,
+                    aspectRatio = AspectRatio.THREE_FOUR
+                ),
+                extraCaptureSubModeProviders = mapOf(
+                    FakeCaptureSubModeFeatureKey to Provider { defaultProvider },
+                    secondaryKey to Provider { secondaryProvider }
+                ),
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                )
+            )
+
+            cameraSystem.setCaptureSubMode(SECOND_FAKE_CAPTURE_SUB_MODE_ID)
+            val overridesBeforeOff = cameraSystem.getCurrentSettings().value!!
+                .captureSubModeOverrides
+            assertThat(overridesBeforeOff).isNotNull()
+
+            // Turning the default off keeps the explicit sub-mode and its overrides intact.
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            var settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.captureSubModeId).isEqualTo(SECOND_FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(SECOND_FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(settings.aspectRatio).isEqualTo(AspectRatio.ONE_ONE)
+            assertThat(settings.captureSubModeOverrides).isEqualTo(overridesBeforeOff)
+            assertThat(settings.defaultCaptureSubModeSelections)
+                .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+
+            // Leaving the explicit sub-mode applies the opted-out default and restores 3:4.
+            cameraSystem.setCaptureSubMode(CaptureSubModeId.DEFAULT)
+            settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+            assertThat(settings.aspectRatio).isEqualTo(AspectRatio.THREE_FOUR)
+            assertThat(settings.captureSubModeOverrides).isNull()
+
+            // Turning the default back on while in the explicit sub-mode also waits until exit.
+            cameraSystem.setCaptureSubMode(SECOND_FAKE_CAPTURE_SUB_MODE_ID)
+            val overridesBeforeOn = cameraSystem.getCurrentSettings().value!!
+                .captureSubModeOverrides
+            assertThat(overridesBeforeOn).isNotNull()
+
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(SECOND_FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(settings.aspectRatio).isEqualTo(AspectRatio.ONE_ONE)
+            assertThat(settings.captureSubModeOverrides).isEqualTo(overridesBeforeOn)
+
+            cameraSystem.setCaptureSubMode(CaptureSubModeId.DEFAULT)
+            settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(settings.aspectRatio).isEqualTo(AspectRatio.NINE_SIXTEEN)
+        }
+
+    @Test
+    fun initialize_withHostPolicyIncompatibleDefaultSubMode_omitsItFromConstraints(): Unit =
+        runBlocking {
+            val provider = FakeCaptureSubModeProvider(
+                featurePolicy = CameraFeaturePolicy(
+                    aspectRatio = SettingConfig(
+                        AspectRatio.NINE_SIXTEEN,
+                        OptionVisibility.Hidden
+                    )
+                )
+            )
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.IMAGE_ONLY,
+                    aspectRatio = AspectRatio.THREE_FOUR
+                ),
+                captureSubModeProvider = provider,
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                ),
+                cameraFeaturePolicy = CameraFeaturePolicy(
+                    aspectRatio = SettingConfig(AspectRatio.THREE_FOUR, OptionVisibility.Hidden)
+                )
+            )
+
+            val constraints = cameraSystem.getSystemConstraints().value!!
+            assertThat(constraints.defaultCaptureSubModes).isEmpty()
+            for (lensConstraints in constraints.perLensConstraints.values) {
+                assertThat(lensConstraints.defaultCaptureSubModes).isEmpty()
+            }
+            var settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+            assertThat(settings.aspectRatio).isEqualTo(AspectRatio.THREE_FOUR)
+
+            // Selecting the incompatible default ID is ignored.
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.defaultCaptureSubModeSelections)
+                .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+        }
+
+    @Test
+    fun initialize_withHostPolicyExcludingDefaultCaptureMode_omitsItFromConstraints(): Unit =
+        runBlocking {
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.VIDEO_ONLY
+                ),
+                captureSubModeProvider = FakeCaptureSubModeProvider(),
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                ),
+                cameraFeaturePolicy = CameraFeaturePolicy(
+                    captureMode = SettingConfig(CaptureMode.VIDEO_ONLY, OptionVisibility.Hidden)
+                )
+            )
+
+            val constraints = cameraSystem.getSystemConstraints().value!!
+            assertThat(constraints.defaultCaptureSubModes).isEmpty()
+            for (lensConstraints in constraints.perLensConstraints.values) {
+                assertThat(lensConstraints.defaultCaptureSubModes).isEmpty()
+            }
+            var settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
+
+            // Selecting a default for a disallowed capture mode is ignored.
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            settings = cameraSystem.getCurrentSettings().value!!
+            assertThat(settings.defaultCaptureSubModeSelections)
+                .containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        }
 }
 
 object FakeImagePostProcessorFeatureKey : ImagePostProcessorFeatureKey
