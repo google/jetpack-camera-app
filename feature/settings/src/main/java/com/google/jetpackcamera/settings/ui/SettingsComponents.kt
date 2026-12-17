@@ -311,18 +311,19 @@ internal fun DefaultCaptureSubModeSetting(
             is DefaultCaptureSubModeUiState.Enabled -> {
                 val unsupportedLensRationale =
                     defaultCaptureSubModeUiState.unsupportedLensRationale
-                if (unsupportedLensRationale != null) {
-                    disabledRationaleString(disabledRationale = unsupportedLensRationale)
-                } else if (defaultCaptureSubModeUiState.isEnabled) {
-                    stringResource(
-                        R.string.default_capture_sub_mode_description_on,
-                        subModeLabel
-                    )
-                } else {
-                    stringResource(
-                        R.string.default_capture_sub_mode_description_off,
-                        subModeLabel
-                    )
+                when {
+                    unsupportedLensRationale != null ->
+                        disabledRationaleString(disabledRationale = unsupportedLensRationale)
+                    defaultCaptureSubModeUiState.isEnabled ->
+                        stringResource(
+                            R.string.default_capture_sub_mode_description_on,
+                            subModeLabel
+                        )
+                    else ->
+                        stringResource(
+                            R.string.default_capture_sub_mode_description_off,
+                            subModeLabel
+                        )
                 }
             }
             is DefaultCaptureSubModeUiState.Disabled ->
