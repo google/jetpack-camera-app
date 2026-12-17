@@ -1,0 +1,164 @@
+name: Tag Version
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit on main to tag (defaults to main HEAD)"
+        required: false
+        type: string
+
+# Key by commit so rapid merges to main each run and tag their own commit, while duplicate runs for
+# the same commit serialize without cancelling each other.
+concurrency:
+  group: tag-version-${{ inputs.commit || github.sha }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  tag:
+    name: Tag Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
+            echo "::error::Full git history is required to compute the version revision."
+            exit 1
+          fi
+
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            TARGET_SHA="$(git rev-parse --verify --end-of-options "${GITHUB_SHA}^{commit}")"
+          else
+            # Trim surrounding whitespace from the optional commit input.
+            RAW_TARGET="${INPUT_COMMIT#"${INPUT_COMMIT%%[![:space:]]*}"}"
+            RAW_TARGET="${RAW_TARGET%"${RAW_TARGET##*[![:space:]]}"}"
+            if [[ -z "${RAW_TARGET}" ]]; then
+              RAW_TARGET="origin/main"
+            elif [[ "${RAW_TARGET}" == -* ]]; then
+              echo "::error::Invalid commit input: ${RAW_TARGET}"
+              exit 1
+            fi
+            TARGET_SHA="$(git rev-parse --verify --end-of-options "${RAW_TARGET}^{commit}")"
+            # Only commits on the first-parent history of main are tagged. Commits from branches
+            # merged into main with a merge commit are excluded, because their commit counts can
+            # collide with those of commits on main.
+            if ! git rev-list --first-parent origin/main | grep -Fx -- "${TARGET_SHA}" >/dev/null; then
+              echo "::error::Commit ${TARGET_SHA} is not on the first-parent history of origin/main."
+              exit 1
+            fi
+          fi
+
+          if ! PROPS="$(git show "${TARGET_SHA}:version.properties" 2>/dev/null)"; then
+            echo "::error::version.properties does not exist at ${TARGET_SHA}, so its version cannot be computed."
+            exit 1
+          fi
+          parse_property() {
+            local key="$1"
+            local line k v result=""
+            while IFS= read -r line || [[ -n "${line}" ]]; do
+              line="${line%$'\r'}"
+              line="${line#"${line%%[![:space:]]*}"}"
+              [[ -z "${line}" || "${line}" == \#* || "${line}" == \!* || "${line}" != *=* ]] && continue
+              k="${line%%=*}"
+              v="${line#*=}"
+              k="${k%"${k##*[![:space:]]}"}"
+              v="${v#"${v%%[![:space:]]*}"}"
+              v="${v%"${v##*[![:space:]]}"}"
+              if [[ "${k}" == "${key}" ]]; then
+                result="${v}"
+              fi
+            done <<<"${PROPS}"
+            printf '%s' "${result}"
+          }
+
+          MAJOR="$(parse_property major)"
+          MINOR="$(parse_property minor)"
+          if [[ ! "${MAJOR}" =~ ^(0|[1-9][0-9]*)$ || ! "${MINOR}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::version.properties at ${TARGET_SHA} must set non-negative integer major and minor values without leading zeros (got major='${MAJOR}', minor='${MINOR}')."
+            exit 1
+          fi
+
+          REVISION="$(git rev-list --count "${TARGET_SHA}")"
+          if [[ ! "${REVISION}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Failed to compute commit count for ${TARGET_SHA} (got '${REVISION}')."
+            exit 1
+          fi
+
+          VERSION="${MAJOR}.${MINOR}.${REVISION}"
+          TAG="v${VERSION}"
+          echo "Target commit: ${TARGET_SHA}"
+          echo "Computed tag:  ${TAG}"
+
+          resolve_remote_tag_commit() {
+            local tag="$1"
+            local line obj_type obj_sha
+            # matching-refs is a prefix match, so read every page and keep only the exact ref.
+            line="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${tag}" \
+              --jq ".[] | select(.ref == \"refs/tags/${tag}\") | \"\(.object.type) \(.object.sha)\"")"
+            if [[ -z "${line}" ]]; then
+              return 0
+            fi
+            read -r obj_type obj_sha <<<"${line}"
+            while [[ "${obj_type}" == "tag" ]]; do
+              line="$(gh api "repos/${GITHUB_REPOSITORY}/git/tags/${obj_sha}" \
+                --jq '"\(.object.type) \(.object.sha)"')"
+              read -r obj_type obj_sha <<<"${line}"
+            done
+            printf '%s\n' "${obj_sha}"
+          }
+
+          EXISTING_SHA="$(resolve_remote_tag_commit "${TAG}")"
+          if [[ -n "${EXISTING_SHA}" ]]; then
+            if [[ "${EXISTING_SHA}" == "${TARGET_SHA}" ]]; then
+              echo "Tag ${TAG} already points to ${TARGET_SHA}; nothing to do."
+              exit 0
+            fi
+            echo "::error::Tag ${TAG} already exists and points to ${EXISTING_SHA}, not ${TARGET_SHA}."
+            exit 1
+          fi
+
+          TAG_OBJECT_SHA="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/git/tags" \
+            -f "tag=${TAG}" \
+            -f "message=Version ${VERSION}" \
+            -f "object=${TARGET_SHA}" \
+            -f "type=commit" \
+            -f "tagger[name]=github-actions[bot]" \
+            -f "tagger[email]=41898282+github-actions[bot]@users.noreply.github.com" \
+            -f "tagger[date]=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --jq '.sha')"
+
+          if ! gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f "ref=refs/tags/${TAG}" \
+            -f "sha=${TAG_OBJECT_SHA}" >/dev/null; then
+            # Re-check in case another run created the same tag concurrently.
+            EXISTING_SHA="$(resolve_remote_tag_commit "${TAG}")"
+            if [[ "${EXISTING_SHA}" == "${TARGET_SHA}" ]]; then
+              echo "Tag ${TAG} was created concurrently for ${TARGET_SHA}; nothing to do."
+              exit 0
+            fi
+            echo "::error::Failed to create tag ${TAG} for ${TARGET_SHA} (remote points to: ${EXISTING_SHA:-<missing>})."
+            exit 1
+          fi
+
+          echo "Created annotated tag ${TAG} -> ${TARGET_SHA}"

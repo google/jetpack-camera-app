@@ -30,11 +30,14 @@ package com.google.jetpackcamera.model
  * @property quickSettingsTitleResId Optional Android string resource ID for the Quick Settings
  *   sheet title while this sub-mode is active (e.g. "Night settings"). When `null`, the title
  *   falls back to the title of [parentCaptureMode] (e.g. "Photo settings").
+ * @property indicator Optional [CaptureSubModeIndicator] shown while this sub-mode is active. When
+ *   `null`, no indicator is shown.
  */
 data class CaptureSubModeDescriptor(
     val id: CaptureSubModeId,
     val parentCaptureMode: CaptureMode,
     val labelResId: Int,
     val sortOrder: Int = 100,
-    val quickSettingsTitleResId: Int? = null
+    val quickSettingsTitleResId: Int? = null,
+    val indicator: CaptureSubModeIndicator? = null
 )

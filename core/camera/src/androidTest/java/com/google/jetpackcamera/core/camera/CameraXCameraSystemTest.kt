@@ -17,26 +17,30 @@ package com.google.jetpackcamera.core.camera
 
 import android.app.Application
 import android.content.ContentResolver
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.ImageFormat
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.system.ErrnoException
+import android.system.Os
 import android.util.Size
 import android.view.Display
 import android.view.Surface
 import androidx.camera.camera2.interop.cameraCharacteristics
 import androidx.camera.core.CameraEffect
-import androidx.camera.core.CameraFilter
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange as CXDynamicRange
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.impl.CameraConfig
+import androidx.camera.core.impl.CameraConfigProviderFilter
 import androidx.camera.core.impl.Config
-import androidx.camera.core.impl.ExtendedCameraConfigProviderStore
 import androidx.camera.core.impl.Identifier
 import androidx.camera.core.impl.MutableOptionsBundle
-import androidx.camera.core.impl.SessionProcessor
 import androidx.camera.core.impl.UseCaseConfigFactory
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
@@ -89,7 +93,6 @@ import com.google.jetpackcamera.settings.model.SettingConfig
 import com.google.jetpackcamera.settings.model.applyExternalCaptureMode
 import com.google.jetpackcamera.settings.model.forCurrentLens
 import java.io.File
-import java.lang.reflect.Proxy
 import java.util.AbstractMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -103,6 +106,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -308,6 +312,63 @@ class CameraXCameraSystemTest {
 
         // Assert.
         assertThat(imagePostProcessor.postProcessImageCalled).isFalse()
+    }
+
+    @Test
+    fun captureImage_withExplicitOutput_savesImageAndClosesOutput(): Unit = runBlocking {
+        // Arrange.
+        val cameraSystem = createAndInitCameraXCameraSystem()
+        cameraSystem.startCameraAndWaitUntilRunning()
+        val displayName = "explicit_capture_${System.nanoTime()}.jpg"
+        val uri = insertImage(displayName)
+
+        // Act.
+        cameraSystem.takePicture(contentResolver, SaveLocation.Explicit(uri)) {}.ignoreResult()
+
+        // Assert.
+        val savedSize = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
+        assertThat(savedSize).isGreaterThan(0L)
+        assertThat(openFileDescriptorTargets(displayName)).isEmpty()
+    }
+
+    @Test
+    fun captureImage_cancelledBeforeCaptureStarts_closesExplicitOutput(): Unit = runBlocking {
+        // Arrange.
+        val cameraSystem = createAndInitCameraXCameraSystem()
+        cameraSystem.startCameraAndWaitUntilRunning()
+        val displayName = "cancelled_capture_${System.nanoTime()}.jpg"
+        val uri = insertImage(displayName)
+
+        // Keep the main thread busy, so that the capture cannot move to it after it has opened
+        // its output.
+        val mainThreadBlocked = CompletableDeferred<Unit>()
+        val releaseMainThread = CompletableDeferred<Unit>()
+        blockMainThread(blocked = mainThreadBlocked, release = releaseMainThread)
+        try {
+            mainThreadBlocked.await()
+
+            // Act.
+            val capture = launch {
+                cameraSystem.takePicture(contentResolver, SaveLocation.Explicit(uri)) {}
+                    .ignoreResult()
+            }
+            val outputOpened = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                while (openFileDescriptorTargets(displayName).isEmpty()) {
+                    delay(10)
+                }
+            } != null
+            // The check below relies on seeing the output among this process's open files.
+            assume().withMessage("Cannot observe the capture's open output")
+                .that(outputOpened).isTrue()
+            capture.cancel()
+            releaseMainThread.complete(Unit)
+            capture.join()
+
+            // Assert.
+            assertThat(openFileDescriptorTargets(displayName)).isEmpty()
+        } finally {
+            releaseMainThread.complete(Unit)
+        }
     }
 
     @Test
@@ -600,6 +661,47 @@ class CameraXCameraSystemTest {
         assertWithMessage("Camera timed out while starting.").that(cameraStarted).isTrue()
         instrumentation.waitForIdleSync()
     }
+
+    /**
+     * Posts a task that keeps the main thread busy until [release] completes. The task completes
+     * [blocked] when it starts to run.
+     */
+    private fun blockMainThread(
+        blocked: CompletableDeferred<Unit>,
+        release: CompletableDeferred<Unit>
+    ) {
+        Handler(Looper.getMainLooper()).post {
+            blocked.complete(Unit)
+            runBlocking { release.await() }
+        }
+    }
+
+    /** Inserts an empty image named [displayName] into the media store, to capture into. */
+    private fun insertImage(displayName: String): Uri {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+        }
+        val uri = checkNotNull(
+            contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        )
+        filesToDelete.add(uri)
+        return uri
+    }
+
+    /**
+     * Returns the targets of the file descriptors that this process has open and that contain
+     * [name].
+     */
+    private fun openFileDescriptorTargets(name: String): List<String> =
+        File("/proc/self/fd").listFiles().orEmpty().mapNotNull { fd ->
+            try {
+                Os.readlink(fd.path)
+            } catch (_: ErrnoException) {
+                // The descriptor was closed while listing.
+                null
+            }
+        }.filter { name in it }
 
     private fun deleteFiles(uris: Set<Uri>) {
         for (uri in uris) {
@@ -2188,37 +2290,26 @@ class CameraXCameraSystemTest {
                 override val id = SECOND_FAKE_CAPTURE_SUB_MODE_ID
             }
             val jpegOnlyFilterId = Identifier.create("jpeg_only_submode_test_filter")
-            val dummySessionProcessor = Proxy.newProxyInstance(
-                SessionProcessor::class.java.classLoader,
-                arrayOf(SessionProcessor::class.java)
-            ) { _, _, _ -> emptySet<Int>() } as SessionProcessor
-            ExtendedCameraConfigProviderStore.addConfig(jpegOnlyFilterId) { _, _ ->
-                object : CameraConfig {
-                    override fun getConfig(): Config = MutableOptionsBundle.create()
-                    override fun getCompatibilityId(): Identifier = Identifier.create(0)
-                    override fun getSessionProcessor(
-                        valueIfMissing: SessionProcessor?
-                    ): SessionProcessor = dummySessionProcessor
-
-                    override fun getSessionProcessor(): SessionProcessor = dummySessionProcessor
-                    override fun getUseCaseConfigFactory(): UseCaseConfigFactory =
-                        UseCaseConfigFactory { captureType, _ ->
-                            if (captureType == UseCaseConfigFactory.CaptureType.IMAGE_CAPTURE) {
-                                ImageCapture.Builder()
-                                    .setSupportedResolutions(
-                                        listOf(
-                                            android.util.Pair(
-                                                ImageFormat.JPEG,
-                                                arrayOf(Size(640, 480))
-                                            )
+            val jpegOnlyCameraConfig = object : CameraConfig {
+                override fun getConfig(): Config = MutableOptionsBundle.create()
+                override fun getCompatibilityId(): Identifier = jpegOnlyFilterId
+                override fun getUseCaseConfigFactory(): UseCaseConfigFactory =
+                    UseCaseConfigFactory { captureType, _ ->
+                        if (captureType == UseCaseConfigFactory.CaptureType.IMAGE_CAPTURE) {
+                            ImageCapture.Builder()
+                                .setSupportedResolutions(
+                                    listOf(
+                                        android.util.Pair(
+                                            ImageFormat.JPEG,
+                                            arrayOf(Size(640, 480))
                                         )
                                     )
-                                    .useCaseConfig
-                            } else {
-                                null
-                            }
+                                )
+                                .useCaseConfig
+                        } else {
+                            null
                         }
-                }
+                    }
             }
             // First sub-mode keeps the base selector (supports whatever the base lens supports).
             val passthroughProvider = FakeCaptureSubModeProvider(
@@ -2232,12 +2323,15 @@ class CameraXCameraSystemTest {
                 sessionBinding = CameraSessionBinding.SingleCamera { _, baseSelector ->
                     CameraSelector.Builder.fromSelector(baseSelector)
                         .addCameraFilter(
-                            object : CameraFilter {
+                            object : CameraConfigProviderFilter {
                                 override fun filter(
                                     cameraInfos: MutableList<CameraInfo>
-                                ): MutableList<CameraInfo> = ArrayList(cameraInfos)
+                                ): MutableList<CameraInfo> = cameraInfos.toMutableList()
 
                                 override fun getIdentifier(): Identifier = jpegOnlyFilterId
+
+                                override fun getCameraConfig(cameraInfo: CameraInfo): CameraConfig =
+                                    jpegOnlyCameraConfig
                             }
                         )
                         .build()
