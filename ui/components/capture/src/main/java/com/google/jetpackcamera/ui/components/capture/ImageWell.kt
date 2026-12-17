@@ -143,7 +143,9 @@ fun ImageWell(
                     val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
                     Image(
                         bitmap = imageBitmap,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .animateToUpright(),
                         contentDescription = stringResource(
                             id = R.string.image_well_content_description
                         ),

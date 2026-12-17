@@ -28,7 +28,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -39,12 +42,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.DeviceRotation
 import org.junit.Rule
@@ -94,6 +100,53 @@ class RotationModifiersTest {
         deviceRotation = DeviceRotation.Rotated270
         composeTestRule.waitForIdle()
         assertThat(currentDegrees).isEqualTo(90f)
+    }
+
+    @Test
+    fun rememberGravityRotationState_maintainsPreviousGravityAt180AndRoutesThroughUprightZero() {
+        var deviceRotation by mutableStateOf(DeviceRotation.Natural)
+        var currentDegrees = 0f
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                val state = rememberGravityRotationState(
+                    deviceRotation = deviceRotation,
+                    windowRotation = DeviceRotation.Natural
+                )
+                currentDegrees = state.value
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(0f)
+
+        // Direct 0° -> 180° stays at previous gravity (0°).
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(0f)
+
+        // 0° -> Rotated90 (-90°) -> Rotated180 holds -90° instead of snapping back to 0°.
+        deviceRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(-90f)
+
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(-90f)
+
+        // Continuing from Rotated180 to Rotated270 (+90°) sweeps +180° through 0° upright to +90°.
+        deviceRotation = DeviceRotation.Rotated270
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(90f)
+
+        // Re-entering Rotated180 from Rotated270 holds +90°; continuing to Rotated90 sweeps -180°
+        // back through 0° upright to -90°.
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(90f)
+
+        deviceRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(-90f)
     }
 
     @Test
@@ -437,5 +490,85 @@ class RotationModifiersTest {
         assertThat(naturalPortrait.getRight(density, LayoutDirection.Ltr)).isEqualTo(0)
         assertThat(naturalPortrait.getLeft(density, LayoutDirection.Rtl)).isEqualTo(0)
         assertThat(naturalPortrait.getRight(density, LayoutDirection.Rtl)).isEqualTo(34)
+    }
+
+    @Test
+    fun animateToUpright_modifierNode_supportsEqualityAndStateSwap() {
+        val stateA = mutableFloatStateOf(0f)
+        val stateB = mutableFloatStateOf(90f)
+        assertThat(Modifier.animateToUpright()).isEqualTo(Modifier.animateToUpright())
+        assertThat(Modifier.animateToUpright(stateA)).isEqualTo(Modifier.animateToUpright(stateA))
+        assertThat(Modifier.animateToUpright(stateA)).isNotEqualTo(
+            Modifier.animateToUpright(stateB)
+        )
+
+        var activeState by mutableStateOf<State<Float>>(stateA)
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalGravityRotationState provides activeState
+            ) {
+                Box(
+                    modifier = Modifier.size(300.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 120.dp, height = 40.dp)
+                            .animateToUpright()
+                            .testTag("upright_node")
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val boundsAt0 = composeTestRule.onNodeWithTag("upright_node").getBoundsInRoot()
+        assertThat(boundsAt0.width.value).isWithin(0.5f).of(120f)
+        assertThat(boundsAt0.height.value).isWithin(0.5f).of(40f)
+
+        // Swapping to a new State<Float> in LocalGravityRotationState updates placement layer.
+        activeState = stateB
+        composeTestRule.waitForIdle()
+
+        val boundsAt90 = composeTestRule.onNodeWithTag("upright_node").getBoundsInRoot()
+        assertThat(boundsAt90.width.value).isWithin(0.5f).of(40f)
+        assertThat(boundsAt90.height.value).isWithin(0.5f).of(120f)
+    }
+
+    @Test
+    fun rotateLayoutToGravity_usesLocalTargetGravityDegreesWithoutAnimationDelay() {
+        var targetDegrees by mutableIntStateOf(0)
+        // Animated state stays mid-turn at 10° (well below the 45° quadrant threshold).
+        val animatedGravity = mutableFloatStateOf(10f)
+        var measuredOuterSize = IntSize.Zero
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(1f),
+                LocalTargetGravityDegrees provides targetDegrees,
+                LocalGravityRotationState provides animatedGravity
+            ) {
+                Box(
+                    modifier = Modifier.size(width = 360.dp, height = 740.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .onSizeChanged { measuredOuterSize = it }
+                            .rotateLayoutToGravity()
+                            .size(width = 200.dp, height = 80.dp)
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(measuredOuterSize).isEqualTo(IntSize(200, 80))
+
+        // Flipping discrete target to 90° swaps layout axes immediately without waiting for
+        // animatedGravity to pass 45°.
+        targetDegrees = 90
+        composeTestRule.waitForIdle()
+        assertThat(measuredOuterSize).isEqualTo(IntSize(80, 200))
     }
 }

@@ -994,8 +994,9 @@ private fun CaptureButtonIcon(
     )
     Icon(
         modifier = Modifier
-            .testTag(CAPTURE_BUTTON_ICON)
-            .size((captureButtonSize * CAPTURE_BUTTON_ICON_SCALE).dp),
+            .size((captureButtonSize * CAPTURE_BUTTON_ICON_SCALE).dp)
+            .animateToUpright()
+            .testTag(CAPTURE_BUTTON_ICON),
         painter = painterResource(iconResId),
         contentDescription = null,
         tint = tint
@@ -1489,7 +1490,8 @@ private fun LockSwitchCaptureButtonNucleus(
                             (switchHeight * LOCK_ICON_HEIGHT_SCALE)
                                 .coerceAtMost(LOCK_ICON_MAX_VISUAL_SIZE)
                         )
-                        .align(Alignment.Center),
+                        .align(Alignment.Center)
+                        .animateToUpright(),
                     tint = Color.White,
                     painter = if (shouldBeLocked()) {
                         painterResource(R.drawable.ic_lock)
