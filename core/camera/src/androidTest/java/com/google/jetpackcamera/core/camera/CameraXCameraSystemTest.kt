@@ -32,17 +32,15 @@ import android.view.Display
 import android.view.Surface
 import androidx.camera.camera2.interop.cameraCharacteristics
 import androidx.camera.core.CameraEffect
-import androidx.camera.core.CameraFilter
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.DynamicRange as CXDynamicRange
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.impl.CameraConfig
+import androidx.camera.core.impl.CameraConfigProviderFilter
 import androidx.camera.core.impl.Config
-import androidx.camera.core.impl.ExtendedCameraConfigProviderStore
 import androidx.camera.core.impl.Identifier
 import androidx.camera.core.impl.MutableOptionsBundle
-import androidx.camera.core.impl.SessionProcessor
 import androidx.camera.core.impl.UseCaseConfigFactory
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
@@ -95,7 +93,6 @@ import com.google.jetpackcamera.settings.model.SettingConfig
 import com.google.jetpackcamera.settings.model.applyExternalCaptureMode
 import com.google.jetpackcamera.settings.model.forCurrentLens
 import java.io.File
-import java.lang.reflect.Proxy
 import java.util.AbstractMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -2293,37 +2290,26 @@ class CameraXCameraSystemTest {
                 override val id = SECOND_FAKE_CAPTURE_SUB_MODE_ID
             }
             val jpegOnlyFilterId = Identifier.create("jpeg_only_submode_test_filter")
-            val dummySessionProcessor = Proxy.newProxyInstance(
-                SessionProcessor::class.java.classLoader,
-                arrayOf(SessionProcessor::class.java)
-            ) { _, _, _ -> emptySet<Int>() } as SessionProcessor
-            ExtendedCameraConfigProviderStore.addConfig(jpegOnlyFilterId) { _, _ ->
-                object : CameraConfig {
-                    override fun getConfig(): Config = MutableOptionsBundle.create()
-                    override fun getCompatibilityId(): Identifier = Identifier.create(0)
-                    override fun getSessionProcessor(
-                        valueIfMissing: SessionProcessor?
-                    ): SessionProcessor = dummySessionProcessor
-
-                    override fun getSessionProcessor(): SessionProcessor = dummySessionProcessor
-                    override fun getUseCaseConfigFactory(): UseCaseConfigFactory =
-                        UseCaseConfigFactory { captureType, _ ->
-                            if (captureType == UseCaseConfigFactory.CaptureType.IMAGE_CAPTURE) {
-                                ImageCapture.Builder()
-                                    .setSupportedResolutions(
-                                        listOf(
-                                            android.util.Pair(
-                                                ImageFormat.JPEG,
-                                                arrayOf(Size(640, 480))
-                                            )
+            val jpegOnlyCameraConfig = object : CameraConfig {
+                override fun getConfig(): Config = MutableOptionsBundle.create()
+                override fun getCompatibilityId(): Identifier = jpegOnlyFilterId
+                override fun getUseCaseConfigFactory(): UseCaseConfigFactory =
+                    UseCaseConfigFactory { captureType, _ ->
+                        if (captureType == UseCaseConfigFactory.CaptureType.IMAGE_CAPTURE) {
+                            ImageCapture.Builder()
+                                .setSupportedResolutions(
+                                    listOf(
+                                        android.util.Pair(
+                                            ImageFormat.JPEG,
+                                            arrayOf(Size(640, 480))
                                         )
                                     )
-                                    .useCaseConfig
-                            } else {
-                                null
-                            }
+                                )
+                                .useCaseConfig
+                        } else {
+                            null
                         }
-                }
+                    }
             }
             // First sub-mode keeps the base selector (supports whatever the base lens supports).
             val passthroughProvider = FakeCaptureSubModeProvider(
@@ -2337,12 +2323,15 @@ class CameraXCameraSystemTest {
                 sessionBinding = CameraSessionBinding.SingleCamera { _, baseSelector ->
                     CameraSelector.Builder.fromSelector(baseSelector)
                         .addCameraFilter(
-                            object : CameraFilter {
+                            object : CameraConfigProviderFilter {
                                 override fun filter(
                                     cameraInfos: MutableList<CameraInfo>
-                                ): MutableList<CameraInfo> = ArrayList(cameraInfos)
+                                ): MutableList<CameraInfo> = cameraInfos.toMutableList()
 
                                 override fun getIdentifier(): Identifier = jpegOnlyFilterId
+
+                                override fun getCameraConfig(cameraInfo: CameraInfo): CameraConfig =
+                                    jpegOnlyCameraConfig
                             }
                         )
                         .build()
