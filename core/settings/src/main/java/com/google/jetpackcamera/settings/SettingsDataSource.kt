@@ -17,9 +17,12 @@ package com.google.jetpackcamera.settings
 
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -120,4 +123,27 @@ interface SettingsDataSource {
      * @param locationEnabled `true` to record geographic coordinates with captured media, `false` otherwise.
      */
     suspend fun updateLocationEnabled(locationEnabled: Boolean)
+
+    /**
+     * Updates the composition grid drawn over the camera preview.
+     *
+     * @param gridType The [GridType] to draw, or [GridType.NONE] to hide the grid.
+     */
+    suspend fun updateGridType(gridType: GridType)
+
+    /**
+     * Updates the default capture sub-mode selected for [captureMode].
+     *
+     * The default implementation does nothing, for data sources whose host app doesn't let users
+     * change the default capture sub-mode. Data sources that persist the selection must override
+     * it; otherwise updates are dropped and the registered default stays in use.
+     *
+     * @param captureMode The capture mode to update the selection for.
+     * @param captureSubModeId The sub-mode to use by default, [CaptureSubModeId.DEFAULT] to turn
+     *   the default sub-mode off, or `null` to use the registered default.
+     */
+    suspend fun updateDefaultCaptureSubMode(
+        captureMode: CaptureMode,
+        captureSubModeId: CaptureSubModeId?
+    ) {}
 }

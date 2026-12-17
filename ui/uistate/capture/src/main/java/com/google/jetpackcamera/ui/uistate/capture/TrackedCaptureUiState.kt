@@ -15,6 +15,7 @@
  */
 package com.google.jetpackcamera.ui.uistate.capture
 
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.MediaDescriptor
 
 /**
@@ -33,5 +34,6 @@ data class TrackedCaptureUiState(
     val debugHidingComponents: Boolean = false,
     val recentCapturedMedia: MediaDescriptor = MediaDescriptor.None,
     val lastBlinkTimeStamp: Long = 0,
-    val screenFlashUiState: ScreenFlashUiState = ScreenFlashUiState()
+    val screenFlashUiState: ScreenFlashUiState = ScreenFlashUiState(),
+    val gridType: GridType = GridType.NONE
 )
