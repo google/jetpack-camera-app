@@ -137,9 +137,12 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     testImplementation(project(":core:common"))
+    testImplementation(project(":core:camera:concurrent"))
+    testImplementation(project(":core:camera:night"))
     testImplementation(project(":core:camera:testing"))
     testImplementation(project(":core:settings"))
     testImplementation(project(":ui:controller:testing"))
+    testImplementation(project(":ui:uistateadapter:capture"))
     androidTestImplementation(project(":ui:controller:testing"))
     androidTestImplementation(libs.kotlinx.coroutines.test)
 
