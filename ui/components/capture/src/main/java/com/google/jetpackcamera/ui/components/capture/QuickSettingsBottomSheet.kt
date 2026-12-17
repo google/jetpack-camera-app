@@ -187,6 +187,11 @@ internal fun QuickSettingsBottomSheetScaffold(
                     }
                     .minimumInteractiveComponentSize()
             )
+            val currentWindowInsets = LocalCurrentWindowInsets.current
+            val navInsets = currentWindowInsets?.navigationBarsIgnoringVisibility
+                ?: WindowInsets.navigationBarsIgnoringVisibility
+            val tappableInsets = currentWindowInsets?.tappableElement
+                ?: WindowInsets.tappableElement
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -195,8 +200,10 @@ internal fun QuickSettingsBottomSheetScaffold(
                     .focusGroup()
                     .verticalScroll(rememberScrollState())
                     .windowInsetsPadding(
-                        WindowInsets.navigationBarsIgnoringVisibility
-                            .union(WindowInsets.tappableElement)
+                        navInsets
+                            .union(tappableInsets)
+                            // Map the system bars into the counter-rotated portrait frame.
+                            .toPortraitWindowInsets(LocalWindowRotation.current)
                             .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                     )
                     .padding(bottom = QuickSettingsSheetDefaults.BottomSheetContentBottomPadding)

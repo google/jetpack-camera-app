@@ -15,17 +15,26 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.view.Display
 import android.view.Surface
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ProvidableCompositionLocal
@@ -46,12 +55,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.jetpackcamera.model.DeviceRotation
+import java.util.WeakHashMap
 
 private const val UI_ROTATION_DURATION_MS = 250
 internal val DefaultGravityRotationState: State<Float> = mutableFloatStateOf(0f)
@@ -68,6 +80,14 @@ val LocalDeviceRotation: ProvidableCompositionLocal<DeviceRotation> =
  * screen.
  */
 val LocalWindowRotation: ProvidableCompositionLocal<DeviceRotation> =
+    compositionLocalOf { DeviceRotation.Natural }
+
+/**
+ * Provides the active counter-rotation applied by [CompactPortraitLayout] when rendering in a
+ * horizontal (`width > height`) window (`Rotated90` or `Rotated270`), or [DeviceRotation.Natural]
+ * when no counter-rotation is active.
+ */
+internal val LocalCompactCounterRotation: ProvidableCompositionLocal<DeviceRotation> =
     compositionLocalOf { DeviceRotation.Natural }
 
 /**
@@ -158,6 +178,72 @@ private fun readCurrentDisplayRotation(view: View, context: Context): DeviceRota
         (view.display ?: ContextCompat.getDisplayOrDefault(context)).rotation
     }.getOrDefault(Surface.ROTATION_0)
     return DeviceRotation.fromUiSurfaceRotation(surfaceRotation)
+}
+
+/**
+ * Returns whether the physical display hosting the current composition has a natural landscape
+ * orientation (`displayWidth > displayHeight` at [Surface.ROTATION_0]).
+ */
+@Composable
+internal fun rememberIsNaturalLandscapeDisplay(): Boolean {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    return remember(view, context, configuration) {
+        val surfaceRotation = runCatching {
+            (view.display ?: ContextCompat.getDisplayOrDefault(context)).rotation
+        }.getOrDefault(Surface.ROTATION_0)
+        val (displayWidth, displayHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = runCatching {
+                context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
+            }.getOrNull()
+            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
+                bounds.width() to bounds.height()
+            } else {
+                val dm = context.resources.displayMetrics
+                dm.widthPixels to dm.heightPixels
+            }
+        } else {
+            val dm = context.resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+        resolveNaturalLandscape(
+            surfaceRotation = surfaceRotation,
+            displayWidth = displayWidth,
+            displayHeight = displayHeight
+        )
+    }
+}
+
+/**
+ * Determines whether a physical display is naturally landscape at [Surface.ROTATION_0] from its
+ * current [surfaceRotation] and active pixel dimensions ([displayWidth], [displayHeight]).
+ */
+internal fun resolveNaturalLandscape(
+    surfaceRotation: Int,
+    displayWidth: Int,
+    displayHeight: Int
+): Boolean = if (surfaceRotation == Surface.ROTATION_0 || surfaceRotation == Surface.ROTATION_180) {
+    displayWidth > displayHeight
+} else {
+    displayHeight > displayWidth
+}
+
+/**
+ * Resolves the fallback counter-rotation direction for a horizontal compact window when
+ * [windowRotation] is not itself a landscape rotation (`Natural` or `Rotated180`).
+ *
+ * On landscape-natural displays, `Natural` (`ROTATION_0`) and `Rotated180` (`ROTATION_180`) are
+ * opposite landscape orientations, so flipping `180°` switches between `Rotated270` and
+ * `Rotated90` to keep the top bar aligned with the physical camera edge.
+ */
+internal fun resolveHorizontalCounterRotationFallback(
+    windowRotation: DeviceRotation,
+    isNaturalLandscape: Boolean
+): DeviceRotation = if (isNaturalLandscape && windowRotation == DeviceRotation.Rotated180) {
+    DeviceRotation.Rotated90
+} else {
+    DeviceRotation.Rotated270
 }
 
 /**
@@ -291,3 +377,180 @@ fun Modifier.rotateLayoutToGravity(rotationDegrees: Int): Modifier =
             }
         }
     }
+
+/**
+ * Counter-rotates a compact portrait container back to the device's canonical portrait (`0°`)
+ * coordinate frame when [windowRotation] is landscape ([DeviceRotation.Rotated90] or
+ * [DeviceRotation.Rotated270]).
+ *
+ * When [windowRotation] is portrait ([DeviceRotation.Natural] or [DeviceRotation.Rotated180]),
+ * measures with [Constraints] unchanged and places at `(0, 0)` with zero layer rotation.
+ *
+ * @param windowRotation Active OS window [DeviceRotation] to counter-rotate from.
+ */
+fun Modifier.counterRotateToPortrait(windowRotation: DeviceRotation): Modifier =
+    layout { measurable, constraints ->
+        if (!windowRotation.isLandscape) {
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                placeable.place(0, 0)
+            }
+        } else {
+            val swappedMaxWidth = if (constraints.hasBoundedHeight) {
+                constraints.maxHeight
+            } else {
+                Constraints.Infinity
+            }
+            val swappedMaxHeight = if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                Constraints.Infinity
+            }
+            val childConstraints = Constraints(
+                minWidth = constraints.minHeight.coerceAtMost(swappedMaxWidth),
+                maxWidth = swappedMaxWidth,
+                minHeight = constraints.minWidth.coerceAtMost(swappedMaxHeight),
+                maxHeight = swappedMaxHeight
+            )
+            val placeable = measurable.measure(childConstraints)
+            val layoutWidth = placeable.height
+            val layoutHeight = placeable.width
+            layout(layoutWidth, layoutHeight) {
+                val offsetX = (layoutWidth - placeable.width) / 2
+                val offsetY = (layoutHeight - placeable.height) / 2
+                placeable.placeWithLayer(offsetX, offsetY) {
+                    rotationZ = windowRotation.toWindowCounterRotationDegrees()
+                }
+            }
+        }
+    }
+
+/**
+ * [WindowInsets] wrapper that remaps physical window edges from the host OS window's
+ * [windowRotation] coordinate frame into the canonical portrait (`0°`) coordinate frame used inside
+ * [counterRotateToPortrait].
+ *
+ * Intended for physical, layout-direction-independent system [WindowInsets] (such as status bars,
+ * navigation bars, system gestures, and display cutouts). In [DeviceRotation.Natural], horizontal
+ * lookups preserve the caller's [LayoutDirection].
+ *
+ * @property baseInsets Underlying host [WindowInsets] in the OS window's coordinate frame.
+ * @property windowRotation Effective [DeviceRotation] applied by the enclosing counter-rotated
+ *   container.
+ */
+@Immutable
+internal class PortraitWindowInsets(
+    private val baseInsets: WindowInsets,
+    private val windowRotation: DeviceRotation
+) : WindowInsets {
+    override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int =
+        when (windowRotation) {
+            DeviceRotation.Natural -> baseInsets.getLeft(density, layoutDirection)
+            DeviceRotation.Rotated270 -> baseInsets.getBottom(density)
+            DeviceRotation.Rotated90 -> baseInsets.getTop(density)
+            DeviceRotation.Rotated180 -> baseInsets.getRight(density, LayoutDirection.Ltr)
+        }
+
+    override fun getTop(density: Density): Int = when (windowRotation) {
+        DeviceRotation.Natural -> baseInsets.getTop(density)
+        DeviceRotation.Rotated270 -> baseInsets.getLeft(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated90 -> baseInsets.getRight(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated180 -> baseInsets.getBottom(density)
+    }
+
+    override fun getRight(density: Density, layoutDirection: LayoutDirection): Int =
+        when (windowRotation) {
+            DeviceRotation.Natural -> baseInsets.getRight(density, layoutDirection)
+            DeviceRotation.Rotated270 -> baseInsets.getTop(density)
+            DeviceRotation.Rotated90 -> baseInsets.getBottom(density)
+            DeviceRotation.Rotated180 -> baseInsets.getLeft(density, LayoutDirection.Ltr)
+        }
+
+    override fun getBottom(density: Density): Int = when (windowRotation) {
+        DeviceRotation.Natural -> baseInsets.getBottom(density)
+        DeviceRotation.Rotated270 -> baseInsets.getRight(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated90 -> baseInsets.getLeft(density, LayoutDirection.Ltr)
+        DeviceRotation.Rotated180 -> baseInsets.getTop(density)
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PortraitWindowInsets) return false
+        return baseInsets == other.baseInsets && windowRotation == other.windowRotation
+    }
+
+    override fun hashCode(): Int {
+        var result = baseInsets.hashCode()
+        result = 31 * result + windowRotation.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "PortraitWindowInsets(baseInsets=$baseInsets, windowRotation=$windowRotation)"
+}
+
+/**
+ * Remaps this [WindowInsets] instance from the host OS window's [windowRotation] coordinate frame
+ * into the canonical portrait (`0°`) coordinate frame.
+ *
+ * @param windowRotation Effective [DeviceRotation] applied by the enclosing counter-rotated
+ *   container.
+ * @return A [PortraitWindowInsets] remapping all four edges into portrait coordinates.
+ */
+internal fun WindowInsets.toPortraitWindowInsets(windowRotation: DeviceRotation): WindowInsets =
+    PortraitWindowInsets(this, windowRotation)
+
+private class SeamlessRotationWindowEntry(
+    val previousAnimation: Int,
+    var activeCount: Int = 0
+)
+
+private val seamlessRotationWindows = WeakHashMap<Window, SeamlessRotationWindowEntry>()
+
+/**
+ * Requests [WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS] on the host [Activity] window
+ * on API 26+ while [enabled] is `true`, restoring the previous window rotation animation once the
+ * last active owner for that [Window] disposes so counter-rotated compact camera chrome transitions
+ * across OS window rotations without a crossfade jump.
+ */
+@Composable
+internal fun SeamlessRotationAnimationEffect(enabled: Boolean = true) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current ?: remember(context) { context.findActivity() }
+    DisposableEffect(activity, enabled) {
+        val window = activity?.window
+        if (enabled && window != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val entry = seamlessRotationWindows.getOrPut(window) {
+                SeamlessRotationWindowEntry(previousAnimation = window.attributes.rotationAnimation)
+            }
+            if (entry.activeCount == 0 &&
+                entry.previousAnimation != WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+            ) {
+                window.attributes = window.attributes.apply {
+                    rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+                }
+            }
+            entry.activeCount++
+            onDispose {
+                val activeEntry = seamlessRotationWindows[window]
+                if (activeEntry != null) {
+                    activeEntry.activeCount--
+                    if (activeEntry.activeCount <= 0) {
+                        seamlessRotationWindows.remove(window)
+                        window.attributes = window.attributes.apply {
+                            rotationAnimation = activeEntry.previousAnimation
+                        }
+                    }
+                }
+            }
+        } else {
+            onDispose {}
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}

@@ -372,6 +372,22 @@ class DebugLayoutReadoutTest {
     }
 
     @Test
+    fun debugLayoutReadout_whenCameraLayoutModeProvided_displaysLayoutModeRow() {
+        composeTestRule.setContent {
+            DebugLayoutReadout(
+                state = DebugLayoutReadoutState(
+                    widthDp = 800,
+                    heightDp = 400,
+                    cameraLayoutMode = "COMPACT"
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(readNodeText(DEBUG_LAYOUT_MODE_TAG)).isEqualTo("COMPACT")
+    }
+
+    @Test
     fun isFullScreenCompactPhoneDebugWindow_recognizesEdgeToEdgePhoneExceedingScreenBounds() {
         // Edge-to-edge full-screen landscape phone: containerSize (915x412dp) exceeds app-area
         // screenWidthDp/screenHeightDp (840x390dp) due to system bars.
