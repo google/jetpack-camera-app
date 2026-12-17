@@ -302,19 +302,18 @@ internal fun DefaultCaptureSubModeSetting(
     setDefaultCaptureSubModeEnabled: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val subModeLabel = when (defaultCaptureSubModeUiState) {
-        is DefaultCaptureSubModeUiState.Enabled ->
-            stringResource(defaultCaptureSubModeUiState.subModeLabelResId)
-        is DefaultCaptureSubModeUiState.Disabled ->
-            stringResource(defaultCaptureSubModeUiState.subModeLabelResId)
-        DefaultCaptureSubModeUiState.Hidden -> return
-    }
+    if (defaultCaptureSubModeUiState !is DefaultCaptureSubModeUiState.Visible) return
+    val subModeLabel = stringResource(defaultCaptureSubModeUiState.subModeLabelResId)
     SwitchSettingUI(
         modifier = modifier.testTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG),
         title = stringResource(id = R.string.default_capture_sub_mode_title, subModeLabel),
         description = when (defaultCaptureSubModeUiState) {
             is DefaultCaptureSubModeUiState.Enabled -> {
-                if (defaultCaptureSubModeUiState.isEnabled) {
+                val unsupportedLensRationale =
+                    defaultCaptureSubModeUiState.unsupportedLensRationale
+                if (unsupportedLensRationale != null) {
+                    disabledRationaleString(disabledRationale = unsupportedLensRationale)
+                } else if (defaultCaptureSubModeUiState.isEnabled) {
                     stringResource(
                         R.string.default_capture_sub_mode_description_on,
                         subModeLabel
@@ -326,20 +325,14 @@ internal fun DefaultCaptureSubModeSetting(
                     )
                 }
             }
-            is DefaultCaptureSubModeUiState.Disabled -> {
+            is DefaultCaptureSubModeUiState.Disabled ->
                 disabledRationaleString(
                     disabledRationale = defaultCaptureSubModeUiState.disabledRationale
                 )
-            }
-            DefaultCaptureSubModeUiState.Hidden -> null
         },
         leadingIcon = null,
         onSwitchChanged = setDefaultCaptureSubModeEnabled,
-        settingValue = when (defaultCaptureSubModeUiState) {
-            is DefaultCaptureSubModeUiState.Enabled -> defaultCaptureSubModeUiState.isEnabled
-            is DefaultCaptureSubModeUiState.Disabled -> defaultCaptureSubModeUiState.isEnabled
-            DefaultCaptureSubModeUiState.Hidden -> false
-        },
+        settingValue = defaultCaptureSubModeUiState.isEnabled,
         enabled = defaultCaptureSubModeUiState is DefaultCaptureSubModeUiState.Enabled
     )
 }

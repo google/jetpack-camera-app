@@ -282,30 +282,45 @@ sealed interface DefaultCaptureSubModeUiState {
     data object Hidden : DefaultCaptureSubModeUiState
 
     /**
-     * A default capture sub-mode is registered and supported on the current lens.
+     * A default capture sub-mode is registered, so the setting is shown.
+     *
+     * @property isEnabled The value shown by the switch.
+     * @property subModeLabelResId The string resource ID for the sub-mode's display label.
+     */
+    sealed interface Visible : DefaultCaptureSubModeUiState {
+        val isEnabled: Boolean
+        val subModeLabelResId: Int
+    }
+
+    /**
+     * A default capture sub-mode is registered and supported on at least one lens.
+     *
+     * The selection applies to every lens that supports the sub-mode, so the switch stays
+     * interactive even when the saved default lens doesn't support it.
      *
      * @property isEnabled Whether the default capture sub-mode is enabled.
      * @property subModeLabelResId The string resource ID for the sub-mode's display label.
+     * @property unsupportedLensRationale Set when the saved default lens doesn't support the
+     *   sub-mode, to note that the selection applies only to the other lens.
      */
     data class Enabled(
-        val isEnabled: Boolean,
-        val subModeLabelResId: Int
-    ) : DefaultCaptureSubModeUiState
+        override val isEnabled: Boolean,
+        override val subModeLabelResId: Int,
+        val unsupportedLensRationale: LensUnsupportedRationale? = null
+    ) : Visible
 
     /**
-     * A default capture sub-mode is registered but unsupported on the device or current lens.
+     * A default capture sub-mode is registered but no lens on the device supports it.
      *
-     * @property isEnabled The value shown by the disabled switch. When only the current lens is
-     * unsupported, this is the saved preference, which still applies to lenses that support the
-     * sub-mode. When the device is unsupported, this is `false`.
+     * @property isEnabled The value shown by the disabled switch, which is `false`.
      * @property subModeLabelResId The string resource ID for the sub-mode's display label.
      * @property disabledRationale The reason the setting is disabled.
      */
     data class Disabled(
-        val isEnabled: Boolean,
-        val subModeLabelResId: Int,
+        override val isEnabled: Boolean,
+        override val subModeLabelResId: Int,
         val disabledRationale: DisabledRationale
-    ) : DefaultCaptureSubModeUiState
+    ) : Visible
 }
 
 // ////////////////////////////////////////////////////////////

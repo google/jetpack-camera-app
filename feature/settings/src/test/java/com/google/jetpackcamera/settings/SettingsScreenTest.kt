@@ -437,7 +437,7 @@ class SettingsScreenTest {
         toggle.performScrollTo().assertIsDisplayed().assertIsOn()
         composeTestRule.onNodeWithText("Default to Settings Capture Mode")
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText("Using Settings extension for default photo capture")
+        composeTestRule.onNodeWithText("Using Settings mode for default photo capture")
             .assertIsDisplayed()
 
         toggle.performClick()
@@ -449,7 +449,7 @@ class SettingsScreenTest {
             )
         }
         toggle.assertIsOff()
-        composeTestRule.onNodeWithText("Not using Settings extension for default photo capture")
+        composeTestRule.onNodeWithText("Not using Settings mode for default photo capture")
             .assertIsDisplayed()
 
         toggle.performClick()

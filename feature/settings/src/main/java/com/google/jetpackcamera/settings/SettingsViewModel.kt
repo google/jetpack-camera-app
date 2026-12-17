@@ -307,33 +307,34 @@ class SettingsViewModel @Inject constructor(
         val deviceSupportedSubModes = constraints.forDevice(
             CameraConstraints::supportedCaptureSubModes
         )
+        if (defaultImageSubModeId !in deviceSupportedSubModes) {
+            return DefaultCaptureSubModeUiState.Disabled(
+                isEnabled = false,
+                subModeLabelResId = descriptor.labelResId,
+                disabledRationale = DeviceUnsupportedRationale(
+                    R.string.default_capture_sub_mode_rationale_prefix
+                )
+            )
+        }
+
+        // The selection applies to every lens, so the switch stays interactive when only the
+        // saved default lens lacks support, and notes that lens instead.
         val currentLensSupportedSubModes =
             constraints.forCurrentLens(cameraAppSettings)?.supportedCaptureSubModes ?: emptySet()
-
-        return when {
-            defaultImageSubModeId !in deviceSupportedSubModes ->
-                DefaultCaptureSubModeUiState.Disabled(
-                    isEnabled = false,
-                    subModeLabelResId = descriptor.labelResId,
-                    disabledRationale = DeviceUnsupportedRationale(
-                        R.string.default_capture_sub_mode_rationale_prefix
-                    )
+        val unsupportedLensRationale =
+            if (defaultImageSubModeId !in currentLensSupportedSubModes) {
+                getLensUnsupportedRationale(
+                    cameraAppSettings.cameraLensFacing,
+                    R.string.default_capture_sub_mode_rationale_prefix
                 )
-            defaultImageSubModeId !in currentLensSupportedSubModes ->
-                DefaultCaptureSubModeUiState.Disabled(
-                    isEnabled = isDefaultImageSubModeSelected,
-                    subModeLabelResId = descriptor.labelResId,
-                    disabledRationale = getLensUnsupportedRationale(
-                        cameraAppSettings.cameraLensFacing,
-                        R.string.default_capture_sub_mode_rationale_prefix
-                    )
-                )
-            else ->
-                DefaultCaptureSubModeUiState.Enabled(
-                    isEnabled = isDefaultImageSubModeSelected,
-                    subModeLabelResId = descriptor.labelResId
-                )
-        }
+            } else {
+                null
+            }
+        return DefaultCaptureSubModeUiState.Enabled(
+            isEnabled = isDefaultImageSubModeSelected,
+            subModeLabelResId = descriptor.labelResId,
+            unsupportedLensRationale = unsupportedLensRationale
+        )
     }
 
     /** Disables this option if it is selectable and [config] does not permit [option]. */
