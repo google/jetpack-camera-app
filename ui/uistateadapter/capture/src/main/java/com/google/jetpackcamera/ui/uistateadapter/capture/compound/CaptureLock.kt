@@ -147,7 +147,8 @@ internal fun CaptureUiState.Ready.withCaptureLock(
         captureButtonUiState = captureButtonUiState.let {
             if (isInProgress && it is CaptureButtonUiState.Enabled.Idle) {
                 CaptureButtonUiState.Enabled.Capturing(
-                    CaptureProgressUiState.from(stillCaptureProgress)
+                    progress = CaptureProgressUiState.from(stillCaptureProgress),
+                    icon = it.icon
                 )
             } else {
                 it
