@@ -344,7 +344,8 @@ private fun CameraSessionContext.reportSubModeFailure(
             isCameraRunning = false,
             captureSubModeState = CaptureSubModeState.Error(
                 subModeId = sessionSettings.subModeKey.id,
-                error = error
+                error = error,
+                isDefaultOverride = sessionSettings.isDefaultCaptureSubModeOverride
             )
         )
     }
