@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isSelectable
@@ -1264,7 +1265,7 @@ internal class CameraAppSettingsViewModelTest {
         }
 
     @Test
-    fun defaultCaptureSubMode_whenUnsupportedByCurrentLens_isDisabledWithLensRationale() =
+    fun defaultCaptureSubMode_whenUnsupportedByCurrentLens_staysToggleableWithLensRationale() =
         runTest(StandardTestDispatcher()) {
             val constraints = TYPICAL_SYSTEM_CONSTRAINTS.copy(
                 defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to TEST_SUB_MODE_ID),
@@ -1284,7 +1285,12 @@ internal class CameraAppSettingsViewModelTest {
                         }
                     }
             )
-            val customViewModel = createViewModelWithConstraints(systemConstraints = constraints)
+            val settingsDataSource = FakeSettingsDataSource(DEFAULT_CAMERA_APP_SETTINGS)
+            val customViewModel = createViewModelWithConstraints(
+                systemConstraints = constraints,
+                settingsDataSource = settingsDataSource
+            )
+            backgroundScope.launch { customViewModel.settingsUiState.collect {} }
             advanceUntilIdle()
 
             // Default lens is BACK, which does not support TEST_SUB_MODE_ID.
@@ -1292,16 +1298,24 @@ internal class CameraAppSettingsViewModelTest {
                 customViewModel.settingsUiState.first { it is SettingsUiState.Enabled }
             )
             assertThat(enabledState.defaultCaptureSubModeUiState).isEqualTo(
-                DefaultCaptureSubModeUiState.Disabled(
-                    // The saved preference is still shown, since it applies to the front lens.
+                DefaultCaptureSubModeUiState.Enabled(
+                    // The selection still applies to the front lens, so it stays toggleable.
                     isEnabled = true,
                     subModeLabelResId = TEST_SUB_MODE_LABEL_RES_ID,
-                    disabledRationale =
+                    unsupportedLensRationale =
                     DisabledRationale.LensUnsupportedRationale.RearLensUnsupportedRationale(
                         R.string.default_capture_sub_mode_rationale_prefix
                     )
                 )
             )
+
+            customViewModel.setDefaultCaptureSubModeEnabled(false)
+            advanceUntilIdle()
+
+            assertThat(
+                settingsDataSource.getCurrentDefaultCameraAppSettings()
+                    .defaultCaptureSubModeSelections
+            ).containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
         }
 
     @Test
@@ -1324,19 +1338,19 @@ internal class CameraAppSettingsViewModelTest {
             .assertIsDisplayed()
             .assert(isNotEnabled())
         composeTestRule.onNodeWithText(
-            "Default capture mode extension is unsupported by the device"
+            "Default photo capture mode is unsupported by the device"
         ).assertIsDisplayed()
     }
 
     @Test
-    fun defaultCaptureSubModeSetting_whenLensUnsupported_showsSavedValueAndIsNotEnabled() {
+    fun defaultCaptureSubModeSetting_whenLensUnsupported_showsLensNoteAndIsEnabled() {
         Dispatchers.resetMain()
         composeTestRule.setContent {
             DefaultCaptureSubModeSetting(
-                defaultCaptureSubModeUiState = DefaultCaptureSubModeUiState.Disabled(
+                defaultCaptureSubModeUiState = DefaultCaptureSubModeUiState.Enabled(
                     isEnabled = true,
                     subModeLabelResId = R.string.settings_title,
-                    disabledRationale =
+                    unsupportedLensRationale =
                     DisabledRationale.LensUnsupportedRationale.RearLensUnsupportedRationale(
                         R.string.default_capture_sub_mode_rationale_prefix
                     )
@@ -1347,8 +1361,11 @@ internal class CameraAppSettingsViewModelTest {
 
         composeTestRule.onNodeWithTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG)
             .assertIsDisplayed()
-            .assert(isNotEnabled())
+            .assert(isEnabled())
             .assert(isOn())
+        composeTestRule.onNodeWithText(
+            "Default photo capture mode is unsupported by the rear lens"
+        ).assertIsDisplayed()
     }
 }
 

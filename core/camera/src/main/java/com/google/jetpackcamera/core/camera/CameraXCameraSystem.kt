@@ -1603,6 +1603,14 @@ class CameraXCameraSystem(
             )
             return
         }
+        val wasTurnedOff = currentSettings.value
+            ?.defaultCaptureSubModeSelections
+            ?.get(captureMode) == CaptureSubModeId.DEFAULT
+        if (wasTurnedOff && captureSubModeId != CaptureSubModeId.DEFAULT) {
+            // Turning the default sub-mode back on retries lenses where it failed to bind.
+            val reenabledId = captureSubModeId ?: compatibleDefaultCaptureSubModes[captureMode]
+            failedDefaultSubModes.removeAll { (_, failedId) -> failedId == reenabledId }
+        }
         currentSettings.update { old ->
             old?.withDefaultCaptureSubModeSelection(captureMode, captureSubModeId)
                 ?.tryApplyCaptureSubModeConstraints()

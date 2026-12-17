@@ -52,12 +52,12 @@
     <string name="grid_type_selector_columns_by_rows"><xliff:g id="columns" example="3">%1$d</xliff:g> × <xliff:g id="rows" example="3">%2$d</xliff:g></string>
     <!-- Option label in the "Set Grid Type" dialog, and subtitle under the "Set Grid Type" row when selected, for grid lines drawn over the camera preview at the golden ratio (approximately 1:1.618), a proportion used in photography composition. Use the standard term for the mathematical golden ratio in the target language. [CHAR LIMIT=NONE] -->
     <string name="grid_type_selector_golden_ratio">Golden Ratio</string>
-    <!-- Title of the settings row with a switch that makes photo capture use a camera extension, such as Auto, as the default capture mode when the device supports it. %1$s is the name of the extension capture mode as shown in the mode carousel. [CHAR LIMIT=50] -->
+    <!-- Title of the settings row with a switch that makes photo capture use a capture mode, such as Auto, as the default when the device supports it. %1$s is the name of the capture mode as shown in the mode carousel. [CHAR LIMIT=50] -->
     <string name="default_capture_sub_mode_title">Default to <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> Capture Mode</string>
-    <!-- Subtitle under the default capture mode extension switch when it is on: photos are taken with the extension by default. %1$s is the name of the extension capture mode as shown in the mode carousel. [CHAR LIMIT=100] -->
-    <string name="default_capture_sub_mode_description_on">Using <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> extension for default photo capture</string>
-    <!-- Subtitle under the default capture mode extension switch when it is off: photos are taken without the extension by default. %1$s is the name of the extension capture mode as shown in the mode carousel. [CHAR LIMIT=100] -->
-    <string name="default_capture_sub_mode_description_off">Not using <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> extension for default photo capture</string>
+    <!-- Subtitle under the default capture mode switch when it is on: photos are taken in that capture mode by default. %1$s is the name of the capture mode as shown in the mode carousel. [CHAR LIMIT=100] -->
+    <string name="default_capture_sub_mode_description_on">Using <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> mode for default photo capture</string>
+    <!-- Subtitle under the default capture mode switch when it is off: photos are taken without that capture mode by default. %1$s is the name of the capture mode as shown in the mode carousel. [CHAR LIMIT=100] -->
+    <string name="default_capture_sub_mode_description_off">Not using <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> mode for default photo capture</string>
 
     <!-- Title of the setting dialog and row for configuring the app dark theme. [CHAR LIMIT=NONE] -->
     <string name="dark_mode_title">Set Dark Mode</string>
@@ -293,8 +293,8 @@
     <string name="mute_audio_rationale_prefix">Microphone</string>
     <!-- Name of the "Save Location" setting, substituted as the grammatical subject (%1$s) of the disabled setting rationale sentence "%1$s requires location permission", so the full sentence reads "Save Location requires location permission". [CHAR LIMIT=NONE] -->
     <string name="save_location_rationale_prefix">Save Location</string>
-    <!-- Capitalized noun phrase for the default capture mode extension setting, substituted as the grammatical subject (%1$s) at the start of disabled setting rationale sentences like "%1$s is unsupported by the device". [CHAR LIMIT=NONE] -->
-    <string name="default_capture_sub_mode_rationale_prefix">Default capture mode extension</string>
+    <!-- Capitalized noun phrase for the default photo capture mode setting, substituted as the grammatical subject (%1$s) at the start of setting rationale sentences like "%1$s is unsupported by the device" or "%1$s is unsupported by the front lens". [CHAR LIMIT=NONE] -->
+    <string name="default_capture_sub_mode_rationale_prefix">Default photo capture mode</string>
 
     <!-- Capitalized noun phrase for Stream Configuration, substituted as the grammatical subject (%1$s) at the start of disabled setting rationale sentences like "%1$s is unsupported by the device". [CHAR LIMIT=NONE] -->
     <string name="stream_config_rationale_prefix">Stream configuration</string>

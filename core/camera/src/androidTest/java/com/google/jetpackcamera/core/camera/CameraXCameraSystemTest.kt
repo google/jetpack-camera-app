@@ -2746,6 +2746,47 @@ class CameraXCameraSystemTest {
     }
 
     @Test
+    fun setDefaultCaptureSubMode_turnedBackOnAfterBindFailure_retriesDefaultOverride(): Unit =
+        runBlocking {
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.IMAGE_ONLY
+                ),
+                captureSubModeProvider = FakeCaptureSubModeProvider(
+                    sessionBinding = CameraSessionBinding.SingleCamera { _, _ ->
+                        throw IllegalArgumentException("Default sub-mode unavailable")
+                    }
+                ),
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                )
+            )
+            cameraJob = cameraSystemScope.launch { cameraSystem.runCamera() }
+
+            // The default override fails to bind, so the camera falls back to the base camera.
+            val fallbackSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                cameraSystem.getCurrentSettings().filterNotNull().first {
+                    it.activeCaptureSubModeId == CaptureSubModeId.DEFAULT
+                }
+            }
+            assertThat(fallbackSettings).isNotNull()
+
+            // Turning the default sub-mode off and back on retries the default override.
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(cameraSystem.getCurrentSettings().value!!.activeCaptureSubModeId)
+                .isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+
+            // The retry fails to bind again and falls back to the base camera.
+            val secondFallbackSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                cameraSystem.getCurrentSettings().filterNotNull().first {
+                    it.activeCaptureSubModeId == CaptureSubModeId.DEFAULT
+                }
+            }
+            assertThat(secondFallbackSettings).isNotNull()
+        }
+
+    @Test
     fun initialize_withDefaultCaptureSubModePersistedOff_keepsDefaultOverrideInactive(): Unit =
         runBlocking {
             val provider = FakeCaptureSubModeProvider(
