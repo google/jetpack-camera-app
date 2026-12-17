@@ -337,6 +337,8 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                         useCaseGroup
                     ) { camera ->
                         Log.d(TAG, "Camera session started")
+                        applyDeviceRotation(currentTransientSettings.deviceRotation, useCaseGroup)
+                        applyWindowRotation(currentTransientSettings.windowRotation, useCaseGroup)
                         updatePreviewOrientation(camera.cameraInfo, useCaseGroup)
 
                         // The use cases are bound now, so captures can be sent to this session.
@@ -361,8 +363,6 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                                 }
                             }
                         }
-
-                        applyDeviceRotation(currentTransientSettings.deviceRotation, useCaseGroup)
 
                         if (videoCaptureUseCase != null) {
                             val resolutionInfo = videoCaptureUseCase.resolutionInfo
@@ -646,6 +646,17 @@ suspend fun CameraSessionContext.processTransientSettingEvents(
             }
         }
 
+        if (prevTransientSettings.windowRotation != newTransientSettings.windowRotation) {
+            Log.d(
+                TAG,
+                "Updating window rotation from " +
+                    "${prevTransientSettings.windowRotation} -> " +
+                    "${newTransientSettings.windowRotation}"
+            )
+            applyWindowRotation(newTransientSettings.windowRotation, useCaseGroup)
+            updatePreviewOrientation(camera.cameraInfo, useCaseGroup)
+        }
+
         // setzoomratio when the primary zoom value changes.
         if (prevTransientSettings.primaryLensFacing == newTransientSettings.primaryLensFacing &&
             prevTransientSettings.zoomRatios[prevTransientSettings.primaryLensFacing] !=
@@ -781,11 +792,8 @@ fun CameraSessionContext.applyDeviceRotation(
     useCaseGroup.useCases.forEach {
         when (it) {
             is Preview -> {
-                // Preview's target rotation should not be updated with device rotation.
-                // Instead, preview rotation should match the display rotation.
-                // When Preview is created, it is initialized with the display rotation.
-                // This will need to be updated separately if the display rotation is not
-                // locked. Currently the app is locked to portrait orientation.
+                // Preview's target rotation tracks TransientSessionSettings.windowRotation via
+                // applyWindowRotation rather than physical device gravity rotation.
             }
 
             is ImageCapture -> {
@@ -795,6 +803,27 @@ fun CameraSessionContext.applyDeviceRotation(
             is VideoCapture<*> -> {
                 it.targetRotation = targetRotation
             }
+        }
+    }
+}
+
+/**
+ * Updates [Preview.setTargetRotation] in place when [TransientSessionSettings.windowRotation]
+ * changes, without rebinding the camera session.
+ *
+ * Updating [Preview.setTargetRotation] refreshes the [androidx.camera.core.SurfaceRequest]
+ * transformation metadata consumed by `CameraXViewfinder` (CameraX `1.8.0-SNAPSHOT` handles
+ * display-rotation tracking and StreamSharing `preAppliedSourceRotation`), while the initial
+ * [ViewPort] crop rect remains in sensor coordinates for the active session and
+ * [updatePreviewOrientation] keeps [CameraState.isPreviewLandscape] synchronized.
+ */
+@InternalCameraApi
+@MainThread
+fun applyWindowRotation(windowRotation: DeviceRotation, useCaseGroup: UseCaseGroup) {
+    val targetRotation = windowRotation.toUiSurfaceRotation()
+    for (useCase in useCaseGroup.useCases) {
+        if (useCase is Preview) {
+            useCase.targetRotation = targetRotation
         }
     }
 }
@@ -810,15 +839,17 @@ fun CameraSessionContext.createUseCaseGroup(
     captureMode: CaptureMode,
     effect: CameraEffect? = null,
     captureResults: MutableStateFlow<TotalCaptureResult?>? = null,
-    previewMirrorMode: Int = CX_SINGLE_CAMERA_PREVIEW_MIRROR_MODE
+    previewMirrorMode: Int = CX_SINGLE_CAMERA_PREVIEW_MIRROR_MODE,
+    windowRotation: DeviceRotation = initialTransientSettings.windowRotation
 ): UseCaseGroup {
     val previewUseCase =
         createPreviewUseCase(
-            cameraInfo,
-            aspectRatio,
-            stabilizationMode,
-            previewMirrorMode,
-            captureResults
+            cameraInfo = cameraInfo,
+            aspectRatio = aspectRatio,
+            stabilizationMode = stabilizationMode,
+            previewMirrorMode = previewMirrorMode,
+            captureResults = captureResults,
+            windowRotation = windowRotation
         )
 
     // only create image use case in image or standard
@@ -839,7 +870,8 @@ fun CameraSessionContext.createUseCaseGroup(
     return UseCaseGroup.Builder().apply {
         Log.d(
             TAG,
-            "Setting initial device rotation to ${initialTransientSettings.deviceRotation}"
+            "Setting initial device rotation to ${initialTransientSettings.deviceRotation}, " +
+                "window rotation to $windowRotation"
         )
         val viewPortAspectRatio = getViewPortAspectRatio(
             sensorRotationDegrees =
@@ -865,6 +897,12 @@ fun CameraSessionContext.createUseCaseGroup(
 }
 
 /**
+ * Applies [windowRotation] as the target rotation of this [Preview.Builder].
+ */
+internal fun Preview.Builder.applyWindowRotation(windowRotation: DeviceRotation): Preview.Builder =
+    setTargetRotation(windowRotation.toUiSurfaceRotation())
+
+/**
  * Updates [CameraState.isPreviewLandscape] to match the [Preview] output orientation of
  * [cameraInfo] in [useCaseGroup].
  */
@@ -873,15 +911,25 @@ fun CameraSessionContext.updatePreviewOrientation(
     cameraInfo: CameraInfo,
     useCaseGroup: UseCaseGroup
 ) {
-    val isPreviewLandscape = useCaseGroup.getPreview()?.let { preview ->
-        isSensorOutputLandscape(
-            sensorRotationDegrees = cameraInfo.getSensorRotationDegrees(preview.targetRotation),
-            sensorRect = cameraInfo.sensorRect
-        )
-    }
+    val isPreviewLandscape = computeIsPreviewLandscape(
+        useCaseGroup = useCaseGroup,
+        sensorRect = cameraInfo.sensorRect,
+        sensorRotationDegreesForTarget = cameraInfo::getSensorRotationDegrees
+    )
     currentCameraState.update { old ->
         old.copy(isPreviewLandscape = isPreviewLandscape)
     }
+}
+
+internal fun computeIsPreviewLandscape(
+    useCaseGroup: UseCaseGroup,
+    sensorRect: Rect,
+    sensorRotationDegreesForTarget: (Int) -> Int
+): Boolean? = useCaseGroup.getPreview()?.let { preview ->
+    isSensorOutputLandscape(
+        sensorRotationDegrees = sensorRotationDegreesForTarget(preview.targetRotation),
+        sensorRect = sensorRect
+    )
 }
 
 /**
@@ -1038,59 +1086,62 @@ private fun CameraSessionContext.createPreviewUseCase(
     aspectRatio: AspectRatio,
     stabilizationMode: StabilizationMode,
     previewMirrorMode: Int,
-    captureResults: MutableStateFlow<TotalCaptureResult?>? = null
-): Preview = Preview.Builder().apply {
-    updateCameraStateWithCaptureResults(
-        targetCameraInfo = cameraInfo,
-        currentCameraState = currentCameraState,
-        transientSettings = transientSettings,
-        captureResults = captureResults
-    )
-
-    // set preview stabilization
-    val effectiveStabilizationMode = when (stabilizationMode) {
-        StabilizationMode.ON ->
-            if (cameraInfo.isPreviewStabilizationSupported) {
-                StabilizationMode.ON
-            } else {
-                StabilizationMode.OFF
-            }
-        StabilizationMode.OPTICAL ->
-            if (cameraInfo.isOpticalStabilizationSupported) {
-                StabilizationMode.OPTICAL
-            } else {
-                StabilizationMode.OFF
-            }
-        else -> stabilizationMode
-    }
-    when (effectiveStabilizationMode) {
-        StabilizationMode.ON -> setPreviewStabilizationEnabled(true)
-        StabilizationMode.OPTICAL -> {
-            setOpticalStabilizationModeEnabled(true).ignoreResult()
-            // Explicitly disable preview and video stabilization. If left unset, the camera's
-            //  default applies, which can turn on video stabilization when there isn't a video
-            //  capture use case attached, such as in IMAGE_ONLY mode
-            setPreviewStabilizationEnabled(false)
-        }
-        StabilizationMode.OFF -> {
-            setOpticalStabilizationModeEnabled(false)
-            // Setting this to false in Preview use case will disable video stabilization, even in
-            //  IMAGE_ONLY mode where there isn't a video capture use case attached
-            setPreviewStabilizationEnabled(false)
-        }
-        StabilizationMode.HIGH_QUALITY -> {} // No-op. Handled by VideoCapture use case.
-        else -> throw UnsupportedOperationException(
-            "Unexpected stabilization mode: $stabilizationMode. Stabilization mode should always " +
-                "an explicit mode, such as ON, OPTICAL, OFF or HIGH_QUALITY"
+    captureResults: MutableStateFlow<TotalCaptureResult?>? = null,
+    windowRotation: DeviceRotation = DeviceRotation.Natural
+): Preview = Preview.Builder()
+    .applyWindowRotation(windowRotation)
+    .apply {
+        updateCameraStateWithCaptureResults(
+            targetCameraInfo = cameraInfo,
+            currentCameraState = currentCameraState,
+            transientSettings = transientSettings,
+            captureResults = captureResults
         )
-    }
 
-    setResolutionSelector(
-        getResolutionSelector(cameraInfo.sensorLandscapeRatio, aspectRatio)
-    )
+        // set preview stabilization
+        val effectiveStabilizationMode = when (stabilizationMode) {
+            StabilizationMode.ON ->
+                if (cameraInfo.isPreviewStabilizationSupported) {
+                    StabilizationMode.ON
+                } else {
+                    StabilizationMode.OFF
+                }
+            StabilizationMode.OPTICAL ->
+                if (cameraInfo.isOpticalStabilizationSupported) {
+                    StabilizationMode.OPTICAL
+                } else {
+                    StabilizationMode.OFF
+                }
+            else -> stabilizationMode
+        }
+        when (effectiveStabilizationMode) {
+            StabilizationMode.ON -> setPreviewStabilizationEnabled(true)
+            StabilizationMode.OPTICAL -> {
+                setOpticalStabilizationModeEnabled(true).ignoreResult()
+                // Explicitly disable preview and video stabilization. If left unset, the camera's
+                //  default applies, which can turn on video stabilization when there isn't a video
+                //  capture use case attached, such as in IMAGE_ONLY mode
+                setPreviewStabilizationEnabled(false)
+            }
+            StabilizationMode.OFF -> {
+                setOpticalStabilizationModeEnabled(false)
+                // Setting this to false in Preview use case will disable video stabilization, even in
+                //  IMAGE_ONLY mode where there isn't a video capture use case attached
+                setPreviewStabilizationEnabled(false)
+            }
+            StabilizationMode.HIGH_QUALITY -> {} // No-op. Handled by VideoCapture use case.
+            else -> throw UnsupportedOperationException(
+                "Unexpected stabilization mode: $stabilizationMode. Stabilization mode should " +
+                    "always be an explicit mode, such as ON, OPTICAL, OFF or HIGH_QUALITY"
+            )
+        }
 
-    setMirrorMode(previewMirrorMode)
-}.build()
+        setResolutionSelector(
+            getResolutionSelector(cameraInfo.sensorLandscapeRatio, aspectRatio)
+        )
+
+        setMirrorMode(previewMirrorMode)
+    }.build()
 
 /**
  * Routes surface requests from the [Preview] use case in [useCaseGroup] to [surfaceRequests].
