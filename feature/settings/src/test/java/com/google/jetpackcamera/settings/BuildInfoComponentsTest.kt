@@ -115,7 +115,7 @@ class BuildInfoComponentsTest {
         composeTestRule.onNodeWithTag(TEXT_BUILD_INFO_VERSION_TAG).assertTextEquals("1.0.393")
         composeTestRule.onNodeWithTag(TEXT_BUILD_INFO_CANONICAL_ID_TAG)
             .assertTextEquals("1.0.393-GH-CI-run:12345678901-dbg")
-        listOf("Build", "Source", "Libraries", "Device").forEach { section ->
+        for (section in listOf("Build", "Source", "Libraries", "Device")) {
             composeTestRule.onNodeWithText(section).performScrollTo().assertIsDisplayed()
         }
         composeTestRule.onNodeWithText("1215633f8d4c").performScrollTo().assertIsDisplayed()

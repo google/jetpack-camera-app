@@ -192,7 +192,7 @@ internal fun BuildInfoContent(buildInfo: BuildInfo, onCopy: (label: String, text
             stringResource(id = R.string.build_info_origin_unavailable)
         }
     )
-    identity.details.forEach { detail ->
+    for (detail in identity.details) {
         BuildInfoRow(
             label = detail.label,
             value = detail.value,
