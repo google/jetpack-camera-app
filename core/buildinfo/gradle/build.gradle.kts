@@ -46,6 +46,11 @@ android {
     buildFeatures {
         buildConfig = true
     }
+
+    // Lets Robolectric tests read the string resources of this module.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 // Build values are connected to BuildConfig generation as lazy providers, so they are read when the
@@ -119,6 +124,8 @@ dependencies {
     // Testing
     testImplementation(libs.junit)
     testImplementation(libs.truth)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }
 
 kapt {

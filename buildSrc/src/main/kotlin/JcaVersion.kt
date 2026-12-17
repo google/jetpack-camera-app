@@ -124,22 +124,23 @@ private fun versionNumber(properties: Properties, key: String): Int {
  * Returns the value as a quoted Java string literal, for use in generated `BuildConfig` fields.
  * Backslashes, quotes, and control characters are escaped, so that any value compiles.
  */
-fun Provider<String>.asJavaStringLiteral(): Provider<String> = map { value ->
-    buildString {
-        append('"')
-        for (c in value) {
-            when {
-                c == '\\' -> append("\\\\")
-                c == '"' -> append("\\\"")
-                c == '\n' -> append("\\n")
-                c == '\r' -> append("\\r")
-                c == '\t' -> append("\\t")
-                c < ' ' -> append("\\u%04x".format(c.code))
-                else -> append(c)
-            }
+fun Provider<String>.asJavaStringLiteral(): Provider<String> = map(::javaStringLiteral)
+
+/** Returns [value] as a quoted Java string literal. See [asJavaStringLiteral]. */
+internal fun javaStringLiteral(value: String): String = buildString {
+    append('"')
+    for (c in value) {
+        when {
+            c == '\\' -> append("\\\\")
+            c == '"' -> append("\\\"")
+            c == '\n' -> append("\\n")
+            c == '\r' -> append("\\r")
+            c == '\t' -> append("\\t")
+            c < ' ' -> append("\\u%04x".format(c.code))
+            else -> append(c)
         }
-        append('"')
     }
+    append('"')
 }
 
 /**
