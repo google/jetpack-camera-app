@@ -22,11 +22,16 @@ import androidx.camera.core.SurfaceRequest
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,9 +59,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import com.google.jetpackcamera.core.camera.AudioStreamState
 import com.google.jetpackcamera.core.camera.InitialRecordingSettings
@@ -67,6 +79,8 @@ import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LensToZoom
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
+import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.quicksettings.QuickSettingsContent
 import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.FlashModeIndicator
 import com.google.jetpackcamera.ui.components.capture.quicksettings.ui.HdrIndicator
@@ -92,6 +106,7 @@ import com.google.jetpackcamera.ui.uistate.capture.ZoomControlUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -101,6 +116,14 @@ import kotlinx.coroutines.launch
  * giving the user a brief hold to read the final duration.
  */
 private const val ELAPSED_TIME_EXIT_DELAY_MS = 1_500
+
+/** Duration of the fade when a group of controls is hidden or shown again. */
+private const val CHROME_FADE_OUT_DURATION_MS = 400
+private const val CHROME_FADE_IN_DURATION_MS = 300
+
+// Delay before hidden controls fade back in, so that a host that leaves the capture screen as
+// soon as the capture ends does not flash them first.
+internal const val CHROME_FADE_IN_DELAY_MS = 500L
 
 /**
  * Shared recording-visibility [Transition] provided by [CaptureScaffold] to its
@@ -448,6 +471,16 @@ object CaptureScaffoldDefaults {
     /**
      * Default shutter / capture button wired to [CaptureController], sized for [controlSize] via
      * [CaptureButtonDefaults.diameterFor].
+     *
+     * @param uiState Current capture button UI state.
+     * @param captureController Controller receiving image capture and video recording commands.
+     * @param modifier Modifier applied to the capture button.
+     * @param onDismissQuickSettings Invoked before starting a photo capture or video recording so
+     *   open quick settings sheets dismiss cleanly.
+     * @param onIncrementZoom Callback invoked on vertical drag-to-zoom gestures above the button.
+     * @param controlSize Sizing tier used to derive the shutter button diameter.
+     * @param useLockSwitch Whether to show and enable the drag-to-lock switch UI and gesture
+     *   during press-and-hold video recording.
      */
     @Composable
     fun CaptureButton(
@@ -456,7 +489,8 @@ object CaptureScaffoldDefaults {
         modifier: Modifier = Modifier,
         onDismissQuickSettings: () -> Unit = {},
         onIncrementZoom: (Float) -> Unit = {},
-        controlSize: ControlSize = LocalControlSize.current
+        controlSize: ControlSize = LocalControlSize.current,
+        useLockSwitch: Boolean = true
     ) {
         com.google.jetpackcamera.ui.components.capture.CaptureButton(
             modifier = modifier,
@@ -474,7 +508,8 @@ object CaptureScaffoldDefaults {
             onStopVideoRecording = { captureController?.stopVideoRecording() },
             onLockVideoRecording = { isLocked ->
                 captureController?.setLockedRecording(isLocked)
-            }
+            },
+            useLockSwitch = useLockSwitch
         )
     }
 
@@ -583,7 +618,8 @@ object CaptureScaffoldDefaults {
     }
 
     /**
-     * Default Quick Settings toggle button, hidden while [isRecording] is `true`.
+     * Default Quick Settings toggle button, hidden while [isRecording] is `true`. It is disabled
+     * when [enabled] is `false` or [uiState] is not [QuickSettingsUiState.Available].
      */
     @Composable
     fun QuickSettingsButton(
@@ -591,10 +627,11 @@ object CaptureScaffoldDefaults {
         isRecording: Boolean,
         isQuickSettingsOpen: Boolean,
         onToggleQuickSettings: () -> Unit,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        enabled: Boolean = true
     ) {
         val isQuickSettingsVisible = !isRecording
-        val isQuickSettingsEnabled = uiState is QuickSettingsUiState.Available
+        val isQuickSettingsEnabled = enabled && uiState is QuickSettingsUiState.Available
         val disableAnimations = LocalDisableAnimations.current
         AnimatedVisibility(
             visible = isQuickSettingsVisible,
@@ -968,12 +1005,16 @@ fun CaptureScaffold(
         val quickSettingsState = remember {
             derivedStateOf { currentUiState().quickSettingsUiState }
         }
+        val isQuickSettingsButtonEnabled = remember {
+            derivedStateOf { currentUiState().isQuickSettingsButtonEnabled }
+        }
         CaptureScaffoldDefaults.QuickSettingsButton(
             uiState = quickSettingsState.value,
             isRecording = isRecording,
             isQuickSettingsOpen = isQuickSettingsOpen,
             onToggleQuickSettings = ::toggleQuickSettings,
-            modifier = slotModifier
+            modifier = slotModifier,
+            enabled = isQuickSettingsButtonEnabled.value
         )
     },
     elapsedTimeDisplay: @Composable CaptureSlotScope.(Modifier) -> Unit = { slotModifier ->
@@ -1119,19 +1160,33 @@ fun CaptureScaffold(
         }
     }
 
+    val currentCaptureController by rememberUpdatedState(captureController)
     var initialRecordingSettings by remember { mutableStateOf<InitialRecordingSettings?>(null) }
-    LaunchedEffect(isVideoRecordingStarting.value, isVideoRecordingInactive.value) {
+    // Clear lock here too so custom CaptureControllers are reset even when the capture button
+    // isn't composed (controlsVisible = false or a preview-blocking error).
+    var wasRecording by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        isVideoRecordingStarting.value,
+        isVideoRecordingActive.value,
+        isVideoRecordingInactive.value
+    ) {
         when (val recordingState = currentCaptureUiStateProvider().videoRecordingState) {
             is VideoRecordingState.Starting -> {
+                wasRecording = true
                 initialRecordingSettings = recordingState.initialRecordingSettings
             }
 
             is VideoRecordingState.Inactive -> {
+                // Must run before the suspending zoom restore below, which can be cancelled.
+                if (wasRecording) {
+                    wasRecording = false
+                    currentCaptureController?.setLockedRecording(false)
+                }
                 initialRecordingSettings?.let {
                     val oldPrimaryLensFacing = it.lensFacing
                     val oldZoomRatios = it.zoomRatios
                     val oldAudioEnabled = it.isAudioEnabled
-                    captureController?.setAudioEnabled(oldAudioEnabled)
+                    currentCaptureController?.setAudioEnabled(oldAudioEnabled)
                     quickSettingsController?.setLensFacing(oldPrimaryLensFacing)
                     zoomStateManager.apply {
                         absoluteZoom(
@@ -1147,14 +1202,16 @@ fun CaptureScaffold(
                 initialRecordingSettings = null
             }
 
-            is VideoRecordingState.Active -> {}
+            is VideoRecordingState.Active -> {
+                wasRecording = true
+            }
         }
     }
 
     val onFlipCamera = remember(quickSettingsController) {
         {
             val currentFlipLens = flipLensState.value
-            if (currentFlipLens is FlipLensUiState.Available) {
+            if (currentFlipLens is FlipLensUiState.Available && currentFlipLens.isEnabled) {
                 quickSettingsController?.setLensFacing(
                     currentFlipLens.selectedLensFacing.flip()
                 )
@@ -1164,7 +1221,7 @@ fun CaptureScaffold(
 
     val onTapToFocusLambda = cameraController?.let { it::tapToFocus }
         ?: remember { { _: Float, _: Float -> } }
-    val onScaleZoomLambda = remember(scope, zoomStateManager) {
+    val onScaleZoomLambda: (Float) -> Unit = remember(scope, zoomStateManager) {
         { zoomRatio: Float ->
             scope.launch { zoomStateManager.scaleZoom(zoomRatio, LensToZoom.PRIMARY) }
         }
@@ -1184,6 +1241,18 @@ fun CaptureScaffold(
         }
     }
 
+    val isQuickSettingsButtonEnabled by remember {
+        derivedStateOf { currentCaptureUiStateProvider().isQuickSettingsButtonEnabled }
+    }
+    LaunchedEffect(isQuickSettingsButtonEnabled) {
+        if (!isQuickSettingsButtonEnabled && state.isQuickSettingsOpen) {
+            state.dismissQuickSettings()
+        }
+    }
+    val chromeVisibility by remember {
+        derivedStateOf { currentCaptureUiStateProvider().chromeVisibility }
+    }
+
     val previewDisplayState = remember {
         derivedStateOf {
             currentCaptureUiStateProvider().previewDisplayUiState
@@ -1199,19 +1268,29 @@ fun CaptureScaffold(
         onTapToFocusLambda,
         onScaleZoomLambda,
         surfaceRequest,
-        onRequestWindowColorMode
+        onRequestWindowColorMode,
+        controlsVisible
     ) {
         @Composable { slotModifier: Modifier ->
             if (!blocksPreview) {
+                val previewAlignment = when (LocalCameraLayoutMode.current) {
+                    CameraLayoutMode.COMPACT,
+                    CameraLayoutMode.COMPACT_SLIM -> Alignment.TopCenter
+                    else -> Alignment.Center
+                }
                 PreviewDisplay(
                     modifier = slotModifier,
                     previewDisplayUiState = previewDisplayState.value,
                     onFlipCamera = onFlipCamera,
                     onTapToFocus = onTapToFocusLambda,
-                    onScaleZoom = { zoomRatio -> onScaleZoomLambda(zoomRatio) },
+                    onScaleZoom = onScaleZoomLambda,
                     surfaceRequest = surfaceRequest,
                     onRequestWindowColorMode = onRequestWindowColorMode,
-                    focusMeteringUiState = focusMeteringState.value
+                    focusMeteringUiState = focusMeteringState.value,
+                    contentAlignment = previewAlignment,
+                    useLandscapeAspectRatio = true,
+                    // The grid is hidden along with the other camera controls.
+                    showGrid = controlsVisible
                 )
             }
         }
@@ -1334,7 +1413,10 @@ fun CaptureScaffold(
                 onAnimateZoomTo = onAnimateZoomTo,
                 onSetAbsoluteZoom = onSetAbsoluteZoom
             )
-            slotScope.zoomControls(slotModifier)
+            val chromeModifier = rememberChromeVisibilityModifier(
+                chromeVisibility.isZoomControlsVisible
+            )
+            slotScope.zoomControls(slotModifier.then(chromeModifier))
         },
         elapsedTimeDisplay = { slotModifier ->
             CompositionLocalProvider(LocalElapsedTimeTransition provides elapsedTimeTransition) {
@@ -1362,7 +1444,10 @@ fun CaptureScaffold(
                 onAnimateZoomTo = onAnimateZoomTo,
                 onSetAbsoluteZoom = onSetAbsoluteZoom
             )
-            slotScope.quickSettingsButton(slotModifier)
+            val chromeModifier = rememberChromeVisibilityModifier(
+                chromeVisibility.isQuickSettingsButtonVisible
+            )
+            slotScope.quickSettingsButton(slotModifier.then(chromeModifier))
         },
         indicatorRow = { slotModifier ->
             if (!blocksPreview) {
@@ -1376,7 +1461,10 @@ fun CaptureScaffold(
                     onAnimateZoomTo = onAnimateZoomTo,
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
-                slotScope.topBar(slotModifier)
+                val chromeModifier = rememberChromeVisibilityModifier(
+                    chromeVisibility.isTopBarVisible
+                )
+                slotScope.topBar(slotModifier.then(chromeModifier))
             }
         },
         captureModeToggle = { slotModifier ->
@@ -1440,7 +1528,10 @@ fun CaptureScaffold(
                     onAnimateZoomTo = onAnimateZoomTo,
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
-                slotScope.topStartContent(slotModifier)
+                val chromeModifier = rememberChromeVisibilityModifier(
+                    chromeVisibility.isHostContentVisible
+                )
+                slotScope.topStartContent(slotModifier.then(chromeModifier))
             }
         },
         viewfinderTopEndContent = { slotModifier ->
@@ -1455,7 +1546,10 @@ fun CaptureScaffold(
                     onAnimateZoomTo = onAnimateZoomTo,
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
-                slotScope.viewfinderTopEndContent(slotModifier)
+                val chromeModifier = rememberChromeVisibilityModifier(
+                    chromeVisibility.isHostContentVisible
+                )
+                slotScope.viewfinderTopEndContent(slotModifier.then(chromeModifier))
             }
         },
         topBarLeadingContent = topBarLeadingContent?.let { leadingContent ->
@@ -1470,7 +1564,10 @@ fun CaptureScaffold(
                     onAnimateZoomTo = onAnimateZoomTo,
                     onSetAbsoluteZoom = onSetAbsoluteZoom
                 )
-                slotScope.leadingContent(slotModifier)
+                val chromeModifier = rememberChromeVisibilityModifier(
+                    chromeVisibility.isHostContentVisible
+                )
+                slotScope.leadingContent(slotModifier.then(chromeModifier))
             }
         },
         onRequiresImmersiveChange = onRequiresImmersiveChange,
@@ -1484,6 +1581,67 @@ fun CaptureScaffold(
             }
         }
     )
+}
+
+/**
+ * Returns a [Modifier] that fades a group of controls out while [visible] is `false` and back in
+ * when it is `true`, keeping their space in the layout.
+ *
+ * Hidden controls are removed from the semantics tree, stop receiving touch input, and cannot be
+ * reached with keyboard focus as soon as [visible] turns `false`, rather than when the fade ends.
+ * A hidden control that has keyboard focus loses it. When [visible] turns `true`, the controls wait
+ * [CHROME_FADE_IN_DELAY_MS] before they fade in and accept input again. The fades snap, without
+ * the delay, when [LocalDisableAnimations] is set.
+ */
+@Composable
+private fun rememberChromeVisibilityModifier(visible: Boolean): Modifier {
+    val disableAnimations = LocalDisableAnimations.current
+    val focusManager = LocalFocusManager.current
+    var isShown by remember { mutableStateOf(visible) }
+    LaunchedEffect(visible, disableAnimations) {
+        if (visible && !disableAnimations) delay(CHROME_FADE_IN_DELAY_MS)
+        isShown = visible
+    }
+    val alpha = animateFloatAsState(
+        targetValue = if (isShown) 1f else 0f,
+        animationSpec = when {
+            disableAnimations -> snap()
+            // Start slowly, so that the fade stays visible after the viewfinder's capture blink.
+            !isShown -> tween(CHROME_FADE_OUT_DURATION_MS, easing = FastOutLinearInEasing)
+            else -> tween(CHROME_FADE_IN_DURATION_MS, easing = LinearOutSlowInEasing)
+        },
+        label = "CaptureChromeAlpha"
+    )
+    val isHidden = !visible || !isShown
+    var hasFocus by remember { mutableStateOf(false) }
+    // Hiding only keeps focus from entering the controls, so release focus they already have.
+    LaunchedEffect(isHidden) {
+        if (isHidden && hasFocus) focusManager.clearFocus(force = true)
+    }
+    val fade = Modifier
+        .graphicsLayer { this.alpha = alpha.value }
+        .onFocusChanged { hasFocus = it.hasFocus }
+    return if (isHidden) {
+        fade
+            .focusProperties { onEnter = { cancelFocusChange() } }
+            .focusGroup()
+            .clearAndSetSemantics {}
+            .blockPointerInput()
+    } else {
+        fade
+    }
+}
+
+/**
+ * Consumes every pointer event before the content below this modifier sees it, so that the content
+ * ignores touches.
+ */
+private fun Modifier.blockPointerInput(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
 }
 
 /**

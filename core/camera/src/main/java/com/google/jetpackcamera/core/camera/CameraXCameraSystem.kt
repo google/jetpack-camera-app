@@ -35,6 +35,7 @@ import androidx.camera.core.CameraXConfig
 import androidx.camera.core.DynamicRange as CXDynamicRange
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCapture.OutputFileOptions
+import androidx.camera.core.ImageCaptureLatencyEstimate
 import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.takePicture
 import androidx.camera.lifecycle.ExperimentalCameraProviderConfiguration
@@ -90,12 +91,14 @@ import com.google.jetpackcamera.settings.model.CameraSystemConstraints
 import com.google.jetpackcamera.settings.model.PolicyOverrides
 import com.google.jetpackcamera.settings.model.forCurrentLens
 import com.google.jetpackcamera.settings.model.permits
+import com.google.jetpackcamera.settings.model.withDefaultCaptureSubModeSelection
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Provider
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -151,6 +154,20 @@ class CameraXCameraSystem(
     // Strip any Job so that withContext() keeps the work a child of the calling coroutine.
     private val defaultCoroutineContext = defaultCoroutineContext.minusKey(Job)
     private val ioCoroutineContext = ioCoroutineContext.minusKey(Job)
+
+    /**
+     * The context that still captures run in, from taking the picture until the capture's progress
+     * is cleared.
+     *
+     * [StillCaptureProgressPublisher] must be called from one thread. CameraX calls
+     * `onCaptureStarted` on the main thread whichever dispatcher takes the picture, and delivers
+     * the other callbacks on that dispatcher. Taking the picture on the main thread is therefore
+     * the only way to receive every callback on one thread. A caller that is already on the main
+     * thread is not re-dispatched.
+     */
+    // TODO: Revisit once CameraX delivers onCaptureStarted on the executor passed to takePicture,
+    //  or once captures run in a single coroutine that owns the capture progress.
+    private val stillCaptureContext: CoroutineContext = Dispatchers.Main.immediate
 
     init {
         require(maxInFlightCaptures >= 1) {
@@ -239,6 +256,16 @@ class CameraXCameraSystem(
 
     private val subModeProviderMap: Map<CaptureSubModeFeatureKey, CaptureSubModeProvider> by lazy {
         registeredSubModes.values.associate { it.key to it.provider }
+    }
+
+    private val compatibleDefaultCaptureSubModes: Map<CaptureMode, CaptureSubModeId> by lazy {
+        defaultCaptureSubModes
+            .filter { (captureMode, key) ->
+                val provider = registeredSubModes[key.id]?.provider ?: return@filter false
+                cameraFeaturePolicy.captureMode?.permits(captureMode) != false &&
+                    cameraFeaturePolicy.isCompatibleWith(provider.featurePolicy)
+            }
+            .mapValues { (_, key) -> key.id }
     }
 
     // Could be improved by setting initial value only when camera is initialized
@@ -344,6 +371,7 @@ class CameraXCameraSystem(
             availableLenses = availableCameraLenses,
             captureSubModeDescriptors = subModeDescriptors,
             captureSubModePolicies = subModePolicies,
+            defaultCaptureSubModes = compatibleDefaultCaptureSubModes,
             perLensConstraints = buildMap {
                 val availableCameraInfos = cameraProvider.availableCameraInfos
                 for (lensFacing in availableCameraLenses) {
@@ -435,13 +463,8 @@ class CameraXCameraSystem(
                             .map { (key, _) -> key.id }
                             .toSet()
 
-                        val lensDefaultCaptureSubModes = defaultCaptureSubModes
-                            .mapNotNull { (captureMode, key) ->
-                                key.id.takeIf { it in supportedCaptureSubModes }?.let {
-                                    captureMode to it
-                                }
-                            }
-                            .toMap()
+                        val lensDefaultCaptureSubModes = compatibleDefaultCaptureSubModes
+                            .filterValues { it in supportedCaptureSubModes }
 
                         val supportedImageFormatsBySubMode = buildMap {
                             for (subModeId in supportedCaptureSubModes) {
@@ -812,16 +835,35 @@ class CameraXCameraSystem(
 
     override suspend fun takePicture(onCaptureStarted: (() -> Unit)) {
         imageCaptureGate.withCapture { bound ->
-            try {
-                val imageProxy = bound.useCase.takePicture(onCaptureStarted)
-                Log.d(TAG, "onCaptureSuccess")
-                imageProxy.close()
-            } catch (exception: Exception) {
-                Log.d(TAG, "takePicture onError: $exception")
-                throw exception
+            withContext(stillCaptureContext) {
+                val progress = bound.useCase.newProgressPublisher()
+                try {
+                    val imageProxy = bound.useCase.takePicture(
+                        onCaptureStarted = {
+                            progress.onCaptureStarted()
+                            onCaptureStarted()
+                        },
+                        onCaptureProcessProgressed = progress::onCaptureProcessProgressed
+                    )
+                    Log.d(TAG, "onCaptureSuccess")
+                    imageProxy.close()
+                } catch (exception: Exception) {
+                    Log.d(TAG, "takePicture onError: $exception")
+                    throw exception
+                } finally {
+                    progress.clear()
+                }
             }
         }
     }
+
+    private fun ImageCapture.newProgressPublisher() = StillCaptureProgressPublisher(
+        cameraState = currentCameraState,
+        captureLatencyMillis = {
+            realtimeCaptureLatencyEstimate.captureLatencyMillis
+                .takeIf { it != ImageCaptureLatencyEstimate.UNDEFINED_CAPTURE_LATENCY }
+        }
+    )
 
     // TODO(b/319733374): Return bitmap for external mediastore capture without URI
     override suspend fun takePicture(
@@ -896,11 +938,30 @@ class CameraXCameraSystem(
             }
 
             try {
-                bound.useCase.takePicture(
-                    outputFileOptions,
-                    onCaptureStarted
-                )
+                withContext(stillCaptureContext) {
+                    val progress = bound.useCase.newProgressPublisher()
+                    try {
+                        bound.useCase.takePicture(
+                            outputFileOptions,
+                            onCaptureStarted = {
+                                progress.onCaptureStarted()
+                                onCaptureStarted()
+                            },
+                            onCaptureProcessProgressed = progress::onCaptureProcessProgressed
+                        )
+                    } finally {
+                        // Clear the progress last, so that it stays published until the capture
+                        // has finished writing its output.
+                        try {
+                            closeable?.close()
+                        } finally {
+                            progress.clear()
+                        }
+                    }
+                }
             } finally {
+                // A capture that is cancelled before it reaches the capture context never runs
+                // the block above. Closing an output that is already closed has no effect.
                 closeable?.close()
             }
         }
@@ -1353,12 +1414,17 @@ class CameraXCameraSystem(
         registeredSubModes[activeCaptureSubModeId]?.provider?.featurePolicy
             ?.let(cameraFeaturePolicy::intersect)
 
-    private fun CameraAppSettings.defaultCaptureSubModeIdForLens(): CaptureSubModeId =
-        systemConstraints.forCurrentLens(this)
+    private fun CameraAppSettings.defaultCaptureSubModeIdForLens(): CaptureSubModeId {
+        val registeredDefault = systemConstraints.forCurrentLens(this)
             ?.defaultCaptureSubModes
             ?.get(captureMode)
-            ?.takeIf { (cameraLensFacing to it) !in failedDefaultSubModes }
+            ?: return CaptureSubModeId.DEFAULT
+        if (defaultCaptureSubModeSelections[captureMode] == CaptureSubModeId.DEFAULT) {
+            return CaptureSubModeId.DEFAULT
+        }
+        return registeredDefault.takeIf { (cameraLensFacing to it) !in failedDefaultSubModes }
             ?: CaptureSubModeId.DEFAULT
+    }
 
     /**
      * Returns the provider of [subModeId] if that sub-mode is registered, supported on the current
@@ -1518,6 +1584,35 @@ class CameraXCameraSystem(
     override suspend fun setCaptureSubMode(captureSubModeId: CaptureSubModeId) {
         currentSettings.update { old ->
             old?.copy(captureSubModeId = captureSubModeId)
+                ?.tryApplyCaptureSubModeConstraints()
+        }
+    }
+
+    override fun setDefaultCaptureSubMode(
+        captureMode: CaptureMode,
+        captureSubModeId: CaptureSubModeId?
+    ) {
+        if (captureSubModeId != null &&
+            captureSubModeId != CaptureSubModeId.DEFAULT &&
+            captureSubModeId != compatibleDefaultCaptureSubModes[captureMode]
+        ) {
+            Log.w(
+                TAG,
+                "Ignoring ${captureSubModeId.value}: it is not the registered, " +
+                    "policy-compatible default sub-mode for $captureMode"
+            )
+            return
+        }
+        val wasTurnedOff = currentSettings.value
+            ?.defaultCaptureSubModeSelections
+            ?.get(captureMode) == CaptureSubModeId.DEFAULT
+        if (wasTurnedOff && captureSubModeId != CaptureSubModeId.DEFAULT) {
+            // Turning the default sub-mode back on retries lenses where it failed to bind.
+            val reenabledId = captureSubModeId ?: compatibleDefaultCaptureSubModes[captureMode]
+            failedDefaultSubModes.removeAll { (_, failedId) -> failedId == reenabledId }
+        }
+        currentSettings.update { old ->
+            old?.withDefaultCaptureSubModeSelection(captureMode, captureSubModeId)
                 ?.tryApplyCaptureSubModeConstraints()
         }
     }

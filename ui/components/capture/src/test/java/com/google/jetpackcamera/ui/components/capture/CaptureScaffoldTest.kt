@@ -37,7 +37,9 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -47,10 +49,13 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -58,7 +63,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -67,6 +76,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.AudioStreamState
 import com.google.jetpackcamera.core.camera.InitialRecordingSettings
 import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
@@ -80,12 +90,14 @@ import com.google.jetpackcamera.ui.controller.testing.FakeQuickSettingsControlle
 import com.google.jetpackcamera.ui.controller.testing.FakeSnackBarController
 import com.google.jetpackcamera.ui.controller.testing.FakeZoomController
 import com.google.jetpackcamera.ui.controller.testing.sampleQuickSettingsUiState
+import com.google.jetpackcamera.ui.uistate.DisableRationale
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.SnackBarUiState
 import com.google.jetpackcamera.ui.uistate.SnackbarData
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeOption
@@ -96,6 +108,7 @@ import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
 import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomUiState
+import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 import java.util.LinkedList
 import org.junit.Rule
@@ -448,6 +461,261 @@ class CaptureScaffoldTest {
         composeTestRule.waitForIdle()
 
         assertThat(scaffoldState.isQuickSettingsOpen).isFalse()
+    }
+
+    @Test
+    fun captureScaffold_hiddenChrome_removesControlsUntilShownAgain() {
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                quickSettingsUiState = availableQuickSettingsUiState
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    topStartContent = { slotModifier ->
+                        Box(slotModifier.size(40.dp).testTag(TOP_START_BUTTON_TAG))
+                    }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertIsDisplayed()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                chromeVisibility = CaptureChromeVisibility.Hidden
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // Hidden controls leave the semantics tree at once.
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertIsDisplayed()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(chromeVisibility = CaptureChromeVisibility())
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun captureScaffold_hostContentKeptVisible_hidesOnlyOtherControls() {
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = {
+                        LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                            quickSettingsUiState = availableQuickSettingsUiState,
+                            chromeVisibility = CaptureChromeVisibility.Hidden.copy(
+                                isHostContentVisible = true
+                            )
+                        )
+                    },
+                    surfaceRequest = null,
+                    topStartContent = { slotModifier ->
+                        Box(slotModifier.size(40.dp).testTag(TOP_START_BUTTON_TAG))
+                    }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertDoesNotExist()
+    }
+
+    @Test
+    fun captureScaffold_hiddenChrome_releasesAndBlocksKeyboardFocus() {
+        var captureUiState by mutableStateOf(LOADING_CAPTURE_UI_STATE_SKELETON)
+        val hostRequester = FocusRequester()
+        var isHostContentFocused = false
+        lateinit var focusManager: FocusManager
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                focusManager = LocalFocusManager.current
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    topStartContent = { slotModifier ->
+                        Box(
+                            slotModifier
+                                .size(40.dp)
+                                .testTag(TOP_START_BUTTON_TAG)
+                                .onFocusChanged { isHostContentFocused = it.isFocused }
+                                .focusRequester(hostRequester)
+                                .focusable()
+                        )
+                    }
+                )
+            }
+        }
+        composeTestRule.runOnIdle { hostRequester.requestFocus() }
+        composeTestRule.onNodeWithTag(TOP_START_BUTTON_TAG).assertIsFocused()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(chromeVisibility = CaptureChromeVisibility.Hidden)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            assertThat(isHostContentFocused).isFalse()
+            assertThat(hostRequester.requestFocus()).isFalse()
+        }
+        repeat(4) {
+            composeTestRule.runOnIdle { focusManager.moveFocus(FocusDirection.Next) }
+            composeTestRule.runOnIdle { assertThat(isHostContentFocused).isFalse() }
+        }
+    }
+
+    @Test
+    fun captureScaffold_chromeShownAgain_waitsBeforeRestoringControls() {
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                quickSettingsUiState = availableQuickSettingsUiState,
+                chromeVisibility = CaptureChromeVisibility.Hidden
+            )
+        )
+        composeTestRule.setContent {
+            CaptureScaffold(captureUiState = { captureUiState }, surfaceRequest = null)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertDoesNotExist()
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(chromeVisibility = CaptureChromeVisibility())
+        }
+        composeTestRule.mainClock.advanceTimeBy(CHROME_FADE_IN_DELAY_MS - 100)
+
+        // Controls stay hidden, and out of the semantics tree, until the delay has passed.
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertDoesNotExist()
+
+        composeTestRule.mainClock.advanceTimeUntil(timeoutMillis = CHROME_FADE_IN_DELAY_MS * 4) {
+            composeTestRule.onAllNodesWithTag(QUICK_SETTINGS_DROP_DOWN)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+    }
+
+    @Test
+    fun captureScaffold_quickSettingsButtonDisabled_closesQuickSettingsAndDisablesButton() {
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                quickSettingsUiState = availableQuickSettingsUiState
+            )
+        )
+        lateinit var scaffoldState: CaptureScaffoldState
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                scaffoldState = rememberCaptureScaffoldState(isInitiallyExpanded = true)
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    state = scaffoldState,
+                    quickSettingsController = FakeQuickSettingsController()
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(scaffoldState.isQuickSettingsOpen).isTrue()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(isQuickSettingsButtonEnabled = false)
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(scaffoldState.isQuickSettingsOpen).isFalse()
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).assertIsNotEnabled()
+    }
+
+    @Test
+    fun captureScaffold_flipLensDisabled_ignoresFlipButton() {
+        val requestedLenses = mutableListOf<LensFacing>()
+        val quickSettingsController = FakeQuickSettingsController(
+            setLensFacingAction = { requestedLenses.add(it) }
+        )
+        val availableFlipLens = FlipLensUiState.Available(
+            selectedLensFacing = LensFacing.BACK,
+            availableLensFacings = listOf(
+                SingleSelectableUiState.SelectableUi(LensFacing.FRONT),
+                SingleSelectableUiState.SelectableUi(LensFacing.BACK)
+            ),
+            isEnabled = false
+        )
+        val uiState = LOADING_CAPTURE_UI_STATE_SKELETON.copy(flipLensUiState = availableFlipLens)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { uiState },
+                    surfaceRequest = null,
+                    quickSettingsController = quickSettingsController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(FLIP_CAMERA_BUTTON)
+            .assertIsNotEnabled()
+            .performTouchInput { click() }
+        composeTestRule.waitForIdle()
+
+        assertThat(requestedLenses).isEmpty()
+    }
+
+    @Test
+    fun captureScaffold_captureModeToggleDisabled_ignoresTapsWithoutShowingRationale() {
+        val snackBars = mutableListOf<SnackbarData>()
+        val requestedModes = mutableListOf<CaptureMode>()
+        val unrelatedRationale = object : DisableRationale {
+            override val reasonTextResId: Int = 0
+        }
+        val uiState = LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+            captureModeToggleUiState = CaptureModeToggleUiState.Available(
+                selectedCaptureMode = CaptureMode.IMAGE_ONLY,
+                imageOnlyUiState = SingleSelectableUiState.SelectableUi(CaptureMode.IMAGE_ONLY),
+                videoOnlyUiState = SingleSelectableUiState.Disabled(
+                    CaptureMode.VIDEO_ONLY,
+                    unrelatedRationale
+                ),
+                isEnabled = false
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { uiState },
+                    surfaceRequest = null,
+                    quickSettingsController = FakeQuickSettingsController(
+                        setCaptureModeAction = { requestedModes.add(it) }
+                    ),
+                    snackBarController = FakeSnackBarController(
+                        addSnackBarDataAction = { snackBars.add(it) }
+                    )
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
+            .assertIsNotEnabled()
+            .performTouchInput { click() }
+        composeTestRule.waitForIdle()
+
+        assertThat(requestedModes).isEmpty()
+        assertThat(snackBars).isEmpty()
     }
 
     @Test
@@ -1128,6 +1396,9 @@ class CaptureScaffoldTest {
         composeTestRule.onNodeWithTag(ELAPSED_TIME_TAG).assertDoesNotExist()
 
         captureUiState = recordingUiState(elapsedTimeNanos = FIVE_SECONDS_NANOS)
+        // With animations disabled nothing on screen keeps requesting frames, so apply the state
+        // change before advancing the paused clock.
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(MODE_SWITCH_SETTLE_MS)
         composeTestRule.onNodeWithTag(ELAPSED_TIME_TAG).assertIsDisplayed()
         composeTestRule.onNodeWithTag(CAPTURE_MODE_CAROUSEL).assertDoesNotExist()
@@ -1137,6 +1408,7 @@ class CaptureScaffoldTest {
             subModes = videoCarouselState,
             finalElapsedTimeNanos = FIVE_SECONDS_NANOS
         )
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeBy(MODE_SWITCH_SETTLE_MS)
         composeTestRule.onNodeWithTag(ELAPSED_TIME_TAG).assertDoesNotExist()
         composeTestRule.onNodeWithTag(CAPTURE_MODE_CAROUSEL).assertIsDisplayed()
@@ -1410,6 +1682,263 @@ class CaptureScaffoldTest {
         scaffoldState = null
         restorationTester.emulateSavedInstanceStateRestore()
         assertThat(scaffoldState!!.isQuickSettingsOpen).isFalse()
+    }
+
+    @Test
+    fun captureScaffold_resetsLockedRecordingOnStartingActiveInactive_andRestoresInitialSettings() {
+        val lockUpdates = mutableListOf<Boolean>()
+        val restoredAudioEnabled = mutableListOf<Boolean>()
+        val restoredLensFacings = mutableListOf<LensFacing>()
+        val restoredZooms = mutableMapOf<LensToZoom, Float>()
+
+        val captureController = FakeCaptureController(
+            setLockedRecordingAction = { lockUpdates += it },
+            setAudioEnabledAction = { restoredAudioEnabled += it }
+        )
+        val quickSettingsController = FakeQuickSettingsController(
+            setLensFacingAction = { restoredLensFacings += it }
+        )
+        val zoomController = FakeZoomController(
+            setZoomRatioAction = { zoomRatio ->
+                restoredZooms[zoomRatio.changeType.lensToZoom] = zoomRatio.changeType.value
+            }
+        )
+
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                zoomUiState = ZoomUiState.Enabled(primaryZoomRange = Range(1f, 5f))
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    captureController = captureController,
+                    quickSettingsController = quickSettingsController,
+                    zoomController = zoomController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Starting(
+                    initialRecordingSettings = InitialRecordingSettings(
+                        isAudioEnabled = false,
+                        lensFacing = LensFacing.BACK,
+                        zoomRatios = mapOf(LensFacing.BACK to 2.0f)
+                    )
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.Starting
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Active.Recording(
+                    maxDurationMillis = 0L,
+                    audioStreamState = AudioStreamState.Active(0.0),
+                    elapsedTimeNanos = 1_000_000_000L
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.LockedRecording
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Inactive(),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
+                    captureMode = CaptureMode.STANDARD,
+                    isEnabled = true
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(lockUpdates).contains(false)
+        assertThat(restoredAudioEnabled).containsExactly(false)
+        assertThat(restoredLensFacings).containsExactly(LensFacing.BACK)
+        assertThat(restoredZooms[LensToZoom.PRIMARY]).isEqualTo(2.0f)
+    }
+
+    @Test
+    fun captureScaffold_resetsLockedRecordingOnDirectActiveToInactive_whenControlsHidden() {
+        val lockUpdates = mutableListOf<Boolean>()
+        val captureController = FakeCaptureController(
+            setLockedRecordingAction = { lockUpdates += it }
+        )
+
+        var controlsVisible by mutableStateOf(false)
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                videoRecordingState = VideoRecordingState.Active.Recording(
+                    maxDurationMillis = 0L,
+                    audioStreamState = AudioStreamState.Active(0.0),
+                    elapsedTimeNanos = 1_000_000_000L
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.LockedRecording
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    controlsVisible = controlsVisible,
+                    captureController = captureController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertDoesNotExist()
+        assertThat(lockUpdates).isEmpty()
+
+        // Active -> Inactive while controls are hidden still resets locked state via scaffold.
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Inactive(),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).containsExactly(false)
+
+        // Repeat with blocksPreview = true where CaptureButton is not composed either.
+        lockUpdates.clear()
+        composeTestRule.runOnIdle {
+            controlsVisible = true
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Active.Recording(
+                    maxDurationMillis = 0L,
+                    audioStreamState = AudioStreamState.Active(0.0),
+                    elapsedTimeNanos = 2_000_000_000L
+                ),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Recording.LockedRecording,
+                cameraErrorUiState = CameraErrorUiState.Showing(
+                    error = CameraError.CameraInUse,
+                    blocksPreview = true
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertDoesNotExist()
+        assertThat(lockUpdates).isEmpty()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                videoRecordingState = VideoRecordingState.Inactive(),
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(lockUpdates).containsExactly(false)
+    }
+
+    @Test
+    fun captureScaffold_doesNotResetLockedRecordingOnInitialIdleOrSkeleton() {
+        val lockUpdates = mutableListOf<Boolean>()
+        val captureController = FakeCaptureController(
+            setLockedRecordingAction = { lockUpdates += it }
+        )
+
+        var captureUiState by mutableStateOf(LOADING_CAPTURE_UI_STATE_SKELETON)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null,
+                    captureController = captureController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
+                    captureMode = CaptureMode.VIDEO_ONLY,
+                    isEnabled = true
+                )
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle {
+            captureUiState = LOADING_CAPTURE_UI_STATE_SKELETON
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(lockUpdates).isEmpty()
+    }
+
+    @Config(qualifiers = "sw800dp-w1400dp-h1400dp-mdpi")
+    @Test
+    fun captureScaffold_centersPreviewDisplayVerticallyInSideRailPostures() {
+        var containerSize by mutableStateOf(DpSize(1280.dp, 800.dp))
+        val previewUiState = LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+            previewDisplayUiState = PreviewDisplayUiState(
+                lastBlinkTimeStamp = 0L,
+                aspectRatioUiState = AspectRatioUiState.Available(
+                    selectedAspectRatio = AspectRatio.NINE_SIXTEEN,
+                    availableAspectRatios = listOf(
+                        SingleSelectableUiState.SelectableUi(AspectRatio.NINE_SIXTEEN)
+                    )
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true
+                ) {
+                    CaptureScaffold(
+                        modifier = Modifier.size(containerSize),
+                        captureUiState = { previewUiState },
+                        surfaceRequest = null
+                    )
+                }
+            }
+        }
+
+        // Tablet landscape (1280x800, 16:9 -> 1280x720 centered at y = [40, 760]).
+        composeTestRule.waitForIdle()
+        val tabletBounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getBoundsInRoot()
+        assertThat(tabletBounds.width.value).isWithin(1f).of(1280f)
+        assertThat(tabletBounds.height.value).isWithin(1f).of(720f)
+        assertThat(tabletBounds.top.value).isWithin(1f).of(40f)
+        assertThat(tabletBounds.bottom.value).isWithin(1f).of(760f)
+
+        // Unfolded foldable (883x852, 16:9 -> 883x496.7 centered vertically).
+        containerSize = DpSize(883.dp, 852.dp)
+        composeTestRule.waitForIdle()
+        val foldableBounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getBoundsInRoot()
+        assertThat(foldableBounds.width.value).isWithin(1f).of(883f)
+        assertThat(foldableBounds.top.value)
+            .isWithin(1f)
+            .of((852f - foldableBounds.height.value) / 2f)
+
+        // Compact short (360x360, 9:16 portrait -> 202.5x360 or 16:9; verify centered on both axes).
+        containerSize = DpSize(360.dp, 360.dp)
+        composeTestRule.waitForIdle()
+        val shortBounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getBoundsInRoot()
+        assertThat(shortBounds.top.value)
+            .isWithin(1f)
+            .of((360f - shortBounds.height.value) / 2f)
+        assertThat(shortBounds.left.value)
+            .isWithin(1f)
+            .of((360f - shortBounds.width.value) / 2f)
     }
 
     private companion object {

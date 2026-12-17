@@ -69,7 +69,8 @@ interface CameraSystem {
     /**
      * Takes a picture with the camera.
      *
-     * @param onCaptureStarted A callback that is invoked when the capture starts.
+     * @param onCaptureStarted A callback that is invoked when the capture starts. It can be invoked
+     * on the main thread instead of the caller's dispatcher.
      */
     suspend fun takePicture(onCaptureStarted: (() -> Unit) = {})
 
@@ -79,7 +80,8 @@ interface CameraSystem {
      * @param contentResolver The [ContentResolver] to use for saving the image.
      * @param saveLocation The location to save the captured image.
      * @param location The geographic [Location] to attach to image EXIF metadata, or `null` to omit.
-     * @param onCaptureStarted A callback that is invoked when the capture starts.
+     * @param onCaptureStarted A callback that is invoked when the capture starts. It can be invoked
+     * on the main thread instead of the caller's dispatcher.
      * @return An [ImageCapture.OutputFileResults] object containing the result of the capture.
      */
     suspend fun takePicture(
@@ -289,6 +291,20 @@ interface CameraSystem {
     suspend fun setCaptureSubMode(captureSubModeId: CaptureSubModeId)
 
     /**
+     * Selects the default capture sub-mode for [captureMode].
+     *
+     * The default sub-mode is applied while [captureMode] is active and the user hasn't selected
+     * another sub-mode. Only the sub-mode registered as the default for [captureMode]
+     * ([com.google.jetpackcamera.settings.model.CameraSystemConstraints.defaultCaptureSubModes])
+     * can be selected; other IDs are ignored.
+     *
+     * @param captureMode The capture mode to select the default sub-mode for.
+     * @param captureSubModeId The sub-mode to use by default, [CaptureSubModeId.DEFAULT] to turn
+     *   the default sub-mode off, or `null` to use the registered default.
+     */
+    fun setDefaultCaptureSubMode(captureMode: CaptureMode, captureSubModeId: CaptureSubModeId?)
+
+    /**
      * Clears any currently active camera error from [CameraState].
      */
     fun clearCameraError()
@@ -352,6 +368,14 @@ interface CameraSystem {
                 CameraAppSettings::captureSubModeId,
                 cameraSystem::setCaptureSubMode
             )
+            if (defaultCaptureSubModeSelections != new.defaultCaptureSubModeSelections) {
+                for (captureMode in CaptureMode.entries) {
+                    val newSelection = new.defaultCaptureSubModeSelections[captureMode]
+                    if (defaultCaptureSubModeSelections[captureMode] != newSelection) {
+                        cameraSystem.setDefaultCaptureSubMode(captureMode, newSelection)
+                    }
+                }
+            }
         }
     }
 }

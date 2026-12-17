@@ -47,6 +47,8 @@ const val CAPTURE_SUB_MODE_ACTIVE_TAG = "CaptureSubModeActiveTag"
 
 // Settings w/ no dialog
 const val BTN_SWITCH_SETTING_LENS_FACING_TAG = "btn_switch_setting_lens_facing_tag"
+const val BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG =
+    "btn_switch_setting_default_capture_sub_mode_tag"
 const val BTN_SWITCH_SETTING_ENABLE_AUDIO_TAG = "btn_switch_setting_enable_audio_tag"
 const val BTN_SWITCH_SETTING_LOCATION_TAG = "btn_switch_setting_location_tag"
 const val BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG = "btn_switch_setting_mirror_front_camera_tag"
@@ -121,6 +123,16 @@ const val BTN_DIALOG_VIDEO_QUALITY_OPTION_SD_TAG = "btn_dialog_video_quality_opt
 const val BTN_DIALOG_VIDEO_QUALITY_OPTION_HD_TAG = "btn_dialog_video_quality_option_hd_tag"
 const val BTN_DIALOG_VIDEO_QUALITY_OPTION_FHD_TAG = "btn_dialog_video_quality_option_fhd_tag"
 const val BTN_DIALOG_VIDEO_QUALITY_OPTION_UHD_TAG = "btn_dialog_video_quality_option_uhd_tag"
+
+// Grid Type
+const val BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG = "btn_open_dialog_setting_grid_type_tag"
+const val BTN_DIALOG_GRID_TYPE_OPTION_NONE_TAG = "btn_dialog_grid_type_option_none_tag"
+const val BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG =
+    "btn_dialog_grid_type_option_three_by_three_tag"
+const val BTN_DIALOG_GRID_TYPE_OPTION_FOUR_BY_FOUR_TAG =
+    "btn_dialog_grid_type_option_four_by_four_tag"
+const val BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG =
+    "btn_dialog_grid_type_option_golden_ratio_tag"
 
 // Dark Mode
 const val BTN_OPEN_DIALOG_SETTING_DARK_MODE_TAG = "btn_open_dialog_setting_dark_mode_tag"

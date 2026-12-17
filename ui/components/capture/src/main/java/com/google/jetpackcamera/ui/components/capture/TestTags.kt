@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import com.google.jetpackcamera.model.CaptureSubModeId
 
 const val CAPTURE_BUTTON = "CaptureButton"
+internal const val CAPTURE_BUTTON_ICON = "CaptureButtonIcon"
 internal const val CAPTURE_BUTTON_RING_BORDER = "CaptureButtonRingBorder"
 const val CAPTURE_MODE_TOGGLE_BUTTON = "CaptureModeToggleButton"
 const val CAPTURE_MODE_CAROUSEL = "CaptureModeCarousel"
@@ -57,6 +58,7 @@ const val ZOOM_BUTTON_5_TAG = "ZoomButton5Tag"
 
 const val ELAPSED_TIME_TAG = "ElapsedTimeTag"
 const val VIDEO_QUALITY_TAG = "VideoQualityTag"
+const val STABILIZATION_TAG = "StabilizationTag"
 
 // quick settings tags
 // todo(kc): rename quick_settings_drop_down to something more appropriate?
@@ -115,3 +117,6 @@ const val COMPACT_CONTROLS_TAG = "container_capture_controls_compact"
 
 /** Test tag for the adaptive Quick Settings side sheet surface on medium and expanded layouts. */
 const val QUICK_SETTINGS_SIDE_SHEET_TAG = "sheet_quick_settings_side"
+
+/** Test tag for the composition grid drawn over the camera preview. */
+const val GRID_OVERLAY_TAG = "overlay_grid"

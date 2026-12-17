@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
 import com.google.jetpackcamera.model.MirrorMode
@@ -77,11 +78,13 @@ import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.AspectRatioUiState
 import com.google.jetpackcamera.settings.AudioUiState
 import com.google.jetpackcamera.settings.DarkModeUiState
+import com.google.jetpackcamera.settings.DefaultCaptureSubModeUiState
 import com.google.jetpackcamera.settings.DisabledRationale
 import com.google.jetpackcamera.settings.FIVE_SECONDS_DURATION
 import com.google.jetpackcamera.settings.FlashUiState
 import com.google.jetpackcamera.settings.FlipLensUiState
 import com.google.jetpackcamera.settings.FpsUiState
+import com.google.jetpackcamera.settings.GridTypeUiState
 import com.google.jetpackcamera.settings.LocationUiState
 import com.google.jetpackcamera.settings.LowLightBoostPriorityUiState
 import com.google.jetpackcamera.settings.MaxVideoDurationUiState
@@ -187,6 +190,61 @@ fun DarkModeSetting(
     )
 }
 
+/**
+ * Setting row and dialog for selecting the composition grid drawn over the camera preview.
+ *
+ * @param gridTypeUiState The current [GridTypeUiState].
+ * @param setGridType Callback invoked with the [GridType] selected in the dialog.
+ * @param modifier The [Modifier] applied to the setting row.
+ */
+@Composable
+fun GridTypeSetting(
+    gridTypeUiState: GridTypeUiState,
+    setGridType: (GridType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentGridType = when (gridTypeUiState) {
+        is GridTypeUiState.Enabled -> gridTypeUiState.currentGridType
+    }
+    BasicPopupSetting(
+        modifier = modifier.testTag(BTN_OPEN_DIALOG_SETTING_GRID_TYPE_TAG),
+        title = stringResource(id = R.string.grid_type_title),
+        leadingIcon = null,
+        enabled = true,
+        description = gridTypeLabel(currentGridType),
+        popupContents = {
+            Column(Modifier.selectableGroup()) {
+                for (gridType in GridType.entries) {
+                    SingleChoiceSelector(
+                        modifier = Modifier.testTag(gridType.optionTestTag()),
+                        text = gridTypeLabel(gridType),
+                        selected = currentGridType == gridType,
+                        enabled = true,
+                        onClick = { setGridType(gridType) }
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun gridTypeLabel(gridType: GridType): String = when (gridType) {
+    GridType.NONE -> stringResource(id = R.string.grid_type_selector_none)
+    GridType.THREE_BY_THREE ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows, 3, 3)
+    GridType.FOUR_BY_FOUR ->
+        stringResource(id = R.string.grid_type_selector_columns_by_rows, 4, 4)
+    GridType.GOLDEN_RATIO -> stringResource(id = R.string.grid_type_selector_golden_ratio)
+}
+
+private fun GridType.optionTestTag(): String = when (this) {
+    GridType.NONE -> BTN_DIALOG_GRID_TYPE_OPTION_NONE_TAG
+    GridType.THREE_BY_THREE -> BTN_DIALOG_GRID_TYPE_OPTION_THREE_BY_THREE_TAG
+    GridType.FOUR_BY_FOUR -> BTN_DIALOG_GRID_TYPE_OPTION_FOUR_BY_FOUR_TAG
+    GridType.GOLDEN_RATIO -> BTN_DIALOG_GRID_TYPE_OPTION_GOLDEN_RATIO_TAG
+}
+
 @Composable
 fun DefaultCameraFacing(
     modifier: Modifier = Modifier,
@@ -221,6 +279,62 @@ fun DefaultCameraFacing(
         },
         settingValue = lensUiState.currentLensFacing == LensFacing.FRONT,
         enabled = lensUiState is FlipLensUiState.Enabled
+    )
+}
+
+/**
+ * A switch setting component that toggles whether the registered default capture sub-mode override
+ * is enabled.
+ *
+ * When [defaultCaptureSubModeUiState] is [DefaultCaptureSubModeUiState.Enabled], renders a
+ * toggleable switch displaying the formatted sub-mode label and active/inactive description. When
+ * [DefaultCaptureSubModeUiState.Disabled], renders a disabled switch showing
+ * [DefaultCaptureSubModeUiState.Disabled.isEnabled] with the corresponding rationale description.
+ * When [DefaultCaptureSubModeUiState.Hidden], renders nothing.
+ *
+ * @param defaultCaptureSubModeUiState the current UI state for the default capture sub-mode toggle.
+ * @param setDefaultCaptureSubModeEnabled callback invoked when the user toggles the switch.
+ * @param modifier the [Modifier] to be applied to this setting item.
+ */
+@Composable
+internal fun DefaultCaptureSubModeSetting(
+    defaultCaptureSubModeUiState: DefaultCaptureSubModeUiState,
+    setDefaultCaptureSubModeEnabled: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (defaultCaptureSubModeUiState !is DefaultCaptureSubModeUiState.Visible) return
+    val subModeLabel = stringResource(defaultCaptureSubModeUiState.subModeLabelResId)
+    SwitchSettingUI(
+        modifier = modifier.testTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG),
+        title = stringResource(id = R.string.default_capture_sub_mode_title, subModeLabel),
+        description = when (defaultCaptureSubModeUiState) {
+            is DefaultCaptureSubModeUiState.Enabled -> {
+                val unsupportedLensRationale =
+                    defaultCaptureSubModeUiState.unsupportedLensRationale
+                when {
+                    unsupportedLensRationale != null ->
+                        disabledRationaleString(disabledRationale = unsupportedLensRationale)
+                    defaultCaptureSubModeUiState.isEnabled ->
+                        stringResource(
+                            R.string.default_capture_sub_mode_description_on,
+                            subModeLabel
+                        )
+                    else ->
+                        stringResource(
+                            R.string.default_capture_sub_mode_description_off,
+                            subModeLabel
+                        )
+                }
+            }
+            is DefaultCaptureSubModeUiState.Disabled ->
+                disabledRationaleString(
+                    disabledRationale = defaultCaptureSubModeUiState.disabledRationale
+                )
+        },
+        leadingIcon = null,
+        onSwitchChanged = setDefaultCaptureSubModeEnabled,
+        settingValue = defaultCaptureSubModeUiState.isEnabled,
+        enabled = defaultCaptureSubModeUiState is DefaultCaptureSubModeUiState.Enabled
     )
 }
 
