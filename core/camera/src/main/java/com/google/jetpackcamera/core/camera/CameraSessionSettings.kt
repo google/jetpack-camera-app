@@ -41,6 +41,12 @@ sealed interface PerpetualSessionSettings {
     val aspectRatio: AspectRatio
     val captureMode: CaptureMode
 
+    /**
+     * Whether the session's capture sub-mode is applied as a default sub-mode override rather than
+     * selected by the user.
+     */
+    val isDefaultCaptureSubModeOverride: Boolean
+
     data class SingleCamera(
         override val aspectRatio: AspectRatio,
         override val captureMode: CaptureMode,
@@ -52,7 +58,8 @@ sealed interface PerpetualSessionSettings {
         val mirrorMode: MirrorMode,
         val imageFormat: ImageOutputFormat,
         val lowLightBoostPriority: LowLightBoostPriority,
-        val activeCaptureSubMode: CaptureSubModeFeatureKey? = null
+        val activeCaptureSubMode: CaptureSubModeFeatureKey? = null,
+        override val isDefaultCaptureSubModeOverride: Boolean = false
     ) : PerpetualSessionSettings
 
     /**
@@ -62,7 +69,8 @@ sealed interface PerpetualSessionSettings {
         val subModeKey: CaptureSubModeFeatureKey,
         override val aspectRatio: AspectRatio,
         override val captureMode: CaptureMode,
-        val mirrorMode: MirrorMode = MirrorMode.OFF
+        val mirrorMode: MirrorMode = MirrorMode.OFF,
+        override val isDefaultCaptureSubModeOverride: Boolean = false
     ) : PerpetualSessionSettings
 }
 

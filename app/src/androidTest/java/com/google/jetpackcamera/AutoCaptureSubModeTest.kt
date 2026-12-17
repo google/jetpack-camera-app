@@ -20,9 +20,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isNotDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -34,6 +34,7 @@ import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.settings.R as SettingsR
 import com.google.jetpackcamera.ui.components.capture.CAPTURE_BUTTON
 import com.google.jetpackcamera.ui.components.capture.CAPTURE_SUB_MODE_INDICATOR
+import com.google.jetpackcamera.ui.components.capture.R as CaptureR
 import com.google.jetpackcamera.ui.uistateadapter.capture.R as StateR
 import com.google.jetpackcamera.utils.DEFAULT_TIMEOUT_MILLIS
 import com.google.jetpackcamera.utils.IMAGE_CAPTURE_TIMEOUT_MILLIS
@@ -48,6 +49,7 @@ import com.google.jetpackcamera.utils.setCaptureMode
 import com.google.jetpackcamera.utils.setDefaultCaptureSubModeEnabled
 import com.google.jetpackcamera.utils.waitForCaptureButton
 import com.google.jetpackcamera.utils.waitForSettingsText
+import com.google.jetpackcamera.utils.waitForSnackbarWithText
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -183,18 +185,20 @@ class AutoCaptureSubModeTest {
         onNodeWithTag(CAPTURE_BUTTON)
             .assertExists()
             .performClick()
-        waitUntil(timeoutMillis = IMAGE_CAPTURE_TIMEOUT_MILLIS) {
-            onNodeWithText(StateR.string.toast_image_capture_success).isDisplayed()
-        }
-        val dismissButtonMatcher =
-            hasContentDescription(value = "dismiss", substring = true, ignoreCase = true)
-        if (onAllNodes(dismissButtonMatcher, useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        ) {
-            onNode(dismissButtonMatcher, useUnmergedTree = true).performClick()
-            waitUntil(timeoutMillis = MESSAGE_DISAPPEAR_TIMEOUT_MILLIS) {
-                onNodeWithText(StateR.string.toast_image_capture_success).isNotDisplayed()
+        waitForSnackbarWithText(
+            StateR.string.toast_image_capture_success,
+            IMAGE_CAPTURE_TIMEOUT_MILLIS
+        )
+        val dismissButtonMatcher = hasContentDescription(
+            getResString(CaptureR.string.snackbar_dismiss_content_description)
+        )
+        waitUntil(timeoutMillis = MESSAGE_DISAPPEAR_TIMEOUT_MILLIS) {
+            val dismissButtons = onAllNodes(dismissButtonMatcher, useUnmergedTree = true)
+            if (dismissButtons.fetchSemanticsNodes().isNotEmpty()) {
+                // The snackbar can dismiss itself between finding the button and clicking it.
+                runCatching { dismissButtons.onFirst().performClick() }
             }
+            onNodeWithText(StateR.string.toast_image_capture_success).isNotDisplayed()
         }
     }
 }

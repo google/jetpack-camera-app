@@ -16,9 +16,14 @@
 package com.google.jetpackcamera.ui.components.capture
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import org.junit.Rule
 import org.junit.Test
@@ -58,6 +63,28 @@ class CaptureSubModeIndicatorTest {
             }
         }
 
-        composeTestRule.onNodeWithContentDescription("Image Only").assertDoesNotExist()
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
+    }
+
+    @Test
+    fun indicatorIcon_whenShownThenHidden_isRemoved() {
+        var uiState: CaptureSubModeIndicatorUiState by mutableStateOf(
+            CaptureSubModeIndicatorUiState.Shown(
+                iconResId = R.drawable.ic_nightlight_filled,
+                contentDescriptionResId = R.string.quick_settings_text_capture_mode_image_only
+            )
+        )
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                MaterialTheme {
+                    CaptureSubModeIndicatorIcon(captureSubModeIndicatorUiState = uiState)
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertIsDisplayed()
+
+        uiState = CaptureSubModeIndicatorUiState.Hidden
+
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
     }
 }

@@ -458,19 +458,14 @@ class PreviewViewModelTest {
 
     @Test
     fun defaultSubModeOverrideError_doesNotEnqueueSnackbar() = runTest(StandardTestDispatcher()) {
-        val defaultSubModeId = CaptureSubModeId("auto")
-        cameraSystem.setSystemConstraints(
-            TYPICAL_SYSTEM_CONSTRAINTS.copy(
-                defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to defaultSubModeId)
-            )
-        )
         startCameraUntilRunning()
 
         cameraSystem.setCurrentCameraState(
             CameraState(
                 captureSubModeState = CaptureSubModeState.Error(
-                    subModeId = defaultSubModeId,
-                    error = IllegalStateException("Extension failed to bind")
+                    subModeId = CaptureSubModeId("auto"),
+                    error = IllegalStateException("Extension failed to bind"),
+                    isDefaultOverride = true
                 )
             )
         )
@@ -480,22 +475,19 @@ class PreviewViewModelTest {
     }
 
     @Test
-    fun explicitlySelectedDefaultSubModeError_enqueuesErrorSnackbar() =
+    fun selectedSubModeError_afterSettingsRevertToDefault_enqueuesErrorSnackbar() =
         runTest(StandardTestDispatcher()) {
-            val defaultSubModeId = CaptureSubModeId("auto")
-            cameraSystem.setSystemConstraints(
-                TYPICAL_SYSTEM_CONSTRAINTS.copy(
-                    defaultCaptureSubModes = mapOf(CaptureMode.IMAGE_ONLY to defaultSubModeId)
-                )
-            )
             startCameraUntilRunning()
-            cameraSystem.setCaptureSubMode(defaultSubModeId)
+            // The camera system may already have reverted the selection to DEFAULT by the time
+            // the error is collected, so the error itself must say it wasn't a default override.
+            cameraSystem.setCaptureSubMode(CaptureSubModeId.DEFAULT)
 
             cameraSystem.setCurrentCameraState(
                 CameraState(
                     captureSubModeState = CaptureSubModeState.Error(
-                        subModeId = defaultSubModeId,
-                        error = IllegalStateException("Extension failed to bind")
+                        subModeId = CaptureSubModeId("auto"),
+                        error = IllegalStateException("Extension failed to bind"),
+                        isDefaultOverride = false
                     )
                 )
             )

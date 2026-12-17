@@ -2495,6 +2495,7 @@ class CameraXCameraSystemTest {
             }
             assertThat(errorState).isNotNull()
             assertThat(errorState?.subModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(errorState?.isDefaultOverride).isFalse()
 
             // Assert: CameraXCameraSystem reverts captureSubModeId to DEFAULT and restores 3:4.
             val revertedSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
@@ -2622,6 +2623,7 @@ class CameraXCameraSystemTest {
             }
             assertThat(errorState).isNotNull()
             assertThat(errorState?.subModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(errorState?.isDefaultOverride).isFalse()
             assertThat(filterCalls.get()).isAtLeast(2)
 
             // Assert: the sub-mode is reverted, its policy is undone, and the camera runs again
@@ -2782,6 +2784,63 @@ class CameraXCameraSystemTest {
         assertThat(settings.activeCaptureSubModeId).isEqualTo(CaptureSubModeId.DEFAULT)
         assertThat(settings.aspectRatio).isEqualTo(AspectRatio.THREE_FOUR)
     }
+
+    @Test
+    fun setDefaultCaptureSubMode_turnedBackOnAfterBindFailure_retriesDefaultOverride(): Unit =
+        runBlocking {
+            val cameraSystem = createAndInitCameraXCameraSystem(
+                appSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
+                    captureMode = CaptureMode.IMAGE_ONLY
+                ),
+                captureSubModeProvider = FakeCaptureSubModeProvider(
+                    sessionBinding = CameraSessionBinding.SingleCamera { _, _ ->
+                        throw IllegalArgumentException("Default sub-mode unavailable")
+                    }
+                ),
+                defaultCaptureSubModes = mapOf(
+                    CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
+                )
+            )
+            val subModeStateChannel = cameraSystem.getCurrentCameraState()
+                .map { it.captureSubModeState }
+                .produceIn(this)
+            cameraJob = cameraSystemScope.launch { cameraSystem.runCamera() }
+
+            // The default override fails to bind, reports the failure as a default override, and
+            // falls back to the base camera.
+            val errorState = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                var found: CaptureSubModeState.Error? = null
+                for (state in subModeStateChannel) {
+                    if (state is CaptureSubModeState.Error) {
+                        found = state
+                        break
+                    }
+                }
+                found
+            }
+            subModeStateChannel.cancel()
+            assertThat(errorState?.isDefaultOverride).isTrue()
+            val fallbackSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                cameraSystem.getCurrentSettings().filterNotNull().first {
+                    it.activeCaptureSubModeId == CaptureSubModeId.DEFAULT
+                }
+            }
+            assertThat(fallbackSettings).isNotNull()
+
+            // Turning the default sub-mode off and back on retries the default override.
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+            cameraSystem.setDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(cameraSystem.getCurrentSettings().value!!.activeCaptureSubModeId)
+                .isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+
+            // The retry fails to bind again and falls back to the base camera.
+            val secondFallbackSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                cameraSystem.getCurrentSettings().filterNotNull().first {
+                    it.activeCaptureSubModeId == CaptureSubModeId.DEFAULT
+                }
+            }
+            assertThat(secondFallbackSettings).isNotNull()
+        }
 
     @Test
     fun initialize_withDefaultCaptureSubModePersistedOff_keepsDefaultOverrideInactive(): Unit =

@@ -32,7 +32,6 @@ import com.google.jetpackcamera.feature.preview.navigation.getDebugSettings
 import com.google.jetpackcamera.feature.preview.navigation.getExternalCaptureMode
 import com.google.jetpackcamera.feature.preview.navigation.getRequestedSaveMode
 import com.google.jetpackcamera.model.CaptureEvent
-import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DebugSettings
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.ImageCaptureEvent
@@ -357,7 +356,7 @@ class PreviewViewModel @Inject constructor(
                     .distinctUntilChanged()
                     .collect { state ->
                         if (state is CaptureSubModeState.Error) {
-                            if (isDefaultSubModeOverride(state.subModeId)) {
+                            if (state.isDefaultOverride) {
                                 // The user did not select this sub-mode, and the camera falls
                                 // back to the base capture mode, so log without a snackbar.
                                 Log.w(
@@ -393,17 +392,6 @@ class PreviewViewModel @Inject constructor(
             }
         }
     }
-
-    /**
-     * Returns whether [subModeId] is a registered default sub-mode override that the camera
-     * applied while the user had no sub-mode selected.
-     */
-    private fun isDefaultSubModeOverride(subModeId: CaptureSubModeId): Boolean =
-        cameraSystemRepository.currentSettings.value?.captureSubModeId ==
-            CaptureSubModeId.DEFAULT &&
-            cameraSystemRepository.systemConstraints.value
-                ?.defaultCaptureSubModes
-                ?.containsValue(subModeId) == true
 
     private fun showSnackbarForCaptureEvent(event: CaptureEvent) {
         val snackbarInfo = when (event) {
