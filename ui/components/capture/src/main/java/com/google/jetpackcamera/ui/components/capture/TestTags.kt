@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import com.google.jetpackcamera.model.CaptureSubModeId
 
 const val CAPTURE_BUTTON = "CaptureButton"
+internal const val CAPTURE_BUTTON_ICON = "CaptureButtonIcon"
 internal const val CAPTURE_BUTTON_RING_BORDER = "CaptureButtonRingBorder"
 const val CAPTURE_MODE_TOGGLE_BUTTON = "CaptureModeToggleButton"
 const val CAPTURE_MODE_CAROUSEL = "CaptureModeCarousel"
