@@ -26,6 +26,7 @@ import androidx.concurrent.futures.await
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeIndicator
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
@@ -67,6 +68,16 @@ class NightCaptureSubModeProviderTest {
         assertThat(provider.descriptor.parentCaptureMode).isEqualTo(CaptureMode.IMAGE_ONLY)
         assertThat(provider.descriptor.quickSettingsTitleResId)
             .isEqualTo(R.string.quick_settings_title_night_settings)
+    }
+
+    @Test
+    fun descriptor_hasNightIndicator() {
+        assertThat(provider.descriptor.indicator).isEqualTo(
+            CaptureSubModeIndicator(
+                iconResId = R.drawable.ic_night_mode_indicator,
+                contentDescriptionResId = R.string.night_mode_indicator_description
+            )
+        )
     }
 
     @Test
