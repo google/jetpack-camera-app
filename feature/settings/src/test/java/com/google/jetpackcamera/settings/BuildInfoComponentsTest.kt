@@ -26,6 +26,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -82,7 +84,14 @@ class BuildInfoComponentsTest {
 
         composeTestRule.onNodeWithTag(TEXT_SETTING_APP_VERSION_TAG, useUnmergedTree = true)
             .assertTextEquals("1.0.393 · GitHub CI · Debug")
-        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).performClick()
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG)
+            .assert(
+                SemanticsMatcher("has the open action label") {
+                    it.config.getOrNull(SemanticsActions.OnClick)?.label ==
+                        "Open build information"
+                }
+            )
+            .performClick()
         assertThat(clicked).isTrue()
     }
 
@@ -116,7 +125,10 @@ class BuildInfoComponentsTest {
         composeTestRule.onNodeWithTag(TEXT_BUILD_INFO_CANONICAL_ID_TAG)
             .assertTextEquals("1.0.393-GH-CI-run:12345678901-dbg")
         for (section in listOf("Build", "Source", "Libraries", "Device")) {
-            composeTestRule.onNodeWithText(section).performScrollTo().assertIsDisplayed()
+            composeTestRule.onNodeWithText(section)
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         }
         composeTestRule.onNodeWithText("1215633f8d4c").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("1.7.0-SNAPSHOT (androidx.dev build 16438909)")

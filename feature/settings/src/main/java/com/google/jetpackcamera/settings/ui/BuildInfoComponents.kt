@@ -93,10 +93,17 @@ internal fun VersionSetting(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
+    val openActionLabel = stringResource(id = R.string.build_info_open_action)
     ListItem(
         modifier = modifier
             .testTag(BTN_OPEN_BUILD_INFO_TAG)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClickLabel = openActionLabel, onClick = onClick)
+                } else {
+                    Modifier
+                }
+            ),
         headlineContent = { Text(text = stringResource(id = R.string.version_info_title)) },
         supportingContent = buildInfo?.let {
             {

@@ -293,6 +293,8 @@
 
     <!-- Label for the app version row in the About section of settings. Selecting the row opens the build information screen. [CHAR LIMIT=NONE] -->
     <string name="version_info_title">Version</string>
+    <!-- Accessibility action on the app version row in settings that opens the build information screen. [CHAR LIMIT=NONE] -->
+    <string name="build_info_open_action">Open build information</string>
     <!-- Button at the bottom of a settings dialog that closes the dialog. [CHAR LIMIT=20] -->
     <string name="dialog_close">Close</string>
 
