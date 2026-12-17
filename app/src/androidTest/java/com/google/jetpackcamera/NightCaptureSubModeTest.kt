@@ -16,6 +16,9 @@
 package com.google.jetpackcamera
 
 import android.provider.MediaStore
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -51,7 +54,8 @@ class NightCaptureSubModeTest {
 
     /**
      * Verifies that a camera effect that is not compatible with Night is turned off while Night
-     * captures, and is selected again after leaving Night.
+     * captures, and is selected again after leaving Night. Also verifies that the capture button
+     * announces Night as its state description only while Night is selected.
      */
     @Test
     fun nightMode_turnsSingleStreamEffectOff_andRestoresItAfterLeavingNight() =
@@ -74,6 +78,12 @@ class NightCaptureSubModeTest {
                 waitForCaptureButton()
                 onNodeWithTag(CAPTURE_BUTTON)
                     .assertExists()
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.StateDescription,
+                            getResString(NightR.string.night_mode_indicator_description)
+                        )
+                    )
                     .performClick()
                 waitForSnackbarWithText(
                     StateR.string.toast_image_capture_success,
@@ -81,6 +91,8 @@ class NightCaptureSubModeTest {
                 )
 
                 selectNightSubMode(enabled = false)
+                onNodeWithTag(CAPTURE_BUTTON)
+                    .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
                 waitForSettingsText(
                     getResString(SettingsR.string.stream_config_description_single_stream)
                 )
