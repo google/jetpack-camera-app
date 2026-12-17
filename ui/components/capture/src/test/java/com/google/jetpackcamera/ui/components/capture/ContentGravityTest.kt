@@ -86,6 +86,8 @@ import com.google.jetpackcamera.ui.uistate.CustomSnackbarVisuals
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
@@ -96,6 +98,7 @@ import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomControlUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
+import kotlin.math.sqrt
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -1126,6 +1129,89 @@ class ContentGravityTest {
             .assertIsDisplayed()
             .performClick()
         assertThat(confirmed).isTrue()
+    }
+
+    @Test
+    fun captureButtonIcon_rotatesInPlaceWithGravityWhileButtonStaysUnrotated() {
+        val gravityState = mutableFloatStateOf(0f)
+        var measuredButtonSize = IntSize.Zero
+        val iconState = CaptureButtonIconUiState(
+            iconResId = R.drawable.ic_nightlight_filled,
+            descriptionResId = R.string.quick_settings_text_capture_mode_image_only
+        )
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true,
+                    LocalGravityRotationState provides gravityState
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(200.dp)
+                            .onSizeChanged { measuredButtonSize = it },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CaptureButton(
+                            captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
+                                captureMode = CaptureMode.IMAGE_ONLY,
+                                icon = iconState
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val baselineMeasuredSize = measuredButtonSize
+        val baselineButtonBounds = clippedBoundsOf(CAPTURE_BUTTON)
+        val baselineIconBounds = clippedBoundsOf(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
+        val baselineIconCenterX =
+            (baselineIconBounds.left.value + baselineIconBounds.right.value) / 2f
+        val baselineIconCenterY =
+            (baselineIconBounds.top.value + baselineIconBounds.bottom.value) / 2f
+
+        // Mid-turn (+45°): the inner icon layer rotates (its axis-aligned bounding box expands by
+        // sqrt(2)) while the outer CaptureButton ring remains unrotated.
+        gravityState.floatValue = 45f
+        composeTestRule.waitForIdle()
+
+        assertThat(measuredButtonSize).isEqualTo(baselineMeasuredSize)
+        val buttonBoundsAt45 = clippedBoundsOf(CAPTURE_BUTTON)
+        assertThat(buttonBoundsAt45.width.value)
+            .isWithin(TOLERANCE)
+            .of(baselineButtonBounds.width.value)
+        assertThat(buttonBoundsAt45.height.value)
+            .isWithin(TOLERANCE)
+            .of(baselineButtonBounds.height.value)
+
+        val iconBoundsAt45 = clippedBoundsOf(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
+        val expectedRotatedSpan = baselineIconBounds.width.value * sqrt(2f)
+        assertThat(iconBoundsAt45.width.value).isWithin(TOLERANCE).of(expectedRotatedSpan)
+        assertThat(iconBoundsAt45.height.value).isWithin(TOLERANCE).of(expectedRotatedSpan)
+
+        // At ±90°, both button and icon preserve their exact size and centered position.
+        for (angle in listOf(90f, -90f)) {
+            gravityState.floatValue = angle
+            composeTestRule.waitForIdle()
+
+            assertThat(measuredButtonSize).isEqualTo(baselineMeasuredSize)
+            val iconBounds = clippedBoundsOf(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
+            assertThat(iconBounds.width.value)
+                .isWithin(TOLERANCE)
+                .of(baselineIconBounds.width.value)
+            assertThat(iconBounds.height.value)
+                .isWithin(TOLERANCE)
+                .of(baselineIconBounds.height.value)
+            assertThat((iconBounds.left.value + iconBounds.right.value) / 2f)
+                .isWithin(TOLERANCE)
+                .of(baselineIconCenterX)
+            assertThat((iconBounds.top.value + iconBounds.bottom.value) / 2f)
+                .isWithin(TOLERANCE)
+                .of(baselineIconCenterY)
+        }
     }
 
     private companion object {
