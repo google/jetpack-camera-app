@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.camera.extensions)
     implementation(libs.futures.ktx)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.androidx.lifecycle.livedata)
 
     testImplementation(libs.camera.camera2)
     testImplementation(libs.junit)

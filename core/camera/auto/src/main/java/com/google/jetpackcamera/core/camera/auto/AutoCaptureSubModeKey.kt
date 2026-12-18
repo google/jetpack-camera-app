@@ -17,9 +17,20 @@ package com.google.jetpackcamera.core.camera.auto
 
 import com.google.jetpackcamera.core.camera.submode.CaptureSubModeFeatureKey
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 
 /** Identifier for the Auto CameraX extension capture sub-mode. */
 val AUTO_SUB_MODE_ID: CaptureSubModeId = CaptureSubModeId("auto")
+
+/** Variant reported while the Auto extension uses its Night mode. */
+internal val AUTO_NIGHT_VARIANT_ID: CaptureSubModeVariantId = CaptureSubModeVariantId("night")
+
+/** Variant reported while the Auto extension uses its Bokeh mode. */
+internal val AUTO_BOKEH_VARIANT_ID: CaptureSubModeVariantId = CaptureSubModeVariantId("bokeh")
+
+/** Variant reported while the Auto extension uses its Face retouch mode. */
+internal val AUTO_FACE_RETOUCH_VARIANT_ID: CaptureSubModeVariantId =
+    CaptureSubModeVariantId("face_retouch")
 
 /**
  * [CaptureSubModeFeatureKey] identifying the Auto CameraX extension capture sub-mode in

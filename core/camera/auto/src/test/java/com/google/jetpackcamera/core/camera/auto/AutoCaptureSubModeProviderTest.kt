@@ -19,6 +19,7 @@ import android.content.Context
 import android.os.Build
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
+import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
@@ -27,6 +28,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeIndicator
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
@@ -44,6 +46,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -97,13 +103,143 @@ class AutoCaptureSubModeProviderTest {
     }
 
     @Test
-    fun descriptor_hasAutoIndicator() {
+    fun descriptor_hasAutoIndicatorWithVariants() {
         assertThat(provider.descriptor.indicator).isEqualTo(
             CaptureSubModeIndicator(
                 iconResId = R.drawable.ic_auto_mode_indicator,
-                contentDescriptionResId = R.string.auto_mode_indicator_description
+                contentDescriptionResId = R.string.auto_mode_indicator_description,
+                variants = mapOf(
+                    AUTO_NIGHT_VARIANT_ID to CaptureSubModeIndicator(
+                        iconResId = R.drawable.ic_auto_mode_night_indicator,
+                        contentDescriptionResId = R.string.auto_mode_night_indicator_description
+                    ),
+                    AUTO_BOKEH_VARIANT_ID to CaptureSubModeIndicator(
+                        iconResId = R.drawable.ic_auto_mode_bokeh_indicator,
+                        contentDescriptionResId = R.string.auto_mode_bokeh_indicator_description
+                    ),
+                    AUTO_FACE_RETOUCH_VARIANT_ID to CaptureSubModeIndicator(
+                        iconResId = R.drawable.ic_auto_mode_face_retouch_indicator,
+                        contentDescriptionResId =
+                        R.string.auto_mode_face_retouch_indicator_description
+                    )
+                )
             )
         )
+    }
+
+    @Test
+    fun activeVariant_beforeExtensionsAreQueried_reportsNoVariant() = runTest {
+        val variants = provider.activeVariant(fakeCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA))
+            .toList()
+
+        assertThat(variants).containsExactly(null)
+    }
+
+    @Test
+    fun activeVariant_whenCurrentModeUnavailable_reportsNoVariant() = runTest {
+        val unavailableProvider = AutoCaptureSubModeProvider(
+            applicationContext = context,
+            isAutoAvailable = { _, _ -> true },
+            enableAutoSelector = { _, selector -> selector },
+            currentExtensionModes = { _, _ -> null }
+        )
+        val cameraInfo = fakeCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        assertThat(
+            unavailableProvider.isSupported(
+                context,
+                ProcessCameraProvider.awaitInstance(context),
+                cameraInfo
+            )
+        ).isTrue()
+
+        assertThat(unavailableProvider.activeVariant(cameraInfo).toList()).containsExactly(null)
+    }
+
+    @Test
+    fun activeVariant_whenCurrentModeQueryThrows_reportsNoVariant() = runTest {
+        val throwingProvider = AutoCaptureSubModeProvider(
+            applicationContext = context,
+            isAutoAvailable = { _, _ -> true },
+            enableAutoSelector = { _, selector -> selector },
+            currentExtensionModes = { _, _ -> throw IllegalStateException("Mode failure") }
+        )
+        val cameraInfo = fakeCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        assertThat(
+            throwingProvider.isSupported(
+                context,
+                ProcessCameraProvider.awaitInstance(context),
+                cameraInfo
+            )
+        ).isTrue()
+
+        assertThat(throwingProvider.activeVariant(cameraInfo).toList()).containsExactly(null)
+    }
+
+    @Test
+    fun activeVariant_whenCurrentModeQueryCancelled_rethrowsCancellationException() = runTest {
+        val cancellingProvider = AutoCaptureSubModeProvider(
+            applicationContext = context,
+            isAutoAvailable = { _, _ -> true },
+            enableAutoSelector = { _, selector -> selector },
+            currentExtensionModes = { _, _ -> throw CancellationException("Cancelled") }
+        )
+        val cameraInfo = fakeCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        assertThat(
+            cancellingProvider.isSupported(
+                context,
+                ProcessCameraProvider.awaitInstance(context),
+                cameraInfo
+            )
+        ).isTrue()
+
+        val exception = assertSuspendingThrows<CancellationException> {
+            cancellingProvider.activeVariant(cameraInfo).toList()
+        }
+
+        assertThat(exception).hasMessageThat().isEqualTo("Cancelled")
+    }
+
+    @Test
+    fun activeVariant_mapsStableExtensionModesToVariants() = runTest {
+        val currentMode = MutableStateFlow(ExtensionMode.AUTO)
+        val reportingProvider = AutoCaptureSubModeProvider(
+            applicationContext = context,
+            isAutoAvailable = { _, _ -> true },
+            enableAutoSelector = { _, selector -> selector },
+            currentExtensionModes = { _, _ -> currentMode }
+        )
+        val cameraInfo = fakeCameraInfo(CameraSelector.DEFAULT_BACK_CAMERA)
+        assertThat(
+            reportingProvider.isSupported(
+                context,
+                ProcessCameraProvider.awaitInstance(context),
+                cameraInfo
+            )
+        ).isTrue()
+        val variants = mutableListOf<CaptureSubModeVariantId?>()
+        backgroundScope.launch { reportingProvider.activeVariant(cameraInfo).toList(variants) }
+
+        advanceTimeBy(VARIANT_STABLE_MILLIS + 1)
+        currentMode.value = ExtensionMode.NIGHT
+        advanceTimeBy(VARIANT_STABLE_MILLIS + 1)
+        // HDR is Auto's default processing, so it isn't reported as a variant.
+        currentMode.value = ExtensionMode.HDR
+        advanceTimeBy(VARIANT_STABLE_MILLIS + 1)
+        // A mode that doesn't last for VARIANT_STABLE_MILLIS isn't reported.
+        currentMode.value = ExtensionMode.BOKEH
+        advanceTimeBy(VARIANT_STABLE_MILLIS / 2)
+        currentMode.value = ExtensionMode.FACE_RETOUCH
+        advanceTimeBy(VARIANT_STABLE_MILLIS + 1)
+        currentMode.value = ExtensionMode.BOKEH
+        advanceTimeBy(VARIANT_STABLE_MILLIS + 1)
+
+        assertThat(variants).containsExactly(
+            null,
+            AUTO_NIGHT_VARIANT_ID,
+            null,
+            AUTO_FACE_RETOUCH_VARIANT_ID,
+            AUTO_BOKEH_VARIANT_ID
+        ).inOrder()
     }
 
     @Test

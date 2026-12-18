@@ -207,7 +207,8 @@ fun captureUiState(
                 lockedState = trackedUiState.isRecordingLocked,
                 icon = CaptureButtonIconUiState.from(
                     systemConstraints = systemConstraints,
-                    cameraAppSettings = cameraAppSettings
+                    cameraAppSettings = cameraAppSettings,
+                    activeVariant = roundedCameraState.activeCaptureSubModeVariant
                 )
             ),
             zoomUiState = ZoomUiState.from(

@@ -366,6 +366,30 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                             }
                         }
 
+                        // Mirror the variant that the bound sub-mode reports, such as the mode
+                        // that the Auto extension switched to.
+                        val variantProvider = boundSubModeId?.let { subModeId ->
+                            sessionSettings.activeCaptureSubMode
+                                ?.takeIf { it.id == subModeId }
+                                ?.let { captureSubModeProviders[it] }
+                        }
+                        if (variantProvider != null) {
+                            launch {
+                                variantProvider.activeVariant(camera.cameraInfo)
+                                    .distinctUntilChanged()
+                                    .onCompletion {
+                                        currentCameraState.update { old ->
+                                            old.copy(activeCaptureSubModeVariant = null)
+                                        }
+                                    }
+                                    .collectLatest { variant ->
+                                        currentCameraState.update { old ->
+                                            old.copy(activeCaptureSubModeVariant = variant)
+                                        }
+                                    }
+                            }
+                        }
+
                         applyDeviceRotation(currentTransientSettings.deviceRotation, useCaseGroup)
 
                         if (videoCaptureUseCase != null) {

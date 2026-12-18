@@ -634,6 +634,8 @@ in low light.
 2. A sparkle icon in the indicator row at the top of the preview shows that Auto is active.
 3. To turn Auto off, open Settings and turn off "Default to Auto Capture Mode". The choice is
    saved.
+4. On devices that report which mode the extension is using, the capture button shows an icon
+   while the extension uses its Night, Bokeh or Face retouch mode.
 
 #### Constraints / Limitations
 
