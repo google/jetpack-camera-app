@@ -49,6 +49,9 @@ message CameraAppSettings {
   com.google.jetpackcamera.model.proto.LowLightBoostPriority low_light_boost_priority = 14;
   com.google.jetpackcamera.model.proto.MirrorMode mirror_mode = 18;
   com.google.jetpackcamera.model.proto.GridType grid_type = 19;
+  // Default capture sub-mode ID selected per capture mode, keyed by CaptureMode name. A missing
+  // entry uses the registered default; "default" turns the default sub-mode off.
+  map<string, string> default_capture_sub_mode_selections = 20;
 
   // Non-camera app settings
   com.google.jetpackcamera.model.proto.DarkMode dark_mode = 9;

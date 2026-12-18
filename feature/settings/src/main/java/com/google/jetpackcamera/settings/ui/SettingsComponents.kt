@@ -78,6 +78,7 @@ import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.AspectRatioUiState
 import com.google.jetpackcamera.settings.AudioUiState
 import com.google.jetpackcamera.settings.DarkModeUiState
+import com.google.jetpackcamera.settings.DefaultCaptureSubModeUiState
 import com.google.jetpackcamera.settings.DisabledRationale
 import com.google.jetpackcamera.settings.FIVE_SECONDS_DURATION
 import com.google.jetpackcamera.settings.FlashUiState
@@ -281,6 +282,62 @@ fun DefaultCameraFacing(
         },
         settingValue = lensUiState.currentLensFacing == LensFacing.FRONT,
         enabled = lensUiState is FlipLensUiState.Enabled
+    )
+}
+
+/**
+ * A switch setting component that toggles whether the registered default capture sub-mode override
+ * is enabled.
+ *
+ * When [defaultCaptureSubModeUiState] is [DefaultCaptureSubModeUiState.Enabled], renders a
+ * toggleable switch displaying the formatted sub-mode label and active/inactive description. When
+ * [DefaultCaptureSubModeUiState.Disabled], renders a disabled switch showing
+ * [DefaultCaptureSubModeUiState.Disabled.isEnabled] with the corresponding rationale description.
+ * When [DefaultCaptureSubModeUiState.Hidden], renders nothing.
+ *
+ * @param defaultCaptureSubModeUiState the current UI state for the default capture sub-mode toggle.
+ * @param setDefaultCaptureSubModeEnabled callback invoked when the user toggles the switch.
+ * @param modifier the [Modifier] to be applied to this setting item.
+ */
+@Composable
+internal fun DefaultCaptureSubModeSetting(
+    defaultCaptureSubModeUiState: DefaultCaptureSubModeUiState,
+    setDefaultCaptureSubModeEnabled: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (defaultCaptureSubModeUiState !is DefaultCaptureSubModeUiState.Visible) return
+    val subModeLabel = stringResource(defaultCaptureSubModeUiState.subModeLabelResId)
+    SwitchSettingUI(
+        modifier = modifier.testTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG),
+        title = stringResource(id = R.string.default_capture_sub_mode_title, subModeLabel),
+        description = when (defaultCaptureSubModeUiState) {
+            is DefaultCaptureSubModeUiState.Enabled -> {
+                val unsupportedLensRationale =
+                    defaultCaptureSubModeUiState.unsupportedLensRationale
+                when {
+                    unsupportedLensRationale != null ->
+                        disabledRationaleString(disabledRationale = unsupportedLensRationale)
+                    defaultCaptureSubModeUiState.isEnabled ->
+                        stringResource(
+                            R.string.default_capture_sub_mode_description_on,
+                            subModeLabel
+                        )
+                    else ->
+                        stringResource(
+                            R.string.default_capture_sub_mode_description_off,
+                            subModeLabel
+                        )
+                }
+            }
+            is DefaultCaptureSubModeUiState.Disabled ->
+                disabledRationaleString(
+                    disabledRationale = defaultCaptureSubModeUiState.disabledRationale
+                )
+        },
+        leadingIcon = null,
+        onSwitchChanged = setDefaultCaptureSubModeEnabled,
+        settingValue = defaultCaptureSubModeUiState.isEnabled,
+        enabled = defaultCaptureSubModeUiState is DefaultCaptureSubModeUiState.Enabled
     )
 }
 

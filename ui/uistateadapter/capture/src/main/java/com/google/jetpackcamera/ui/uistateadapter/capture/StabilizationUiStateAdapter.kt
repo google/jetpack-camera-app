@@ -16,6 +16,7 @@
 package com.google.jetpackcamera.ui.uistateadapter.capture
 
 import com.google.jetpackcamera.core.camera.CameraState
+import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraConstraints
@@ -73,6 +74,7 @@ fun StabilizationUiState.Companion.from(
                 actualMode == StabilizationMode.OFF &&
                 cameraConstraints?.canStabilize(
                     cameraAppSettings.targetFrameRate,
+                    cameraAppSettings.captureMode,
                     optionVisibility
                 ) != false
             ) {
@@ -101,24 +103,36 @@ fun StabilizationUiState.Companion.from(
 
 /**
  * Returns whether the user can select a stabilization mode other than `OFF` that this lens
- * supports at [targetFrameRate].
+ * supports at [targetFrameRate] in [captureMode].
  */
 private fun CameraConstraints.canStabilize(
     targetFrameRate: Int,
+    captureMode: CaptureMode,
     optionVisibility: OptionVisibility<StabilizationMode>?
 ): Boolean = supportedStabilizationModes.any { mode ->
     mode != StabilizationMode.OFF &&
         mode != StabilizationMode.AUTO &&
         targetFrameRate !in mode.unsupportedFpsSet &&
-        optionVisibility.allowsStabilizingWith(mode)
+        optionVisibility.allowsStabilizingWith(mode, captureMode)
 }
 
-/** Returns whether this policy lets the user select [mode], directly or through `AUTO`. */
+/**
+ * Returns whether this policy lets the user select [mode], directly or through `AUTO`.
+ *
+ * In [CaptureMode.IMAGE_ONLY], `AUTO` resolves only to `OPTICAL`, never to preview stabilization
+ * (`ON`).
+ */
 private fun OptionVisibility<StabilizationMode>?.allowsStabilizingWith(
-    mode: StabilizationMode
+    mode: StabilizationMode,
+    captureMode: CaptureMode
 ): Boolean = this !is OptionVisibility.Only ||
     mode in enabledOptions ||
-    (
-        StabilizationMode.AUTO in enabledOptions &&
-            mode in setOf(StabilizationMode.ON, StabilizationMode.OPTICAL)
-        )
+    (StabilizationMode.AUTO in enabledOptions && mode in autoResolvableModes(captureMode))
+
+/** Returns the stabilization modes that `AUTO` can resolve to in [captureMode]. */
+private fun autoResolvableModes(captureMode: CaptureMode): Set<StabilizationMode> =
+    if (captureMode == CaptureMode.IMAGE_ONLY) {
+        setOf(StabilizationMode.OPTICAL)
+    } else {
+        setOf(StabilizationMode.ON, StabilizationMode.OPTICAL)
+    }

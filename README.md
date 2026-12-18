@@ -117,6 +117,7 @@ relevant considerations to help you understand and utilize the app effectively.
     * [Dual Concurrent Camera](#dual-concurrent-camera)
     * [HDR (High Dynamic Range)](#hdr-high-dynamic-range)
     * [LLB (Low Light Boost)](#llb-low-light-boost)
+    * [Auto Mode](#auto-mode)
     * [Single / Multi-stream Mode](#single--multi-stream-mode)
 - [Special Application Features](#special-application-features)
     * [Debug Mode](#debug-mode)
@@ -611,6 +612,31 @@ improve brightness in low-light conditions.
 * Not all devices support Low Light Boost. Only lenses with `ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY`
   as an available `CONTROL_AE_AVAILABLE_MODES` support LLB.
 * LLB will override the frame rate setting.
+
+---
+
+### Auto Mode
+
+On devices that support the CameraX Auto extension (`ExtensionMode.AUTO`), photo-only capture uses
+it by default. The extension picks its processing based on the scene, for example its Night mode
+in low light.
+
+#### How to Enable / Use
+
+1. Select the photo-only capture mode. Auto is applied automatically on lenses that support it.
+2. A sparkle icon in the indicator row at the top of the preview shows that Auto is active.
+3. To turn Auto off, open Settings and turn off "Default to Auto Capture Mode". The choice is
+   saved.
+
+#### Constraints / Limitations
+
+* Auto only applies to photo-only capture mode, and only on lenses that support the Auto extension.
+* While Auto is active, preview stabilization isn't available. Stabilization can be set to Auto,
+  Optical or Off.
+* Low Light Boost isn't available while Auto is active; the flash falls back to off.
+* Camera effects are turned off while Auto is active, unless the app marks them as compatible with
+  the Auto extension.
+* One photo is captured at a time while Auto is active.
 
 ---
 

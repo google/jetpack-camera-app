@@ -25,6 +25,7 @@ import com.google.accompanist.permissions.isGranted
 import com.google.jetpackcamera.core.location.LocationProvider
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
+import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
@@ -74,7 +75,7 @@ private val fpsOptions = setOf(TARGET_FPS_15, TARGET_FPS_30, TARGET_FPS_60)
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
-    constraintsRepository: ConstraintsRepository,
+    private val constraintsRepository: ConstraintsRepository,
     private val locationProvider: Optional<LocationProvider> = Optional.empty()
 ) : ViewModel() {
     private var grantedPermissions = MutableStateFlow<Set<String>>(emptySet())
@@ -128,6 +129,10 @@ class SettingsViewModel @Inject constructor(
                     .restrictedBy(activeSubMode),
                 lowLightBoostPriorityUiState = LowLightBoostPriorityUiState.Enabled(
                     updatedSettings.lowLightBoostPriority
+                ),
+                defaultCaptureSubModeUiState = getDefaultCaptureSubModeUiState(
+                    constraints,
+                    updatedSettings
                 )
             )
         }.stateIn(
@@ -284,6 +289,52 @@ class SettingsViewModel @Inject constructor(
         val labelResId = captureSubModeDescriptors[activeCaptureSubModeId]?.labelResId
             ?: return null
         return ActiveCaptureSubMode(policy, labelResId)
+    }
+
+    private fun getDefaultCaptureSubModeUiState(
+        constraints: CameraSystemConstraints,
+        cameraAppSettings: CameraAppSettings
+    ): DefaultCaptureSubModeUiState {
+        val defaultImageSubModeId = constraints.defaultCaptureSubModes[CaptureMode.IMAGE_ONLY]
+            ?.takeIf { it != CaptureSubModeId.DEFAULT }
+            ?: return DefaultCaptureSubModeUiState.Hidden
+        val descriptor = constraints.captureSubModeDescriptors[defaultImageSubModeId]
+            ?: return DefaultCaptureSubModeUiState.Hidden
+        val isDefaultImageSubModeSelected =
+            cameraAppSettings.defaultCaptureSubModeSelections[CaptureMode.IMAGE_ONLY] !=
+                CaptureSubModeId.DEFAULT
+
+        val deviceSupportedSubModes = constraints.forDevice(
+            CameraConstraints::supportedCaptureSubModes
+        )
+        if (defaultImageSubModeId !in deviceSupportedSubModes) {
+            return DefaultCaptureSubModeUiState.Disabled(
+                isEnabled = false,
+                subModeLabelResId = descriptor.labelResId,
+                disabledRationale = DeviceUnsupportedRationale(
+                    R.string.default_capture_sub_mode_rationale_prefix
+                )
+            )
+        }
+
+        // The selection applies to every lens, so the switch stays interactive when only the
+        // saved default lens lacks support, and notes that lens instead.
+        val currentLensSupportedSubModes =
+            constraints.forCurrentLens(cameraAppSettings)?.supportedCaptureSubModes ?: emptySet()
+        val unsupportedLensRationale =
+            if (defaultImageSubModeId !in currentLensSupportedSubModes) {
+                getLensUnsupportedRationale(
+                    cameraAppSettings.cameraLensFacing,
+                    R.string.default_capture_sub_mode_rationale_prefix
+                )
+            } else {
+                null
+            }
+        return DefaultCaptureSubModeUiState.Enabled(
+            isEnabled = isDefaultImageSubModeSelected,
+            subModeLabelResId = descriptor.labelResId,
+            unsupportedLensRationale = unsupportedLensRationale
+        )
     }
 
     /** Disables this option if it is selectable and [config] does not permit [option]. */
@@ -990,6 +1041,27 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.updateLocationEnabled(enabled)
             Log.d(TAG, "set save location enabled: $enabled")
+        }
+    }
+
+    /**
+     * Turns the default capture sub-mode registered for [CaptureMode.IMAGE_ONLY] on or off.
+     *
+     * @param enabled `true` to select the registered default sub-mode, `false` to select
+     *   [CaptureSubModeId.DEFAULT].
+     */
+    fun setDefaultCaptureSubModeEnabled(enabled: Boolean) {
+        val captureSubModeId = if (enabled) {
+            constraintsRepository.systemConstraints.value
+                ?.defaultCaptureSubModes
+                ?.get(CaptureMode.IMAGE_ONLY)
+                ?: return
+        } else {
+            CaptureSubModeId.DEFAULT
+        }
+        viewModelScope.launch {
+            settingsRepository.updateDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, captureSubModeId)
+            Log.d(TAG, "set default photo capture sub-mode: ${captureSubModeId.value}")
         }
     }
 }

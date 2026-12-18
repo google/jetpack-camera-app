@@ -36,6 +36,7 @@ import com.google.jetpackcamera.utils.getResString
 import com.google.jetpackcamera.utils.runMainActivityMediaStoreAutoDeleteScenarioTest
 import com.google.jetpackcamera.utils.selectCaptureSubMode
 import com.google.jetpackcamera.utils.selectSingleStreamEffect
+import com.google.jetpackcamera.utils.setDefaultCaptureSubModeEnabled
 import com.google.jetpackcamera.utils.waitForCaptureButton
 import com.google.jetpackcamera.utils.waitForSettingsText
 import com.google.jetpackcamera.utils.waitForSnackbarWithText
@@ -65,6 +66,7 @@ class NightCaptureSubModeTest {
         ) {
             with(composeTestRule) {
                 waitForCaptureButton()
+                setDefaultCaptureSubModeEnabled(enabled = false)
                 selectSingleStreamEffect()
 
                 selectNightSubMode(enabled = true)

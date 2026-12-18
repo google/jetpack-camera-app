@@ -87,6 +87,7 @@ import com.google.jetpackcamera.settings.ui.BuildInfoPage
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
 import com.google.jetpackcamera.settings.ui.DarkModeSetting
 import com.google.jetpackcamera.settings.ui.DefaultCameraFacing
+import com.google.jetpackcamera.settings.ui.DefaultCaptureSubModeSetting
 import com.google.jetpackcamera.settings.ui.FlashModeSetting
 import com.google.jetpackcamera.settings.ui.GridTypeSetting
 import com.google.jetpackcamera.settings.ui.LocationSetting
@@ -349,7 +350,8 @@ fun DefaultCameraSettings(
         setTargetFrameRate = viewModel::setTargetFrameRate,
         setAspectRatio = viewModel::setAspectRatio,
         setGridType = viewModel::setGridType,
-        setLowLightBoostPriority = viewModel::setLowLightBoostPriority
+        setLowLightBoostPriority = viewModel::setLowLightBoostPriority,
+        setDefaultCaptureSubModeEnabled = viewModel::setDefaultCaptureSubModeEnabled
     )
 }
 
@@ -365,6 +367,8 @@ fun DefaultCameraSettings(
  * @param setAspectRatio Callback to set aspect ratio.
  * @param setGridType Callback to set the composition grid drawn over the preview.
  * @param setLowLightBoostPriority Callback to set low light boost priority.
+ * @param setDefaultCaptureSubModeEnabled Callback to set whether the default capture sub-mode is
+ * enabled.
  */
 @Composable
 fun DefaultCameraSettings(
@@ -376,7 +380,8 @@ fun DefaultCameraSettings(
     setTargetFrameRate: (Int) -> Unit,
     setAspectRatio: (AspectRatio) -> Unit,
     setGridType: (GridType) -> Unit,
-    setLowLightBoostPriority: (LowLightBoostPriority) -> Unit
+    setLowLightBoostPriority: (LowLightBoostPriority) -> Unit,
+    setDefaultCaptureSubModeEnabled: (Boolean) -> Unit = {}
 ) {
     SectionHeader(title = stringResource(id = R.string.section_title_camera_settings))
 
@@ -389,6 +394,13 @@ fun DefaultCameraSettings(
         mirrorModeUiState = enabledState.mirrorModeUiState,
         setMirrorMode = setMirrorMode
     )
+
+    if (enabledState.defaultCaptureSubModeUiState !is DefaultCaptureSubModeUiState.Hidden) {
+        DefaultCaptureSubModeSetting(
+            defaultCaptureSubModeUiState = enabledState.defaultCaptureSubModeUiState,
+            setDefaultCaptureSubModeEnabled = setDefaultCaptureSubModeEnabled
+        )
+    }
 
     FlashModeSetting(
         flashUiState = enabledState.flashUiState,

@@ -48,6 +48,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
 import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
@@ -463,6 +464,41 @@ internal class CaptureUiStateAdapterTest {
         val state = assertIsReady(createCaptureUiStateFlow().first())
 
         assertThat(captureButtonIcon(state)).isNull()
+    }
+
+    @Test
+    fun captureUiState_noActiveSubMode_hidesTopBarIndicator() = runTest {
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState)
+            .isEqualTo(CaptureSubModeIndicatorUiState.Hidden)
+    }
+
+    @Test
+    fun captureUiState_selectedSubMode_hidesTopBarIndicator() = runTest {
+        setActiveSubMode(subModePolicy = CameraFeaturePolicy())
+
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState)
+            .isEqualTo(CaptureSubModeIndicatorUiState.Hidden)
+    }
+
+    @Test
+    fun captureUiState_defaultOverrideActive_showsTopBarIndicator() = runTest {
+        setActiveSubMode(
+            subModePolicy = CameraFeaturePolicy(),
+            selectedSubModeId = CaptureSubModeId.DEFAULT
+        )
+
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState).isEqualTo(
+            CaptureSubModeIndicatorUiState.Shown(
+                iconResId = TEST_SUB_MODE_INDICATOR.iconResId,
+                contentDescriptionResId = TEST_SUB_MODE_INDICATOR.contentDescriptionResId
+            )
+        )
     }
 
     private fun captureButtonIcon(state: CaptureUiState.Ready): CaptureButtonIconUiState? =

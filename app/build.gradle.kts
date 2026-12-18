@@ -160,6 +160,7 @@ dependencies {
     androidTestImplementation(project(":ui:debug"))
     androidTestImplementation(project(":core:camera:concurrent"))
     androidTestImplementation(project(":core:camera:night"))
+    androidTestImplementation(project(":core:camera:auto"))
     androidTestUtil(libs.androidx.orchestrator)
 
     implementation(libs.androidx.core.ktx)
@@ -218,6 +219,9 @@ dependencies {
 
     // Night mode sub-mode implementation
     implementation(project(":core:camera:night:night-di"))
+
+    // Auto extension sub-mode implementation
+    implementation(project(":core:camera:auto:auto-di"))
 
     // Location implementations
     implementation(project(":core:location"))

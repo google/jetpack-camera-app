@@ -86,7 +86,29 @@ data class CameraAppSettings(
     val lowLightBoostPriority: LowLightBoostPriority = LowLightBoostPriority.PRIORITIZE_AE_MODE,
     val debugSettings: DebugSettings = DebugSettings(),
     val locationEnabled: Boolean = false,
-    val gridType: GridType = GridType.NONE
+    val gridType: GridType = GridType.NONE,
+    /**
+     * The default capture sub-mode selected for each [CaptureMode]. A mode without an entry uses
+     * the sub-mode registered as its default ([CameraSystemConstraints.defaultCaptureSubModes]).
+     * [CaptureSubModeId.DEFAULT] turns the default sub-mode off for that mode. Any other ID that
+     * isn't the registered default for that mode is ignored.
+     */
+    val defaultCaptureSubModeSelections: Map<CaptureMode, CaptureSubModeId> = emptyMap()
+)
+
+/**
+ * Returns a copy with [captureSubModeId] selected as the default capture sub-mode for
+ * [captureMode], or with the selection removed when [captureSubModeId] is `null`.
+ */
+fun CameraAppSettings.withDefaultCaptureSubModeSelection(
+    captureMode: CaptureMode,
+    captureSubModeId: CaptureSubModeId?
+): CameraAppSettings = copy(
+    defaultCaptureSubModeSelections = if (captureSubModeId == null) {
+        defaultCaptureSubModeSelections - captureMode
+    } else {
+        defaultCaptureSubModeSelections + (captureMode to captureSubModeId)
+    }
 )
 
 fun CameraSystemConstraints.forCurrentLens(

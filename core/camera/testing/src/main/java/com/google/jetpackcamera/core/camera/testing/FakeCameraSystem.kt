@@ -43,6 +43,7 @@ import com.google.jetpackcamera.model.TestPattern
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
+import com.google.jetpackcamera.settings.model.withDefaultCaptureSubModeSelection
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.UNLIMITED
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -350,6 +351,15 @@ class FakeCameraSystem(defaultCameraSettings: CameraAppSettings = CameraAppSetti
                 captureSubModeId = captureSubModeId,
                 activeCaptureSubModeId = captureSubModeId
             )
+        }
+    }
+
+    override fun setDefaultCaptureSubMode(
+        captureMode: CaptureMode,
+        captureSubModeId: CaptureSubModeId?
+    ) {
+        currentSettings.update { old ->
+            old.withDefaultCaptureSubModeSelection(captureMode, captureSubModeId)
         }
     }
 
