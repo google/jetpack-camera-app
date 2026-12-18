@@ -117,6 +117,8 @@ androidComponents {
 dependencies {
     implementation(libs.androidx.tracing)
     implementation(project(":core:common"))
+    implementation(project(":core:buildinfo"))
+    implementation(project(":core:buildinfo:gradle"))
     implementation(project(":core:camera"))
     implementation(project(":core:camera:low-light"))
     implementation(project(":core:camera:postprocess"))
