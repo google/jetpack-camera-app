@@ -78,6 +78,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -85,6 +86,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -102,6 +104,7 @@ import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
+import com.google.jetpackcamera.ui.components.capture.AutomationAccessibilitySyncEffect
 import com.google.jetpackcamera.ui.components.capture.LocalDisableAnimations
 import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_DRAG_HANDLE
 import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_SCRIM
@@ -279,6 +282,9 @@ internal fun QuickSettingsSideSheet(
     val settleSpec: AnimationSpec<Float> =
         if (disableAnimations) snap() else MaterialTheme.motionScheme.defaultSpatialSpec()
     var isComposed by remember { mutableStateOf(isOpen) }
+    val focusManager = LocalFocusManager.current
+    var hasOverlayFocus by remember { mutableStateOf(false) }
+    var hasSheetFocus by remember { mutableStateOf(false) }
 
     LaunchedEffect(isOpen) {
         if (isOpen) {
@@ -292,6 +298,18 @@ internal fun QuickSettingsSideSheet(
             isComposed = false
         }
     }
+
+    // Release focus held inside the side sheet or its overlay host when dismissing so focus does
+    // not remain trapped on an exiting or uncomposed sheet.
+    LaunchedEffect(isOpen, isComposed) {
+        if (!isOpen && (hasSheetFocus || hasOverlayFocus)) {
+            focusManager.clearFocus(force = true)
+            hasSheetFocus = false
+            hasOverlayFocus = false
+        }
+    }
+
+    AutomationAccessibilitySyncEffect(isOpen, isComposed)
 
     if (!isOpen && !isComposed) {
         return
@@ -318,10 +336,9 @@ internal fun QuickSettingsSideSheet(
     val inputModeManager = LocalInputModeManager.current
     val overlayFocusRequester = remember { FocusRequester() }
     val sheetFocusRequester = remember { FocusRequester() }
-    var hasSheetFocus by remember { mutableStateOf(false) }
 
-    LaunchedEffect(inputModeManager.inputMode) {
-        if (!sheetFocusRequester.requestFocus()) {
+    LaunchedEffect(isOpen, inputModeManager.inputMode) {
+        if (isOpen && !sheetFocusRequester.requestFocus()) {
             overlayFocusRequester.requestFocus()
         }
     }
@@ -395,8 +412,9 @@ internal fun QuickSettingsSideSheet(
                         false
                     }
                 }
+                .onFocusChanged { hasOverlayFocus = it.hasFocus }
                 .focusRequester(overlayFocusRequester)
-                .focusProperties { canFocus = !hasSheetFocus }
+                .focusProperties { canFocus = isOpen && !hasSheetFocus }
                 .focusTarget()
                 .semantics { isTraversalGroup = true },
             contentAlignment = contentAlignment
@@ -474,11 +492,15 @@ internal fun QuickSettingsSideSheet(
                     .focusRequester(sheetFocusRequester)
                     .focusGroup()
                     .semantics {
-                        this.paneTitle = paneTitle
-                        traversalIndex = 0f
-                        dismiss(dismissDescription) {
-                            currentOnDismissRequest()
-                            true
+                        if (isOpen) {
+                            this.paneTitle = paneTitle
+                            traversalIndex = 0f
+                            dismiss(dismissDescription) {
+                                currentOnDismissRequest()
+                                true
+                            }
+                        } else {
+                            hideFromAccessibility()
                         }
                     }
                     .testTag(QUICK_SETTINGS_SIDE_SHEET_TAG),

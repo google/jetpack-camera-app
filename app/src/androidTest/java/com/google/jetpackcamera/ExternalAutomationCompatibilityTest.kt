@@ -24,6 +24,10 @@ import androidx.test.uiautomator.Until
 import com.google.common.truth.Truth.assertWithMessage
 import com.google.jetpackcamera.ui.components.capture.CAPTURE_BUTTON
 import com.google.jetpackcamera.ui.components.capture.FLIP_CAMERA_BUTTON
+import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_BOTTOM_SHEET
+import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_DRAG_HANDLE
+import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_DROP_DOWN
+import com.google.jetpackcamera.ui.components.capture.QUICK_SETTINGS_SCRIM
 import com.google.jetpackcamera.ui.debug.DEBUG_OVERLAY_BUTTON
 import com.google.jetpackcamera.ui.debug.DEBUG_OVERLAY_SET_ZOOM_RATIO_BUTTON
 import com.google.jetpackcamera.ui.debug.DEBUG_OVERLAY_SET_ZOOM_RATIO_SET_BUTTON
@@ -63,13 +67,13 @@ class ExternalAutomationCompatibilityTest {
     @Test
     fun verifyUiAutomator_canFindCaptureControls() {
         runMainActivityScenarioTest {
-            // Wait for the capture button to be visible to UI Automator via Resource ID
+            // Wait for the capture button to become enabled so JCA exits the loading skeleton
             val captureButton =
                 device.wait(
-                    Until.findObject(By.res(CAPTURE_BUTTON)),
+                    Until.findObject(By.res(CAPTURE_BUTTON).enabled(true)),
                     APP_START_TIMEOUT_MILLIS
                 )
-            assertWithMessage("Capture button not found by UI Automator via Resource ID")
+            assertWithMessage("Enabled capture button not found by UI Automator via Resource ID")
                 .that(captureButton)
                 .isNotNull()
 
@@ -79,6 +83,13 @@ class ExternalAutomationCompatibilityTest {
                 assertWithMessage("Flip camera button not found by UI Automator via Resource ID")
                     .that(flipButton)
                     .isNotNull()
+            } else {
+                val flipButton = device.findObject(By.res(FLIP_CAMERA_BUTTON))
+                assertWithMessage(
+                    "Flip camera button should not be present on single-camera devices"
+                )
+                    .that(flipButton)
+                    .isNull()
             }
         }
     }
@@ -130,6 +141,75 @@ class ExternalAutomationCompatibilityTest {
             assertWithMessage(
                 "Confirm button not found by UI Automator"
             ).that(confirmButton).isNotNull()
+        }
+    }
+
+    @Test
+    fun verifyUiAutomator_afterDismissingQuickSettings_canFindDebugAndCaptureControls() {
+        runMainActivityScenarioTest(debugExtra) {
+            val captureButton = device.wait(
+                Until.findObject(By.res(CAPTURE_BUTTON).enabled(true)),
+                APP_START_TIMEOUT_MILLIS
+            )
+            assertWithMessage("Enabled capture button not found").that(captureButton).isNotNull()
+
+            val quickSettingsButton = device.wait(
+                Until.findObject(By.res(QUICK_SETTINGS_DROP_DOWN)),
+                DEFAULT_TIMEOUT_MILLIS
+            )
+            assertWithMessage("Quick settings button not found")
+                .that(quickSettingsButton)
+                .isNotNull()
+            quickSettingsButton.click()
+
+            val quickSettingsContent = device.wait(
+                Until.findObject(By.res(QUICK_SETTINGS_BOTTOM_SHEET)),
+                DEFAULT_TIMEOUT_MILLIS
+            )
+            assertWithMessage("Quick settings content not found after opening")
+                .that(quickSettingsContent)
+                .isNotNull()
+
+            // Dismiss via the in-hierarchy drag handle (or scrim) without pressBack or clearCache
+            val dismissTarget = device.findObject(By.res(QUICK_SETTINGS_DRAG_HANDLE))
+                ?: device.findObject(By.res(QUICK_SETTINGS_SCRIM))
+            assertWithMessage("Quick settings dismiss target not found")
+                .that(dismissTarget)
+                .isNotNull()
+            dismissTarget.click()
+
+            val scrimGone = device.wait(
+                Until.gone(By.res(QUICK_SETTINGS_SCRIM)),
+                DEFAULT_TIMEOUT_MILLIS
+            )
+            assertWithMessage("Quick settings scrim remained visible to UI Automator after dismiss")
+                .that(scrimGone)
+                .isTrue()
+
+            val debugButton = device.wait(
+                Until.findObject(By.res(DEBUG_OVERLAY_BUTTON)),
+                DEFAULT_TIMEOUT_MILLIS
+            )
+            assertWithMessage(
+                "Debug overlay button not found by UI Automator after dismissing Quick Settings"
+            ).that(debugButton).isNotNull()
+
+            val captureButtonAfterDismiss = device.wait(
+                Until.findObject(By.res(CAPTURE_BUTTON)),
+                DEFAULT_TIMEOUT_MILLIS
+            )
+            assertWithMessage(
+                "Capture button not found by UI Automator after dismissing Quick Settings"
+            ).that(captureButtonAfterDismiss).isNotNull()
+
+            debugButton.click()
+            val setZoomButton = device.wait(
+                Until.findObject(By.res(DEBUG_OVERLAY_SET_ZOOM_RATIO_BUTTON)),
+                DEFAULT_TIMEOUT_MILLIS
+            )
+            assertWithMessage(
+                "Set Zoom Ratio button not found after reopening debug overlay post-Quick Settings"
+            ).that(setZoomButton).isNotNull()
         }
     }
 }

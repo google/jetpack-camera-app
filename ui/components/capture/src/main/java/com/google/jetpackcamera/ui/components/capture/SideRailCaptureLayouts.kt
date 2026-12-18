@@ -298,6 +298,7 @@ internal fun SideRailCaptureScaffold(
     var isErrorDialogPlaced by remember { mutableStateOf(false) }
     val isErrorModalActive = isErrorDialogShowing || isErrorDialogPlaced
     val isQuickSettingsVisible = state.isQuickSettingsOpen && !isErrorModalActive
+    AutomationAccessibilitySyncEffect(isErrorModalActive)
 
     val handleDismissQuickSettings = {
         state.dismissQuickSettings()

@@ -280,6 +280,7 @@ internal fun CompactPortraitLayout(
                     var isErrorDialogPlaced by remember { mutableStateOf(false) }
                     val isErrorModalActive = isErrorDialogShowing || isErrorDialogPlaced
                     val isModalOpen = isSheetVisible || isErrorModalActive
+                    AutomationAccessibilitySyncEffect(isErrorModalActive)
 
                     val windowAspectRatio = maxHeight.value / maxWidth.value
                     val isHandheldPortrait =

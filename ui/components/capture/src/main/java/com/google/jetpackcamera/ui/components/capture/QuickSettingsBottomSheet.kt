@@ -59,6 +59,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dismiss
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Dp
@@ -132,6 +133,7 @@ internal fun QuickSettingsBottomSheetScaffold(
     val isSheetVisible = state.isQuickSettingsOpen ||
         bottomSheetState.isVisible ||
         bottomSheetState.targetValue == SheetValue.Expanded
+    AutomationAccessibilitySyncEffect(isSheetVisible)
     val focusManager = LocalFocusManager.current
     val sheetFocusRequester = remember { FocusRequester() }
     var sheetHasFocus by remember { mutableStateOf(false) }
@@ -179,10 +181,14 @@ internal fun QuickSettingsBottomSheetScaffold(
                         }
                     )
                     .semantics {
-                        dismiss(dismissQuickSettingsLabel) {
-                            state.dismissQuickSettings()
-                            onDismissQuickSettings()
-                            true
+                        if (isSheetVisible) {
+                            dismiss(dismissQuickSettingsLabel) {
+                                state.dismissQuickSettings()
+                                onDismissQuickSettings()
+                                true
+                            }
+                        } else {
+                            hideFromAccessibility()
                         }
                     }
                     .minimumInteractiveComponentSize()
@@ -193,6 +199,13 @@ internal fun QuickSettingsBottomSheetScaffold(
                     .onFocusChanged { sheetHasFocus = it.hasFocus }
                     .focusRequester(sheetFocusRequester)
                     .focusGroup()
+                    .then(
+                        if (!isSheetVisible) {
+                            Modifier.semantics { hideFromAccessibility() }
+                        } else {
+                            Modifier
+                        }
+                    )
                     .verticalScroll(rememberScrollState())
                     .windowInsetsPadding(
                         WindowInsets.navigationBarsIgnoringVisibility
