@@ -52,7 +52,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -86,7 +86,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private object ZoomBarTokens {
+internal object ZoomBarTokens {
     const val TENTHS_PER_UNIT_INT = 10
     const val TENTHS_PER_UNIT_FLOAT = 10f
     const val HALF_UP_OFFSET = 0.5f
@@ -292,6 +292,8 @@ fun ZoomBar(
 ) {
     if (zoomControlUiState is ZoomControlUiState.Enabled) {
         val currentZoomState by rememberUpdatedState(zoomControlUiState)
+        val currentOnChangeZoom by rememberUpdatedState(onChangeZoom)
+        val stableOnChangeZoom: (Float) -> Unit = remember { { currentOnChangeZoom(it) } }
         val currentLabelRotation by rememberUpdatedState(labelRotationDegrees)
         val labelRotationProvider = remember { { currentLabelRotation() } }
         val selectedOptionIndex: Int by remember(zoomControlUiState.primaryLensFacing) {
@@ -305,8 +307,8 @@ fun ZoomBar(
         val zoomLevels = zoomControlUiState.zoomLevels
         if (zoomLevels.isEmpty()) return
 
-        val minZoom = zoomLevels.minOrNull() ?: 1f
-        val maxZoom = zoomLevels.maxOrNull() ?: 1f
+        val minZoom = zoomControlUiState.primaryZoomRange?.lower ?: zoomLevels.minOrNull() ?: 1f
+        val maxZoom = zoomControlUiState.primaryZoomRange?.upper ?: zoomLevels.maxOrNull() ?: 1f
         val validIndex = selectedOptionIndex.coerceIn(0, zoomLevels.size - 1)
         val disableAnimations = LocalDisableAnimations.current
         val indicatorPosition by animateFloatAsState(
@@ -322,26 +324,41 @@ fun ZoomBar(
         val currentRatioProvider = remember {
             { currentZoomState.animatingToValue ?: currentZoomState.displayZoomRatio() }
         }
-
-        val indicatorShape = MaterialTheme.shapes.medium
-
-        @Composable
-        fun ZoomStopItems() {
-            zoomLevels.forEachIndexed { index, value ->
-                ZoomBarItem(
-                    value = value,
-                    currentRatioProvider = currentRatioProvider,
-                    isSelected = index == validIndex,
-                    indicatorPositionProvider = { indicatorPosition },
-                    itemIndex = index,
-                    minZoom = minZoom,
-                    maxZoom = maxZoom,
-                    colors = colors,
-                    onChangeZoom = onChangeZoom,
-                    labelRotationProvider = labelRotationProvider
-                )
+        val canZoomIn by remember(maxZoom) {
+            derivedStateOf {
+                toTenths(currentRatioProvider()) + ZoomBarTokens.FINE_STEP_TENTHS <=
+                    toTenths(maxZoom)
             }
         }
+        val canZoomOut by remember(minZoom) {
+            derivedStateOf {
+                toTenths(currentRatioProvider()) - ZoomBarTokens.FINE_STEP_TENTHS >=
+                    toTenths(minZoom)
+            }
+        }
+        val stepInLabel = stringResource(R.string.zoom_action_step_in)
+        val stepOutLabel = stringResource(R.string.zoom_action_step_out)
+        val fineZoomActions = remember(
+            canZoomIn,
+            canZoomOut,
+            minZoom,
+            maxZoom,
+            stepInLabel,
+            stepOutLabel
+        ) {
+            buildFineZoomActions(
+                canZoomIn = canZoomIn,
+                canZoomOut = canZoomOut,
+                minZoom = minZoom,
+                maxZoom = maxZoom,
+                stepInLabel = stepInLabel,
+                stepOutLabel = stepOutLabel,
+                currentRatioProvider = currentRatioProvider,
+                onChangeZoom = stableOnChangeZoom
+            )
+        }
+
+        val indicatorShape = MaterialTheme.shapes.medium
 
         Box(
             modifier = modifier
@@ -383,7 +400,16 @@ fun ZoomBar(
                         .padding(horizontal = ZoomBarDefaults.Inset),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ZoomStopItems()
+                    ZoomStopItems(
+                        zoomLevels = zoomLevels,
+                        currentRatioProvider = currentRatioProvider,
+                        validIndex = validIndex,
+                        indicatorPositionProvider = { indicatorPosition },
+                        fineZoomActions = fineZoomActions,
+                        colors = colors,
+                        onChangeZoom = stableOnChangeZoom,
+                        labelRotationProvider = labelRotationProvider
+                    )
                 }
             } else {
                 Box(
@@ -419,10 +445,45 @@ fun ZoomBar(
                         .padding(vertical = ZoomBarDefaults.Inset),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    ZoomStopItems()
+                    ZoomStopItems(
+                        zoomLevels = zoomLevels,
+                        currentRatioProvider = currentRatioProvider,
+                        validIndex = validIndex,
+                        indicatorPositionProvider = { indicatorPosition },
+                        fineZoomActions = fineZoomActions,
+                        colors = colors,
+                        onChangeZoom = stableOnChangeZoom,
+                        labelRotationProvider = labelRotationProvider
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ZoomStopItems(
+    zoomLevels: List<Float>,
+    currentRatioProvider: () -> Float,
+    validIndex: Int,
+    indicatorPositionProvider: () -> Float,
+    fineZoomActions: List<CustomAccessibilityAction>,
+    colors: ZoomBarColors,
+    onChangeZoom: (Float) -> Unit,
+    labelRotationProvider: () -> Float
+) {
+    zoomLevels.forEachIndexed { index, value ->
+        ZoomBarItem(
+            value = value,
+            currentRatioProvider = currentRatioProvider,
+            isSelected = index == validIndex,
+            indicatorPositionProvider = indicatorPositionProvider,
+            itemIndex = index,
+            fineZoomActions = fineZoomActions,
+            colors = colors,
+            onChangeZoom = onChangeZoom,
+            labelRotationProvider = labelRotationProvider
+        )
     }
 }
 
@@ -503,21 +564,19 @@ private fun ZoomBarItem(
     isSelected: Boolean,
     indicatorPositionProvider: () -> Float,
     itemIndex: Int,
-    minZoom: Float,
-    maxZoom: Float,
+    fineZoomActions: List<CustomAccessibilityAction>,
     colors: ZoomBarColors,
     onChangeZoom: (Float) -> Unit,
     modifier: Modifier = Modifier,
     labelRotationProvider: () -> Float = { 0f }
 ) {
-    val currentOnChangeZoom by rememberUpdatedState(onChangeZoom)
     val displayTenths by remember(value, isSelected) {
         derivedStateOf {
             toTenths(if (isSelected) currentRatioProvider() else value)
         }
     }
     val isExactStopSelected = isSelected && displayTenths == toTenths(value)
-    val locale = LocalResources.current.configuration.locales.get(0) ?: Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val displayText = remember(value, isSelected, displayTenths, locale) {
         formatZoomLabel(
             targetZoom = value,
@@ -545,19 +604,6 @@ private fun ZoomBarItem(
     } else {
         null
     }
-    val fineZoomActions = if (isSelected) {
-        buildFineZoomActions(
-            displayTenths = displayTenths,
-            minZoom = minZoom,
-            maxZoom = maxZoom,
-            stepInLabel = stringResource(R.string.zoom_action_step_in),
-            stepOutLabel = stringResource(R.string.zoom_action_step_out),
-            currentRatioProvider = currentRatioProvider,
-            onChangeZoom = { currentOnChangeZoom(it) }
-        )
-    } else {
-        emptyList()
-    }
 
     val density = LocalDensity.current
     val clampedDensity = remember(density) {
@@ -583,7 +629,7 @@ private fun ZoomBarItem(
                 role = Role.RadioButton,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = { currentOnChangeZoom(value) }
+                onClick = { onChangeZoom(value) }
             )
             .testTag(getZoomButtonTestTag(value))
             .semantics {
@@ -591,7 +637,7 @@ private fun ZoomBarItem(
                     stateDescription = pinchedStateDescription
                 }
                 onClick(label = onClickLabel) {
-                    currentOnChangeZoom(value)
+                    onChangeZoom(value)
                     true
                 }
                 if (fineZoomActions.isNotEmpty()) {
@@ -637,7 +683,8 @@ private fun buildZoomLabelAnnotatedString(displayText: String): AnnotatedString 
     }
 
 private fun buildFineZoomActions(
-    displayTenths: Int,
+    canZoomIn: Boolean,
+    canZoomOut: Boolean,
     minZoom: Float,
     maxZoom: Float,
     stepInLabel: String,
@@ -645,9 +692,7 @@ private fun buildFineZoomActions(
     currentRatioProvider: () -> Float,
     onChangeZoom: (Float) -> Unit
 ): List<CustomAccessibilityAction> = buildList {
-    val minZoomTenths = toTenths(minZoom)
-    val maxZoomTenths = toTenths(maxZoom)
-    if (displayTenths + ZoomBarTokens.FINE_STEP_TENTHS <= maxZoomTenths) {
+    if (canZoomIn) {
         add(
             CustomAccessibilityAction(label = stepInLabel) {
                 val nextTenths = toTenths(currentRatioProvider()) + ZoomBarTokens.FINE_STEP_TENTHS
@@ -658,7 +703,7 @@ private fun buildFineZoomActions(
             }
         )
     }
-    if (displayTenths - ZoomBarTokens.FINE_STEP_TENTHS >= minZoomTenths) {
+    if (canZoomOut) {
         add(
             CustomAccessibilityAction(label = stepOutLabel) {
                 val nextTenths = toTenths(currentRatioProvider()) - ZoomBarTokens.FINE_STEP_TENTHS
@@ -671,26 +716,46 @@ private fun buildFineZoomActions(
     }
 }
 
+/**
+ * Computes the uniform scale factor applied to a zoom stop label rotated by [rotationDegrees]
+ * so that its width fits within the available span interpolated between [unrotatedMaxSpanPx]
+ * (at 0° / 180°) and [rotatedMaxSpanPx] (at 90° / 270°).
+ *
+ * Never upscales beyond `1f` and clamps shrinking to [ZoomBarTokens.MIN_LABEL_SCALE].
+ */
+internal fun calculateZoomLabelScale(
+    labelWidthPx: Float,
+    rotationDegrees: Float,
+    unrotatedMaxSpanPx: Float,
+    rotatedMaxSpanPx: Float
+): Float {
+    if (labelWidthPx <= 0f) return 1f
+    val rotationRadians = Math.toRadians(rotationDegrees.toDouble())
+    val maxSpanPx = lerp(
+        unrotatedMaxSpanPx,
+        rotatedMaxSpanPx,
+        abs(sin(rotationRadians)).toFloat()
+    )
+    return if (labelWidthPx > maxSpanPx) {
+        (maxSpanPx / labelWidthPx).coerceAtLeast(ZoomBarTokens.MIN_LABEL_SCALE)
+    } else {
+        1f
+    }
+}
+
 private fun Modifier.uprightScaledZoomLabel(labelRotationProvider: () -> Float): Modifier =
     graphicsLayer {
         val rotation = labelRotationProvider()
         rotationZ = rotation
         if (size.width > 0f) {
-            val rotationRadians = Math.toRadians(rotation.toDouble())
-            val unrotatedMaxSpanPx =
-                (ZoomBarDefaults.SlotSize - ZoomBarTokens.UnrotatedLabelPillMargin).toPx()
-            val rotatedMaxSpanPx =
+            val scale = calculateZoomLabelScale(
+                labelWidthPx = size.width,
+                rotationDegrees = rotation,
+                unrotatedMaxSpanPx =
+                (ZoomBarDefaults.SlotSize - ZoomBarTokens.UnrotatedLabelPillMargin).toPx(),
+                rotatedMaxSpanPx =
                 (ZoomBarDefaults.IndicatorHeight - ZoomBarTokens.RotatedLabelPillMargin).toPx()
-            val maxSpanPx = lerp(
-                unrotatedMaxSpanPx,
-                rotatedMaxSpanPx,
-                abs(sin(rotationRadians)).toFloat()
             )
-            val scale = if (size.width > maxSpanPx) {
-                (maxSpanPx / size.width).coerceAtLeast(ZoomBarTokens.MIN_LABEL_SCALE)
-            } else {
-                1f
-            }
             scaleX = scale
             scaleY = scale
         }

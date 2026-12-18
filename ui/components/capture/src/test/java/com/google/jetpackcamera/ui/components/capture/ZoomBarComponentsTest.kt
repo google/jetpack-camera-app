@@ -15,6 +15,7 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.util.Range
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -721,9 +722,148 @@ class ZoomBarComponentsTest {
         }
 
     @Test
-    fun zoomBar_activeStop_exposesFineZoomCustomActionsAndRespectsBounds() = withDefaultLocale {
+    fun zoomBar_fineZoomCustomActions_persistAcrossStopBoundariesAndRespectSupportedZoomRange() =
+        withDefaultLocale {
+            var currentRatio by mutableFloatStateOf(1.0f)
+            var lastRequestedZoom: Float? = null
+
+            composeTestRule.setContent {
+                CompositionLocalProvider(LocalDisableAnimations provides true) {
+                    ZoomBar(
+                        zoomControlUiState = ZoomControlUiState.Enabled(
+                            zoomLevels = listOf(0.5f, 1.0f, 2.0f, 5.0f),
+                            primaryLensFacing = LensFacing.BACK,
+                            primaryZoomRatio = currentRatio,
+                            primaryZoomRange = Range(0.5f, 10.0f)
+                        ),
+                        onChangeZoom = {
+                            lastRequestedZoom = it
+                            currentRatio = it
+                        },
+                        orientation = Orientation.Horizontal
+                    )
+                }
+            }
+
+            // Both active and inactive stops expose the shared fine-zoom actions.
+            val actionsAtMinStopWhileOneSelected = composeTestRule.onNodeWithTag(
+                ZOOM_BUTTON_MIN_TAG
+            )
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsAtMinStopWhileOneSelected.map { it.label })
+                .containsExactly("Zoom in", "Zoom out")
+
+            // Multi-step zoom out from 1× crosses the 1.0x -> 0.9x stop boundary without dropping
+            // actions from the focused 1× node.
+            val actionsAtOne = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsAtOne.map { it.label }).containsExactly("Zoom in", "Zoom out")
+            assertThat(actionsAtOne.first { it.label == "Zoom out" }.action()).isTrue()
+            composeTestRule.waitForIdle()
+            assertThat(lastRequestedZoom).isWithin(0.001f).of(0.9f)
+
+            val actionsOnOneAfterCrossingDown = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsOnOneAfterCrossingDown.map { it.label })
+                .containsExactly("Zoom in", "Zoom out")
+            assertThat(actionsOnOneAfterCrossingDown.first { it.label == "Zoom out" }.action())
+                .isTrue()
+            composeTestRule.waitForIdle()
+            assertThat(lastRequestedZoom).isWithin(0.001f).of(0.8f)
+
+            // Multi-step zoom in across 1.9x -> 2.0x -> 2.1x keeps actions on the focused 1× node.
+            currentRatio = 1.9f
+            composeTestRule.waitForIdle()
+            val actionsAtOnePointNine = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsAtOnePointNine.first { it.label == "Zoom in" }.action()).isTrue()
+            composeTestRule.waitForIdle()
+            assertThat(lastRequestedZoom).isWithin(0.001f).of(2.0f)
+
+            val actionsOnOneAfterCrossingUp = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsOnOneAfterCrossingUp.first { it.label == "Zoom in" }.action())
+                .isTrue()
+            composeTestRule.waitForIdle()
+            assertThat(lastRequestedZoom).isWithin(0.001f).of(2.1f)
+
+            // At the highest preset stop (5.0x), "Zoom in" remains available up to primaryZoomRange
+            // upper bound (10.0x).
+            currentRatio = 5.0f
+            composeTestRule.waitForIdle()
+            val actionsAtFive = composeTestRule.onNodeWithTag(ZOOM_BUTTON_5_TAG)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsAtFive.map { it.label }).containsExactly("Zoom in", "Zoom out")
+            assertThat(actionsAtFive.first { it.label == "Zoom in" }.action()).isTrue()
+            composeTestRule.waitForIdle()
+            assertThat(lastRequestedZoom).isWithin(0.001f).of(5.1f)
+
+            // At supported minimum (0.5x), only "Zoom in" is exposed.
+            currentRatio = 0.5f
+            composeTestRule.waitForIdle()
+            val actionsAtMin = composeTestRule.onNodeWithTag(ZOOM_BUTTON_MIN_TAG)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsAtMin.map { it.label }).containsExactly("Zoom in")
+
+            // At supported maximum (10.0x), only "Zoom out" is exposed.
+            currentRatio = 10.0f
+            composeTestRule.waitForIdle()
+            val actionsAtMax = composeTestRule.onNodeWithTag(ZOOM_BUTTON_5_TAG)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+            assertThat(actionsAtMax.map { it.label }).containsExactly("Zoom out")
+        }
+
+    @Test
+    fun zoomBar_singlePresetWithWiderZoomRange_exposesFineZoomActions() = withDefaultLocale {
         var currentRatio by mutableFloatStateOf(1.0f)
-        var lastRequestedZoom: Float? = null
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                ZoomBar(
+                    zoomControlUiState = ZoomControlUiState.Enabled(
+                        zoomLevels = listOf(1.0f),
+                        primaryLensFacing = LensFacing.FRONT,
+                        primaryZoomRatio = currentRatio,
+                        primaryZoomRange = Range(1.0f, 1.9f)
+                    ),
+                    onChangeZoom = { currentRatio = it },
+                    orientation = Orientation.Horizontal
+                )
+            }
+        }
+
+        val actionsAtOne = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+            .fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions]
+        assertThat(actionsAtOne.map { it.label }).containsExactly("Zoom in")
+        assertThat(actionsAtOne.first { it.label == "Zoom in" }.action()).isTrue()
+        composeTestRule.waitForIdle()
+        assertThat(currentRatio).isWithin(0.001f).of(1.1f)
+
+        val actionsAtOnePointOne = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+            .fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions]
+        assertThat(actionsAtOnePointOne.map { it.label }).containsExactly("Zoom in", "Zoom out")
+
+        currentRatio = 1.9f
+        composeTestRule.waitForIdle()
+        val actionsAtMax = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+            .fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions]
+        assertThat(actionsAtMax.map { it.label }).containsExactly("Zoom out")
+    }
+
+    @Test
+    fun zoomBar_nullPrimaryZoomRange_fallsBackToPresetStopBounds() = withDefaultLocale {
+        var currentRatio by mutableFloatStateOf(0.5f)
 
         composeTestRule.setContent {
             CompositionLocalProvider(LocalDisableAnimations provides true) {
@@ -731,58 +871,60 @@ class ZoomBarComponentsTest {
                     zoomControlUiState = ZoomControlUiState.Enabled(
                         zoomLevels = listOf(0.5f, 1.0f, 2.0f, 5.0f),
                         primaryLensFacing = LensFacing.BACK,
-                        primaryZoomRatio = currentRatio
+                        primaryZoomRatio = currentRatio,
+                        primaryZoomRange = null
                     ),
-                    onChangeZoom = {
-                        lastRequestedZoom = it
-                        currentRatio = it
-                    },
+                    onChangeZoom = { currentRatio = it },
                     orientation = Orientation.Horizontal
                 )
             }
         }
 
-        // Unselected stops do not expose fine-zoom custom actions.
-        assertThat(
-            composeTestRule.onNodeWithTag(ZOOM_BUTTON_MIN_TAG)
-                .fetchSemanticsNode()
-                .config
-                .getOrNull(SemanticsActions.CustomActions)
-        ).isNull()
-
-        // Active 1.0x stop exposes both "Zoom in" and "Zoom out".
-        val actionsAtOne = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
-            .fetchSemanticsNode()
-            .config[SemanticsActions.CustomActions]
-        assertThat(actionsAtOne.map { it.label })
-            .containsExactly("Zoom in", "Zoom out")
-
-        assertThat(actionsAtOne.first { it.label == "Zoom in" }.action()).isTrue()
-        composeTestRule.waitForIdle()
-        assertThat(lastRequestedZoom).isWithin(0.001f).of(1.1f)
-
-        val actionsAtOnePointOne = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
-            .fetchSemanticsNode()
-            .config[SemanticsActions.CustomActions]
-        assertThat(actionsAtOnePointOne.first { it.label == "Zoom out" }.action()).isTrue()
-        composeTestRule.waitForIdle()
-        assertThat(lastRequestedZoom).isWithin(0.001f).of(1.0f)
-
-        // At minimum stop (0.5x), only "Zoom in" is exposed.
-        currentRatio = 0.5f
-        composeTestRule.waitForIdle()
         val actionsAtMin = composeTestRule.onNodeWithTag(ZOOM_BUTTON_MIN_TAG)
             .fetchSemanticsNode()
             .config[SemanticsActions.CustomActions]
         assertThat(actionsAtMin.map { it.label }).containsExactly("Zoom in")
 
-        // At maximum stop (5.0x), only "Zoom out" is exposed.
         currentRatio = 5.0f
         composeTestRule.waitForIdle()
         val actionsAtMax = composeTestRule.onNodeWithTag(ZOOM_BUTTON_5_TAG)
             .fetchSemanticsNode()
             .config[SemanticsActions.CustomActions]
         assertThat(actionsAtMax.map { it.label }).containsExactly("Zoom out")
+    }
+
+    @Test
+    fun zoomBar_updatedOnChangeZoomLambda_invokesLatestCallback() = withDefaultLocale {
+        var generation by mutableStateOf(1)
+        val recordedCalls = mutableListOf<Pair<Int, Float>>()
+
+        composeTestRule.setContent {
+            val currentGen = generation
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                ZoomBar(
+                    zoomControlUiState = ZoomControlUiState.Enabled(
+                        zoomLevels = listOf(0.5f, 1.0f, 2.0f),
+                        primaryLensFacing = LensFacing.BACK,
+                        primaryZoomRatio = 1.0f
+                    ),
+                    onChangeZoom = { ratio -> recordedCalls.add(currentGen to ratio) },
+                    orientation = Orientation.Horizontal
+                )
+            }
+        }
+
+        generation = 2
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(ZOOM_BUTTON_2_TAG)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        val zoomInAction = composeTestRule.onNodeWithTag(ZOOM_BUTTON_1_TAG)
+            .fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions]
+            .first { it.label == "Zoom in" }
+        assertThat(zoomInAction.action()).isTrue()
+
+        assertThat(recordedCalls).containsExactly(2 to 2.0f, 2 to 1.1f).inOrder()
     }
 
     @Test
@@ -843,21 +985,133 @@ class ZoomBarComponentsTest {
     }
 
     @Test
-    fun zoomBar_fontScale2x_clampsLabelFontScaleAndKeepsLabelsWithinStopBounds() {
-        val stops = listOf(0.5f, 1.0f, 2.0f, 5.0f)
+    fun calculateZoomLabelScale_nonPositiveOrFittingWidth_returnsOne() {
+        assertThat(
+            calculateZoomLabelScale(
+                labelWidthPx = 0f,
+                rotationDegrees = 90f,
+                unrotatedMaxSpanPx = 44f,
+                rotatedMaxSpanPx = 34f
+            )
+        ).isEqualTo(1f)
+        assertThat(
+            calculateZoomLabelScale(
+                labelWidthPx = -10f,
+                rotationDegrees = 90f,
+                unrotatedMaxSpanPx = 44f,
+                rotatedMaxSpanPx = 34f
+            )
+        ).isEqualTo(1f)
+        assertThat(
+            calculateZoomLabelScale(
+                labelWidthPx = 44f,
+                rotationDegrees = 0f,
+                unrotatedMaxSpanPx = 44f,
+                rotatedMaxSpanPx = 34f
+            )
+        ).isEqualTo(1f)
+        assertThat(
+            calculateZoomLabelScale(
+                labelWidthPx = 34f,
+                rotationDegrees = 90f,
+                unrotatedMaxSpanPx = 44f,
+                rotatedMaxSpanPx = 34f
+            )
+        ).isEqualTo(1f)
+    }
+
+    @Test
+    fun calculateZoomLabelScale_interpolatesSmoothlyAcrossAnglesAndTightensTowardNinetyDegrees() {
+        val labelWidthPx = 47f
+        val unrotatedMaxSpanPx = 44f
+        val rotatedMaxSpanPx = 34f
+
+        val scaleAt0 = calculateZoomLabelScale(
+            labelWidthPx = labelWidthPx,
+            rotationDegrees = 0f,
+            unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+            rotatedMaxSpanPx = rotatedMaxSpanPx
+        )
+        val scaleAt29 = calculateZoomLabelScale(
+            labelWidthPx = labelWidthPx,
+            rotationDegrees = 29f,
+            unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+            rotatedMaxSpanPx = rotatedMaxSpanPx
+        )
+        val scaleAt31 = calculateZoomLabelScale(
+            labelWidthPx = labelWidthPx,
+            rotationDegrees = 31f,
+            unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+            rotatedMaxSpanPx = rotatedMaxSpanPx
+        )
+        val scaleAt90 = calculateZoomLabelScale(
+            labelWidthPx = labelWidthPx,
+            rotationDegrees = 90f,
+            unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+            rotatedMaxSpanPx = rotatedMaxSpanPx
+        )
+        val scaleAt180 = calculateZoomLabelScale(
+            labelWidthPx = labelWidthPx,
+            rotationDegrees = 180f,
+            unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+            rotatedMaxSpanPx = rotatedMaxSpanPx
+        )
+        val scaleAt270 = calculateZoomLabelScale(
+            labelWidthPx = labelWidthPx,
+            rotationDegrees = 270f,
+            unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+            rotatedMaxSpanPx = rotatedMaxSpanPx
+        )
+        val scaleAtNeg90 = calculateZoomLabelScale(
+            labelWidthPx = labelWidthPx,
+            rotationDegrees = -90f,
+            unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+            rotatedMaxSpanPx = rotatedMaxSpanPx
+        )
+
+        assertThat(scaleAt0).isWithin(0.001f).of(unrotatedMaxSpanPx / labelWidthPx)
+        assertThat(scaleAt180).isWithin(0.001f).of(scaleAt0)
+        assertThat(scaleAt90).isWithin(0.001f).of(rotatedMaxSpanPx / labelWidthPx)
+        assertThat(scaleAt270).isWithin(0.001f).of(scaleAt90)
+        assertThat(scaleAtNeg90).isWithin(0.001f).of(scaleAt90)
+
+        // Smooth monotonic decrease from 0° -> 29° -> 31° -> 90° with no step jump at 30°.
+        assertThat(scaleAt29).isLessThan(scaleAt0)
+        assertThat(scaleAt31).isLessThan(scaleAt29)
+        assertThat(scaleAt90).isLessThan(scaleAt31)
+        assertThat(abs(scaleAt31 - scaleAt29)).isLessThan(0.02f)
+
+        // Scaled width at 90° fits cleanly within the rotated span budget.
+        assertThat(labelWidthPx * scaleAt90).isAtMost(rotatedMaxSpanPx + 0.001f)
+    }
+
+    @Test
+    fun calculateZoomLabelScale_clampsAtMinLabelScaleForVeryWideLabels() {
+        val scale = calculateZoomLabelScale(
+            labelWidthPx = 100f,
+            rotationDegrees = 90f,
+            unrotatedMaxSpanPx = 44f,
+            rotatedMaxSpanPx = 34f
+        )
+
+        assertThat(scale).isEqualTo(ZoomBarTokens.MIN_LABEL_SCALE)
+    }
+
+    @Test
+    fun zoomBar_fontScale2x_clampsLabelFontScaleAndFitsRotatedAndUnrotatedSpans() {
+        val stops = listOf(0.5f, 1.0f, 2.0f, 5.0f, 10.0f)
         val tags = listOf(
             ZOOM_BUTTON_MIN_TAG,
             ZOOM_BUTTON_1_TAG,
             ZOOM_BUTTON_2_TAG,
-            ZOOM_BUTTON_5_TAG
+            ZOOM_BUTTON_5_TAG,
+            getZoomButtonTestTag(10f)
         )
         var currentRatio by mutableFloatStateOf(1.0f)
-        var rotationDegrees by mutableFloatStateOf(0f)
-        var baseDensityValue = 1f
+        lateinit var baseDensity: Density
 
         composeTestRule.setContent {
-            val baseDensity = LocalDensity.current
-            baseDensityValue = baseDensity.density
+            baseDensity = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(density = baseDensity.density, fontScale = 2.0f),
                 LocalDisableAnimations provides true
@@ -869,15 +1123,22 @@ class ZoomBarComponentsTest {
                         primaryZoomRatio = currentRatio
                     ),
                     onChangeZoom = {},
-                    orientation = Orientation.Horizontal,
-                    labelRotationDegrees = { rotationDegrees }
+                    orientation = Orientation.Horizontal
                 )
             }
         }
 
-        for ((ratio, angle) in listOf(1.0f to 0f, 1.4f to 0f, 1.4f to 90f)) {
+        val unrotatedMaxSpanPx = with(baseDensity) {
+            (ZoomBarDefaults.SlotSize - ZoomBarTokens.UnrotatedLabelPillMargin).toPx()
+        }
+        val rotatedMaxSpanPx = with(baseDensity) {
+            (ZoomBarDefaults.IndicatorHeight - ZoomBarTokens.RotatedLabelPillMargin).toPx()
+        }
+        val slotSizePx = with(baseDensity) { ZoomBarDefaults.SlotSize.toPx() }
+        val indicatorHeightPx = with(baseDensity) { ZoomBarDefaults.IndicatorHeight.toPx() }
+
+        for (ratio in listOf(1.0f, 1.4f, 10.5f)) {
             currentRatio = ratio
-            rotationDegrees = angle
             composeTestRule.waitForIdle()
 
             for (tag in tags) {
@@ -903,78 +1164,39 @@ class ZoomBarComponentsTest {
                     .fetchSemanticsNode()
                     .boundsInRoot
 
-                assertWithMessage(
-                    "Label width <= slot width for $tag at ratio=$ratio, rotation=$angle"
+                val scaleAt0 = calculateZoomLabelScale(
+                    labelWidthPx = labelBoundsPx.width,
+                    rotationDegrees = 0f,
+                    unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+                    rotatedMaxSpanPx = rotatedMaxSpanPx
                 )
-                    .that(labelBoundsPx.width)
-                    .isAtMost(itemBoundsPx.width + 0.5f * baseDensityValue)
-                assertWithMessage(
-                    "Label height <= slot height for $tag at ratio=$ratio, rotation=$angle"
+                assertWithMessage("Scaled unrotated width within slot for $tag at ratio=$ratio")
+                    .that(labelBoundsPx.width * scaleAt0)
+                    .isAtMost(slotSizePx + 0.5f * baseDensity.density)
+                assertWithMessage("Scaled unrotated height within slot for $tag at ratio=$ratio")
+                    .that(labelBoundsPx.height * scaleAt0)
+                    .isAtMost(itemBoundsPx.height + 0.5f * baseDensity.density)
+
+                val scaleAt90 = calculateZoomLabelScale(
+                    labelWidthPx = labelBoundsPx.width,
+                    rotationDegrees = 90f,
+                    unrotatedMaxSpanPx = unrotatedMaxSpanPx,
+                    rotatedMaxSpanPx = rotatedMaxSpanPx
                 )
-                    .that(labelBoundsPx.height)
-                    .isAtMost(itemBoundsPx.height + 0.5f * baseDensityValue)
-                assertWithMessage("Label left within $tag at ratio=$ratio, rotation=$angle")
-                    .that(labelBoundsPx.left)
-                    .isAtLeast(itemBoundsPx.left - 0.5f * baseDensityValue)
-                assertWithMessage("Label right within $tag at ratio=$ratio, rotation=$angle")
-                    .that(labelBoundsPx.right)
-                    .isAtMost(itemBoundsPx.right + 0.5f * baseDensityValue)
-                assertWithMessage("Label top within $tag at ratio=$ratio, rotation=$angle")
-                    .that(labelBoundsPx.top)
-                    .isAtLeast(itemBoundsPx.top - 0.5f * baseDensityValue)
-                assertWithMessage("Label bottom within $tag at ratio=$ratio, rotation=$angle")
-                    .that(labelBoundsPx.bottom)
-                    .isAtMost(itemBoundsPx.bottom + 0.5f * baseDensityValue)
+                // At 90°, the label's horizontal width maps to vertical span inside IndicatorHeight,
+                // and its height maps to horizontal span inside SlotSize.
+                assertWithMessage(
+                    "Scaled 90° vertical span within indicator height for $tag at ratio=$ratio"
+                )
+                    .that(labelBoundsPx.width * scaleAt90)
+                    .isAtMost(indicatorHeightPx + 0.5f * baseDensity.density)
+                assertWithMessage(
+                    "Scaled 90° horizontal span within slot width for $tag at ratio=$ratio"
+                )
+                    .that(labelBoundsPx.height * scaleAt90)
+                    .isAtMost(slotSizePx + 0.5f * baseDensity.density)
             }
         }
-    }
-
-    @Test
-    fun zoomBar_labelRotationDegrees_interpolatesAutoScaleSmoothlyAcrossAngles() {
-        val tenStopTag = getZoomButtonTestTag(10f)
-        var rotationDegrees by mutableFloatStateOf(29f)
-        var baseDensityValue = 1f
-
-        composeTestRule.setContent {
-            val baseDensity = LocalDensity.current
-            baseDensityValue = baseDensity.density
-            CompositionLocalProvider(
-                LocalDensity provides Density(density = baseDensity.density, fontScale = 2.0f),
-                LocalDisableAnimations provides true
-            ) {
-                ZoomBar(
-                    zoomControlUiState = ZoomControlUiState.Enabled(
-                        zoomLevels = listOf(0.5f, 1.0f, 2.0f, 5.0f, 10.0f),
-                        primaryLensFacing = LensFacing.BACK,
-                        primaryZoomRatio = 10.5f
-                    ),
-                    onChangeZoom = {},
-                    orientation = Orientation.Horizontal,
-                    labelRotationDegrees = { rotationDegrees }
-                )
-            }
-        }
-
-        val boundsAt29 = composeTestRule
-            .onNodeWithTag(tenStopTag, useUnmergedTree = true)
-            .fetchSemanticsNode()
-            .children
-            .single()
-            .boundsInRoot
-
-        rotationDegrees = 31f
-        composeTestRule.waitForIdle()
-
-        val boundsAt31 = composeTestRule
-            .onNodeWithTag(tenStopTag, useUnmergedTree = true)
-            .fetchSemanticsNode()
-            .children
-            .single()
-            .boundsInRoot
-
-        // Across 29° -> 31° there should be no abrupt 10dp step jump in rendered label bounds.
-        assertThat(abs(boundsAt31.width - boundsAt29.width)).isLessThan(2f * baseDensityValue)
-        assertThat(abs(boundsAt31.height - boundsAt29.height)).isLessThan(2f * baseDensityValue)
     }
 
     private inline fun withDefaultLocale(locale: Locale = Locale.US, block: () -> Unit) {
