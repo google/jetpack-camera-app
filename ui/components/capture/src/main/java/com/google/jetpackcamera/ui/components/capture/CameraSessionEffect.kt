@@ -16,8 +16,6 @@
 package com.google.jetpackcamera.ui.components.capture
 
 import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
@@ -35,8 +33,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.google.jetpackcamera.core.common.findActivity
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.controller.CameraController
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Optional host callback invoked by [CameraSessionEffect] when unlocking a recording orientation
@@ -94,6 +94,34 @@ fun CameraSessionEffect(
     onSessionStopped: () -> Unit = {},
     onUnlockOrientation: ((Activity) -> Unit)? = LocalRestoreRequestedOrientation.current
 ) {
+    val context = LocalContext.current
+    CameraSessionEffect(
+        cameraController = cameraController,
+        enabled = enabled,
+        orientationFlow = remember(context) { debouncedOrientationFlow(context) },
+        isRecording = isRecording,
+        onDeviceRotationChanged = onDeviceRotationChanged,
+        onSessionStarted = onSessionStarted,
+        onSessionStopped = onSessionStopped,
+        onUnlockOrientation = onUnlockOrientation
+    )
+}
+
+/**
+ * [CameraSessionEffect] that reads device rotation changes from [orientationFlow] instead of
+ * [debouncedOrientationFlow], so tests can drive rotation changes directly.
+ */
+@Composable
+internal fun CameraSessionEffect(
+    cameraController: CameraController,
+    enabled: Boolean,
+    orientationFlow: Flow<DeviceRotation>,
+    isRecording: Boolean = false,
+    onDeviceRotationChanged: (DeviceRotation) -> Unit = {},
+    onSessionStarted: () -> Unit = {},
+    onSessionStopped: () -> Unit = {},
+    onUnlockOrientation: ((Activity) -> Unit)? = LocalRestoreRequestedOrientation.current
+) {
     val currentOnSessionStarted by rememberUpdatedState(onSessionStarted)
     val currentOnSessionStopped by rememberUpdatedState(onSessionStopped)
 
@@ -120,9 +148,9 @@ fun CameraSessionEffect(
             mutableStateOf<DeviceRotation?>(null)
         }
 
-        LaunchedEffect(cameraController, context, lifecycleOwner) {
+        LaunchedEffect(cameraController, orientationFlow, lifecycleOwner) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                debouncedOrientationFlow(context).collect { rotation ->
+                orientationFlow.collect { rotation ->
                     pendingRotation = rotation
                     if (!currentIsRecording) {
                         lastDeliveredRotation = rotation
@@ -145,7 +173,7 @@ fun CameraSessionEffect(
         }
 
         val currentOnUnlockOrientation by rememberUpdatedState(onUnlockOrientation)
-        val activity = LocalActivity.current ?: remember(context) { context.findSessionActivity() }
+        val activity = LocalActivity.current ?: remember(context) { context.findActivity() }
         val isInMultiWindowMode = rememberIsInMultiWindowMode(activity)
         DisposableEffect(activity, isRecording, isInMultiWindowMode) {
             if (activity != null && isRecording && !isInMultiWindowMode) {
@@ -169,10 +197,4 @@ fun CameraSessionEffect(
             }
         }
     }
-}
-
-private tailrec fun Context.findSessionActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findSessionActivity()
-    else -> null
 }

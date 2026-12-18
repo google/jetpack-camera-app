@@ -118,6 +118,7 @@ import com.google.jetpackcamera.ui.uistate.capture.ZoomUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 import java.util.LinkedList
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -975,6 +976,68 @@ class CaptureScaffoldTest {
         composeTestRule.waitForIdle()
         assertThat(activity.requestedOrientation)
             .isEqualTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+    }
+
+    @Test
+    fun cameraSessionEffect_whileRecording_holdsRotationUpdatesAndFlushesLatestWhenStopped() {
+        var isRecording by mutableStateOf(false)
+        val orientationFlow = MutableStateFlow(DeviceRotation.Natural)
+        val forwardedRotations = mutableListOf<DeviceRotation>()
+        val callbackRotations = mutableListOf<DeviceRotation>()
+        val cameraController = FakeCameraController(
+            setDisplayRotationAction = { forwardedRotations += it }
+        )
+
+        composeTestRule.setContent {
+            CameraSessionEffect(
+                cameraController = cameraController,
+                enabled = true,
+                orientationFlow = orientationFlow,
+                isRecording = isRecording,
+                onDeviceRotationChanged = { callbackRotations += it }
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnIdle { orientationFlow.value = DeviceRotation.Rotated90 }
+        composeTestRule.waitForIdle()
+        assertThat(forwardedRotations)
+            .containsExactly(DeviceRotation.Natural, DeviceRotation.Rotated90)
+            .inOrder()
+
+        // Rotation changes during recording are held rather than forwarded.
+        composeTestRule.runOnIdle { isRecording = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { orientationFlow.value = DeviceRotation.Rotated180 }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { orientationFlow.value = DeviceRotation.Rotated270 }
+        composeTestRule.waitForIdle()
+        assertThat(forwardedRotations)
+            .containsExactly(DeviceRotation.Natural, DeviceRotation.Rotated90)
+            .inOrder()
+
+        // Only the latest held rotation is forwarded once recording stops.
+        composeTestRule.runOnIdle { isRecording = false }
+        composeTestRule.waitForIdle()
+        assertThat(forwardedRotations)
+            .containsExactly(
+                DeviceRotation.Natural,
+                DeviceRotation.Rotated90,
+                DeviceRotation.Rotated270
+            )
+            .inOrder()
+
+        // Updates resume forwarding immediately after recording.
+        composeTestRule.runOnIdle { orientationFlow.value = DeviceRotation.Natural }
+        composeTestRule.waitForIdle()
+        val expected = listOf(
+            DeviceRotation.Natural,
+            DeviceRotation.Rotated90,
+            DeviceRotation.Rotated270,
+            DeviceRotation.Natural
+        )
+        assertThat(forwardedRotations).containsExactlyElementsIn(expected).inOrder()
+        assertThat(callbackRotations).containsExactlyElementsIn(expected).inOrder()
     }
 
     @Test

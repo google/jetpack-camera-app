@@ -920,7 +920,9 @@ private fun rememberZoomStateManager(
  * @param topBarLeadingContent optional composable slot placed at the start of the top bar directly
  *   adjacent to [topBar].
  * @param overlay optional overlay composable slot drawn above the viewfinder and controls.
- * @param deviceRotation physical gravity orientation of the device.
+ * @param deviceRotation physical gravity orientation of the device. Defaults to
+ *   [LocalDeviceRotation] so the scaffold never starts its own orientation listener; hosts should
+ *   pass the rotation forwarded by `CameraSessionEffect`.
  * @param windowRotation display/window rotation reported by Android.
  */
 @Composable
@@ -929,7 +931,7 @@ fun CaptureScaffold(
     surfaceRequest: SurfaceRequest?,
     modifier: Modifier = Modifier,
     state: CaptureScaffoldState = rememberCaptureScaffoldState(),
-    deviceRotation: DeviceRotation = rememberDeviceRotation(),
+    deviceRotation: DeviceRotation = LocalDeviceRotation.current,
     windowRotation: DeviceRotation = rememberWindowRotation(),
     onNavigateToSettings: () -> Unit = {},
     onRequestWindowColorMode: (Int) -> Unit = {},

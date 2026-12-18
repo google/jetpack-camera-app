@@ -66,16 +66,16 @@ enum class DeviceRotation {
     }
 
     /**
-     * Returns the clockwise rotation in degrees needed to counter-rotate a root container back to
-     * the device's natural portrait coordinate frame when the OS window is rotated to `this`
-     * orientation.
+     * Returns the clockwise rotation in degrees (`0`, `90`, `180`, or `270`) needed to
+     * counter-rotate a root container back to the device's natural portrait coordinate frame when
+     * the OS window is rotated to `this` orientation.
      */
-    fun toWindowCounterRotationDegrees(): Float {
+    fun toWindowCounterRotationDegrees(): Int {
         return when (this) {
-            Natural -> 0f
-            Rotated90 -> 90f
-            Rotated180 -> 180f
-            Rotated270 -> -90f
+            Natural -> 0
+            Rotated90 -> 90
+            Rotated180 -> 180
+            Rotated270 -> 270
         }
     }
 

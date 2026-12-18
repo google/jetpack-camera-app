@@ -26,18 +26,15 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,10 +44,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Constraints
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import com.google.jetpackcamera.model.DeviceRotation
 
 private const val UI_ROTATION_DURATION_MS = 250
@@ -158,25 +152,6 @@ private fun readCurrentDisplayRotation(view: View, context: Context): DeviceRota
         (view.display ?: ContextCompat.getDisplayOrDefault(context)).rotation
     }.getOrDefault(Surface.ROTATION_0)
     return DeviceRotation.fromUiSurfaceRotation(surfaceRotation)
-}
-
-/**
- * Collects [debouncedOrientationFlow] while the current [LocalLifecycleOwner] is at least
- * [Lifecycle.State.STARTED], returning the latest physical [DeviceRotation] relative to gravity.
- */
-@Composable
-fun rememberDeviceRotation(): DeviceRotation {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var deviceRotation by remember { mutableStateOf(currentDeviceRotation(context)) }
-    LaunchedEffect(context, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            debouncedOrientationFlow(context).collect { rotation ->
-                deviceRotation = rotation
-            }
-        }
-    }
-    return deviceRotation
 }
 
 /**

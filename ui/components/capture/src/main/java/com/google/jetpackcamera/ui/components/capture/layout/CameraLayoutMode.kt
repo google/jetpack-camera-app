@@ -15,9 +15,6 @@
  */
 package com.google.jetpackcamera.ui.components.capture.layout
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.VisibleForTesting
@@ -39,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.core.app.MultiWindowModeChangedInfo
 import androidx.core.util.Consumer
+import com.google.jetpackcamera.core.common.findActivity
 import kotlin.math.abs
 
 private object CameraLayoutModeTokens {
@@ -446,9 +444,3 @@ private class PreviousLayoutModeHolder(
     var mode: CameraLayoutMode? = null,
     var wasHeightAtLeast480: Boolean? = null
 )
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}

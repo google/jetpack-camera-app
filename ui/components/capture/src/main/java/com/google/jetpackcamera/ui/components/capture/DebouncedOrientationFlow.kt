@@ -25,9 +25,12 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.runningFold
 
 /** Orientation hysteresis amount used in rounding, in degrees. */
@@ -36,43 +39,56 @@ private const val ORIENTATION_HYSTERESIS = 5
 /**
  * A flow that emits the device's orientation, debounced to avoid rapid changes.
  *
- * Seeded by default with the current display rotation from [context] so that starting or restarting
+ * Seeded with the current display rotation from [context] so that starting or restarting
  * collection immediately reports the active rotation before the sensor delivers a new reading.
  *
  * @param context the application or display context
- * @param initialRotation the initial [DeviceRotation] emitted before the first valid sensor reading
- *   (and retained while the device is flat at [ORIENTATION_UNKNOWN]).
  */
-fun debouncedOrientationFlow(
-    context: Context,
-    initialRotation: DeviceRotation = currentDeviceRotation(context)
-) = callbackFlow {
-    val orientationListener = object : OrientationEventListener(context) {
-        override fun onOrientationChanged(orientation: Int) {
-            trySend(orientation)
-        }
-    }
-
-    orientationListener.enable()
-
-    awaitClose {
-        orientationListener.disable()
-    }
-}.buffer(capacity = CONFLATED)
-    .runningFold(initial = initialRotation) { prevSnap, newDegrees ->
-        if (newDegrees == ORIENTATION_UNKNOWN) {
-            prevSnap
-        } else {
-            val candidate = DeviceRotation.snapFrom(newDegrees)
-            val distToCandidateCenter =
-                abs(candidate.toClockwiseRotationDegrees() - newDegrees).let { min(it, 360 - it) }
-            if (candidate != prevSnap && distToCandidateCenter <= 45 - ORIENTATION_HYSTERESIS) {
-                candidate
-            } else {
-                prevSnap
+fun debouncedOrientationFlow(context: Context): Flow<DeviceRotation> {
+    val orientationDegrees = callbackFlow {
+        val orientationListener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(orientation: Int) {
+                trySend(orientation)
             }
         }
+
+        orientationListener.enable()
+
+        awaitClose {
+            orientationListener.disable()
+        }
+    }.buffer(capacity = CONFLATED)
+
+    // Seed on every collection so that restarting collection reports the current display rotation.
+    return flow {
+        emitAll(
+            orientationDegrees.runningFold(currentDeviceRotation(context)) { previous, degrees ->
+                debounceOrientation(previous, degrees)
+            }
+        )
     }.distinctUntilChanged()
+}
+
+/**
+ * Returns the debounced [DeviceRotation] for a new sensor reading of [orientationDegrees].
+ *
+ * Keeps [previous] while the reading stays within `45° + ORIENTATION_HYSTERESIS` of its quadrant
+ * center (or is [ORIENTATION_UNKNOWN] while the device is flat), and otherwise snaps to the nearest
+ * quadrant.
+ */
+internal fun debounceOrientation(
+    previous: DeviceRotation,
+    orientationDegrees: Int
+): DeviceRotation {
+    if (orientationDegrees == ORIENTATION_UNKNOWN) return previous
+    val distanceFromPrevious = abs(previous.toClockwiseRotationDegrees() - orientationDegrees)
+        .let { min(it, 360 - it) }
+    return if (distanceFromPrevious >= 45 + ORIENTATION_HYSTERESIS) {
+        DeviceRotation.snapFrom(orientationDegrees)
+    } else {
+        previous
+    }
+}
 
 internal fun currentDeviceRotation(context: Context): DeviceRotation {
     val surfaceRotation = runCatching {

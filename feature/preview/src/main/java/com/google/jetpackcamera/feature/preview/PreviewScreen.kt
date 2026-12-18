@@ -44,13 +44,15 @@ import com.google.jetpackcamera.ui.components.capture.CaptureScaffold
 import com.google.jetpackcamera.ui.components.capture.CaptureScaffoldDefaults
 import com.google.jetpackcamera.ui.components.capture.CaptureScaffoldLayout
 import com.google.jetpackcamera.ui.components.capture.LOADING_CAPTURE_UI_STATE_SKELETON
+import com.google.jetpackcamera.ui.components.capture.LocalActiveCaptureLayout
 import com.google.jetpackcamera.ui.components.capture.LocalDisableAnimations
 import com.google.jetpackcamera.ui.components.capture.PauseResumeToggleButton
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
+import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.rememberWindowRotation
 import com.google.jetpackcamera.ui.debug.DebugLayoutReadoutState
 import com.google.jetpackcamera.ui.debug.DebugOverlay
 import com.google.jetpackcamera.ui.debug.DebugUiState
-import com.google.jetpackcamera.ui.debug.rememberDebugFormFactor
 import com.google.jetpackcamera.ui.uistate.SnackBarUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
@@ -196,12 +198,14 @@ fun PreviewScreen(
                 val containerSize = LocalWindowInfo.current.containerSize
                 val widthDp = with(density) { containerSize.width.toDp().value.roundToInt() }
                 val heightDp = with(density) { containerSize.height.toDp().value.roundToInt() }
-                val formFactor = rememberDebugFormFactor(widthDp = widthDp, heightDp = heightDp)
+                val layoutMode = LocalCameraLayoutMode.current
                 val layoutReadoutState = DebugLayoutReadoutState(
                     widthDp = widthDp,
                     heightDp = heightDp,
-                    formFactor = formFactor,
-                    activeLayoutName = "CaptureScaffoldLayout",
+                    cameraLayoutMode = layoutMode.name,
+                    activeLayoutName = LocalActiveCaptureLayout.current,
+                    isCompactPortraitLayout = layoutMode == CameraLayoutMode.COMPACT ||
+                        layoutMode == CameraLayoutMode.COMPACT_SLIM,
                     deviceRotation = deviceRotation,
                     windowRotation = windowRotation
                 )

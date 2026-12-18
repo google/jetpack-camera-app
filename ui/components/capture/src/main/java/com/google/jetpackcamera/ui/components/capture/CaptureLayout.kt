@@ -109,7 +109,9 @@ internal val ViewfinderTopLine = HorizontalAlignmentLine { a, b -> minOf(a, b) }
  * @param errorDialog the camera error alert dialog composable.
  * @param isErrorDialogShowing whether a modal camera error dialog is currently visible above the
  *   capture chrome.
- * @param deviceRotation physical gravity orientation of the device.
+ * @param deviceRotation physical gravity orientation of the device. Defaults to
+ *   [LocalDeviceRotation] so the scaffold never starts its own orientation listener; hosts should
+ *   pass the rotation forwarded by `CameraSessionEffect`.
  * @param windowRotation display/window rotation reported by Android.
  */
 @Composable
@@ -138,7 +140,7 @@ fun CaptureScaffoldLayout(
     onRequiresImmersiveChange: (Boolean) -> Unit = {},
     errorDialog: @Composable (Modifier) -> Unit = {},
     isErrorDialogShowing: Boolean = false,
-    deviceRotation: DeviceRotation = rememberDeviceRotation(),
+    deviceRotation: DeviceRotation = LocalDeviceRotation.current,
     windowRotation: DeviceRotation = rememberWindowRotation()
 ) {
     CaptureScaffoldLayout(

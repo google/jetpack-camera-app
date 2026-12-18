@@ -122,10 +122,10 @@ class DeviceRotationTest {
 
     @Test
     fun toWindowCounterRotationDegrees_andIsLandscape_matchAllQuadrants() {
-        assertThat(DeviceRotation.Natural.toWindowCounterRotationDegrees()).isEqualTo(0f)
-        assertThat(DeviceRotation.Rotated90.toWindowCounterRotationDegrees()).isEqualTo(90f)
-        assertThat(DeviceRotation.Rotated180.toWindowCounterRotationDegrees()).isEqualTo(180f)
-        assertThat(DeviceRotation.Rotated270.toWindowCounterRotationDegrees()).isEqualTo(-90f)
+        assertThat(DeviceRotation.Natural.toWindowCounterRotationDegrees()).isEqualTo(0)
+        assertThat(DeviceRotation.Rotated90.toWindowCounterRotationDegrees()).isEqualTo(90)
+        assertThat(DeviceRotation.Rotated180.toWindowCounterRotationDegrees()).isEqualTo(180)
+        assertThat(DeviceRotation.Rotated270.toWindowCounterRotationDegrees()).isEqualTo(270)
 
         assertThat(DeviceRotation.Natural.isLandscape).isFalse()
         assertThat(DeviceRotation.Rotated180.isLandscape).isFalse()
