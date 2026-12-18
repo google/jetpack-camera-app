@@ -16,10 +16,10 @@
 package com.google.jetpackcamera.ui.components.capture
 
 import android.content.Context
-import android.hardware.display.DisplayManager
-import android.view.Display
 import android.view.OrientationEventListener
 import android.view.OrientationEventListener.ORIENTATION_UNKNOWN
+import android.view.Surface
+import androidx.core.content.ContextCompat
 import com.google.jetpackcamera.model.DeviceRotation
 import kotlin.math.abs
 import kotlin.math.min
@@ -36,12 +36,17 @@ private const val ORIENTATION_HYSTERESIS = 5
 /**
  * A flow that emits the device's orientation, debounced to avoid rapid changes.
  *
- * Seeded with the current display rotation from [context] so that starting or restarting
+ * Seeded by default with the current display rotation from [context] so that starting or restarting
  * collection immediately reports the active rotation before the sensor delivers a new reading.
  *
  * @param context the application or display context
+ * @param initialRotation the initial [DeviceRotation] emitted before the first valid sensor reading
+ *   (and retained while the device is flat at [ORIENTATION_UNKNOWN]).
  */
-fun debouncedOrientationFlow(context: Context) = callbackFlow {
+fun debouncedOrientationFlow(
+    context: Context,
+    initialRotation: DeviceRotation = currentDeviceRotation(context)
+) = callbackFlow {
     val orientationListener = object : OrientationEventListener(context) {
         override fun onOrientationChanged(orientation: Int) {
             trySend(orientation)
@@ -54,22 +59,24 @@ fun debouncedOrientationFlow(context: Context) = callbackFlow {
         orientationListener.disable()
     }
 }.buffer(capacity = CONFLATED)
-    .runningFold(initial = currentDeviceRotation(context)) { prevSnap, newDegrees ->
-        if (
-            newDegrees != ORIENTATION_UNKNOWN &&
-            abs(prevSnap.toClockwiseRotationDegrees() - newDegrees).let { min(it, 360 - it) } >=
-            45 + ORIENTATION_HYSTERESIS
-        ) {
-            DeviceRotation.snapFrom(newDegrees)
-        } else {
+    .runningFold(initial = initialRotation) { prevSnap, newDegrees ->
+        if (newDegrees == ORIENTATION_UNKNOWN) {
             prevSnap
+        } else {
+            val candidate = DeviceRotation.snapFrom(newDegrees)
+            val distToCandidateCenter =
+                abs(candidate.toClockwiseRotationDegrees() - newDegrees).let { min(it, 360 - it) }
+            if (candidate != prevSnap && distToCandidateCenter <= 45 - ORIENTATION_HYSTERESIS) {
+                candidate
+            } else {
+                prevSnap
+            }
         }
     }.distinctUntilChanged()
 
-private fun currentDeviceRotation(context: Context): DeviceRotation {
-    val surfaceRotation = context.getSystemService(DisplayManager::class.java)
-        ?.getDisplay(Display.DEFAULT_DISPLAY)
-        ?.rotation
-        ?: return DeviceRotation.Natural
+internal fun currentDeviceRotation(context: Context): DeviceRotation {
+    val surfaceRotation = runCatching {
+        ContextCompat.getDisplayOrDefault(context).rotation
+    }.getOrDefault(Surface.ROTATION_0)
     return DeviceRotation.fromUiSurfaceRotation(surfaceRotation)
 }

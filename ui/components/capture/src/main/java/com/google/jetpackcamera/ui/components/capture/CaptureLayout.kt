@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.components.TooltipIconButton
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutMode
@@ -108,6 +109,8 @@ internal val ViewfinderTopLine = HorizontalAlignmentLine { a, b -> minOf(a, b) }
  * @param errorDialog the camera error alert dialog composable.
  * @param isErrorDialogShowing whether a modal camera error dialog is currently visible above the
  *   capture chrome.
+ * @param deviceRotation physical gravity orientation of the device.
+ * @param windowRotation display/window rotation reported by Android.
  */
 @Composable
 fun CaptureScaffoldLayout(
@@ -134,11 +137,15 @@ fun CaptureScaffoldLayout(
     topBarLeadingContent: (@Composable PreviewOverlaySlotScope.(Modifier) -> Unit)? = null,
     onRequiresImmersiveChange: (Boolean) -> Unit = {},
     errorDialog: @Composable (Modifier) -> Unit = {},
-    isErrorDialogShowing: Boolean = false
+    isErrorDialogShowing: Boolean = false,
+    deviceRotation: DeviceRotation = rememberDeviceRotation(),
+    windowRotation: DeviceRotation = rememberWindowRotation()
 ) {
     CaptureScaffoldLayout(
         modifier = modifier,
         state = state,
+        deviceRotation = deviceRotation,
+        windowRotation = windowRotation,
         onDismissQuickSettings = onDismissQuickSettings,
         viewfinder = viewfinder,
         captureButton = captureButton,
@@ -169,6 +176,8 @@ fun CaptureScaffoldLayout(
 internal fun CaptureScaffoldLayout(
     modifier: Modifier = Modifier,
     state: CaptureScaffoldState = rememberCaptureScaffoldState(),
+    deviceRotation: DeviceRotation = LocalDeviceRotation.current,
+    windowRotation: DeviceRotation = LocalWindowRotation.current,
     onDismissQuickSettings: () -> Unit = {},
     viewfinder: @Composable (Modifier) -> Unit,
     captureButton: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit = {},
@@ -198,7 +207,6 @@ internal fun CaptureScaffoldLayout(
             viewfinder(vfModifier)
         }
     }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -210,8 +218,23 @@ internal fun CaptureScaffoldLayout(
             heightDp = maxHeight,
             isFullScreenCompactPhone = isFullScreenCompactPhone
         )
+        val isCompactPortraitBacked = layoutMode == CameraLayoutMode.COMPACT ||
+            layoutMode == CameraLayoutMode.COMPACT_SLIM
+        val gravityRotationState = if (isCompactPortraitBacked) {
+            rememberGravityRotationState(
+                deviceRotation = deviceRotation,
+                windowRotation = windowRotation
+            )
+        } else {
+            DefaultGravityRotationState
+        }
 
-        CompositionLocalProvider(LocalCameraLayoutMode provides layoutMode) {
+        CompositionLocalProvider(
+            LocalCameraLayoutMode provides layoutMode,
+            LocalDeviceRotation provides deviceRotation,
+            LocalWindowRotation provides windowRotation,
+            LocalGravityRotationState provides gravityRotationState
+        ) {
             val resolvedSlots = slots ?: CaptureSlots(
                 topBar = indicatorRow,
                 topBarLeadingContent = topBarLeadingContent,
