@@ -17,6 +17,7 @@ package com.google.jetpackcamera.settings.ui
 
 import android.content.res.Configuration
 import android.icu.text.MessageFormat
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -52,12 +53,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.intl.Locale
-import androidx.compose.ui.text.toUpperCase
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -114,7 +114,8 @@ fun SettingsPageHeader(
     TopAppBar(
         modifier = modifier,
         title = {
-            Text(title)
+            // Fades between titles when the page under the app bar changes.
+            Crossfade(targetState = title, label = "SettingsPageHeaderTitle") { Text(it) }
         },
         navigationIcon = {
             IconButton(
@@ -135,7 +136,9 @@ fun SettingsPageHeader(
 fun SectionHeader(title: String, modifier: Modifier = Modifier) {
     Text(
         modifier = modifier
-            .padding(start = 20.dp, top = 10.dp),
+            .padding(start = 20.dp, top = 10.dp)
+            // Lets screen readers navigate between sections by heading.
+            .semantics { heading() },
         text = title,
         color = MaterialTheme.colorScheme.primary,
         fontSize = 18.sp
@@ -1016,24 +1019,6 @@ fun LocationSetting(
     )
 }
 
-@Composable
-fun VersionInfo(versionName: String, modifier: Modifier = Modifier, buildType: String = "") {
-    SettingUI(
-        modifier = modifier,
-        title = stringResource(id = R.string.version_info_title),
-        leadingIcon = null,
-        enabled = true
-    ) {
-        val versionString = versionName +
-            if (buildType.isNotEmpty()) {
-                "/${buildType.toUpperCase(Locale.current)}"
-            } else {
-                ""
-            }
-        Text(text = versionString, modifier = Modifier.testTag(TEXT_SETTING_APP_VERSION_TAG))
-    }
-}
-
 /*
  * Setting UI sub-Components
  * small and whimsical :)
@@ -1286,15 +1271,6 @@ fun disabledRationaleString(disabledRationale: DisabledRationale): String =
             stringResource(disabledRationale.captureSubModeLabelResId)
         )
     }
-
-@Preview(name = "Light Mode")
-@Preview(name = "Dark Mode", uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun Preview_VersionInfo() {
-    SettingsPreviewTheme {
-        VersionInfo(versionName = "0.1.0", buildType = "debug")
-    }
-}
 
 @Preview(name = "Light Mode")
 @Preview(name = "Dark Mode", uiMode = Configuration.UI_MODE_NIGHT_YES)

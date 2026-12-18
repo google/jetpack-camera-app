@@ -16,13 +16,26 @@
 package com.google.jetpackcamera.settings
 
 import android.Manifest
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -43,17 +56,22 @@ import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
 import com.google.jetpackcamera.settings.testing.FakeConstraintsRepository
 import com.google.jetpackcamera.settings.testing.FakeSettingsDataSource
 import com.google.jetpackcamera.settings.ui.AspectRatioSetting
+import com.google.jetpackcamera.settings.ui.BACK_BUTTON
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_1_1_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_3_4_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_ASPECT_RATIO_OPTION_9_16_TAG
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CANCEL_TAG
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CONFIRM_TAG
+import com.google.jetpackcamera.settings.ui.BTN_OPEN_BUILD_INFO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_ASPECT_RATIO_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_LOCATION_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_MIRROR_FRONT_CAMERA_TAG
+import com.google.jetpackcamera.settings.ui.CONTAINER_BUILD_INFO_PAGE_TAG
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
 import com.google.jetpackcamera.settings.ui.LocationSetting
+import com.google.jetpackcamera.settings.ui.PreviewBuildInfo
+import com.google.jetpackcamera.settings.ui.SETTINGS_TITLE
 import java.util.Optional
 import org.junit.Rule
 import org.junit.Test
@@ -104,7 +122,7 @@ class SettingsScreenTest {
             // DefaultAppSettings emits sibling rows, so it needs a layout parent.
             Column {
                 DefaultAppSettings(
-                    versionInfo = VersionInfoHolder("1.0", "debug"),
+                    buildInfo = PreviewBuildInfo.gitHubCi,
                     viewModel = settingsViewModel,
                     rememberLocationPermissionsState = { onPermissionsResult ->
                         locationPermissionsResult = onPermissionsResult
@@ -384,13 +402,162 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun settingsScreen_versionRow_opensAndClosesBuildInfoPage() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag(BACK_BUTTON).performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
+        // The settings list keeps its scroll position, so the row is still on screen.
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_customAppSettingsSlot_canOpenBuildInfoPage() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi,
+                appSettingsSlot = { openBuildInfo ->
+                    Button(onClick = openBuildInfo) { Text("Custom about") }
+                }
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithText("Custom about").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsScreen_buildInfoPageBeforeBuildInfoLoads_showsLoadingIndicator() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = null,
+                appSettingsSlot = { openBuildInfo ->
+                    Button(onClick = openBuildInfo) { Text("Custom about") }
+                }
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithText("Custom about").performScrollTo().performClick()
+
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
+        composeTestRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun defaultAppSettings_whileBuildInfoLoads_versionRowIsNotClickable() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            Column {
+                DefaultAppSettings(
+                    buildInfo = null,
+                    viewModel = settingsViewModel,
+                    rememberLocationPermissionsState = {
+                        locationPermissionStates(PermissionStatus.Granted)
+                    },
+                    onOpenBuildInfo = {}
+                )
+            }
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+    }
+
+    @Test
+    fun settingsScreen_keepsSlotStateWhileBuildInfoPageIsShown() {
+        val settingsViewModel = createSettingsViewModel()
+        composeTestRule.setContent {
+            SettingsScreen(
+                onNavigateBack = {},
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi,
+                appSettingsSlot = { openBuildInfo ->
+                    var count by rememberSaveable { mutableIntStateOf(0) }
+                    Button(onClick = { count++ }) { Text("Count $count") }
+                    Button(onClick = openBuildInfo) { Text("Custom about") }
+                }
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithText("Count 0").performScrollTo().performClick()
+        composeTestRule.onNodeWithText("Custom about").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(BACK_BUTTON).performClick()
+
+        composeTestRule.onNodeWithText("Count 1").assertExists()
+    }
+
+    @Test
+    fun settingsScreen_systemBack_closesBuildInfoPageBeforeLeavingSettings() {
+        val settingsViewModel = createSettingsViewModel()
+        var navigatedBack = false
+        var backDispatcher: OnBackPressedDispatcher? = null
+        composeTestRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            SettingsScreen(
+                onNavigateBack = { navigatedBack = true },
+                viewModel = settingsViewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
+            )
+        }
+        composeTestRule.waitUntil(5_000) {
+            settingsViewModel.settingsUiState.value is SettingsUiState.Enabled
+        }
+
+        composeTestRule.onNodeWithTag(BTN_OPEN_BUILD_INFO_TAG).performScrollTo().performClick()
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(SETTINGS_TITLE)
+            .assert(hasAnyDescendant(hasText("Build information")))
+
+        composeTestRule.runOnUiThread { checkNotNull(backDispatcher).onBackPressed() }
+
+        composeTestRule.onNodeWithTag(CONTAINER_BUILD_INFO_PAGE_TAG).assertDoesNotExist()
+        composeTestRule.onNodeWithTag(SETTINGS_TITLE)
+            .assert(hasAnyDescendant(hasText("Settings")))
+        assertThat(navigatedBack).isFalse()
+    }
+
+    @Test
     fun settingsScreen_defaultCaptureSubMode_hiddenWhenNoDefaultRegistered() {
         val viewModel = createSettingsViewModel()
         composeTestRule.setContent {
             SettingsScreen(
-                versionInfo = VersionInfoHolder("1.0", "debug"),
                 onNavigateBack = {},
-                viewModel = viewModel
+                viewModel = viewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
             )
         }
         composeTestRule.waitUntil(5_000) {
@@ -424,9 +591,9 @@ class SettingsScreenTest {
         )
         composeTestRule.setContent {
             SettingsScreen(
-                versionInfo = VersionInfoHolder("1.0", "debug"),
                 onNavigateBack = {},
-                viewModel = viewModel
+                viewModel = viewModel,
+                buildInfo = PreviewBuildInfo.gitHubCi
             )
         }
         composeTestRule.waitUntil(5_000) {
