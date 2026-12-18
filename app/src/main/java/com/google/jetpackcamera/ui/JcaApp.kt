@@ -39,7 +39,6 @@ import androidx.navigation.compose.rememberNavController
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
-import com.google.jetpackcamera.BuildConfig
 import com.google.jetpackcamera.feature.postcapture.PostCaptureScreen
 import com.google.jetpackcamera.feature.preview.navigation.navigateToPreview
 import com.google.jetpackcamera.feature.preview.navigation.previewScreen
@@ -53,7 +52,6 @@ import com.google.jetpackcamera.permissions.navigation.permissionsScreen
 import com.google.jetpackcamera.permissions.navigation.popUpToPermissions
 import com.google.jetpackcamera.settings.DefaultCameraSettings
 import com.google.jetpackcamera.settings.SettingsScreen
-import com.google.jetpackcamera.settings.VersionInfoHolder
 import com.google.jetpackcamera.ui.Routes.POST_CAPTURE_ROUTE
 import com.google.jetpackcamera.ui.Routes.SETTINGS_ROUTE
 
@@ -180,10 +178,6 @@ private fun JetpackCameraNavHost(
             }
         ) {
             SettingsScreen(
-                versionInfo = VersionInfoHolder(
-                    versionName = BuildConfig.VERSION_NAME,
-                    buildType = BuildConfig.BUILD_TYPE
-                ),
                 onNavigateBack = { navController.popBackStack() },
                 onOpenAppSettings = onOpenAppSettings,
                 cameraSettingsSlot = {
