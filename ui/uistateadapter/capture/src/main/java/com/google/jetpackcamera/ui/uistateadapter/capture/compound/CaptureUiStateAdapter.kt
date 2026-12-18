@@ -33,6 +33,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
@@ -233,6 +234,10 @@ fun captureUiState(
                 videoRecordingState = roundedVideoRecordingState,
                 externalCaptureMode = externalCaptureMode,
                 cameraFeaturePolicy = cameraFeaturePolicy
+            ),
+            captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.from(
+                systemConstraints = systemConstraints,
+                cameraAppSettings = cameraAppSettings
             ),
             hdrUiState = hdrUiState,
             focusMeteringUiState = focusMeteringUiState,

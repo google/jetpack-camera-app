@@ -47,6 +47,7 @@ import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.TestPattern
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -303,6 +304,22 @@ class ConcurrentCameraSessionTest {
 
     @Test
     fun runConcurrentCameraSession_whenBindingFails_reportsSubModeError(): Unit = runBlocking {
+        assertBindingFailureReportsSubModeError(isDefaultOverride = false)
+    }
+
+    @Test
+    fun runConcurrentCameraSession_whenDefaultOverrideBindFails_flagsDefaultOverride(): Unit =
+        runBlocking {
+            assertBindingFailureReportsSubModeError(isDefaultOverride = true)
+        }
+
+    /**
+     * Runs a concurrent session whose binding fails and asserts that the reported
+     * [CaptureSubModeState.Error] carries the session's [isDefaultOverride] flag.
+     */
+    private suspend fun CoroutineScope.assertBindingFailureReportsSubModeError(
+        isDefaultOverride: Boolean
+    ) {
         val cameraProvider = ProcessCameraProvider.awaitInstance(context)
         val backCameraInfo = cameraProvider.availableCameraInfos.firstOrNull {
             it.appLensFacing == LensFacing.BACK
@@ -322,7 +339,8 @@ class ConcurrentCameraSessionTest {
                     sessionSettings = PerpetualSessionSettings.CustomSession(
                         subModeKey = ConcurrentCameraSubModeKey,
                         aspectRatio = AspectRatio.NINE_SIXTEEN,
-                        captureMode = CaptureMode.VIDEO_ONLY
+                        captureMode = CaptureMode.VIDEO_ONLY,
+                        isDefaultCaptureSubModeOverride = isDefaultOverride
                     ),
                     availableConcurrentCameraInfos = listOf(
                         listOf(backCameraInfo!!, frontCameraInfo!!)
@@ -342,8 +360,9 @@ class ConcurrentCameraSessionTest {
             }
             assertThat(errorState.isCameraRunning).isFalse()
             assertThat(errorState.cameraError).isNull()
-            assertThat((errorState.captureSubModeState as CaptureSubModeState.Error).subModeId)
-                .isEqualTo(CONCURRENT_SUB_MODE_ID)
+            val error = errorState.captureSubModeState as CaptureSubModeState.Error
+            assertThat(error.subModeId).isEqualTo(CONCURRENT_SUB_MODE_ID)
+            assertThat(error.isDefaultOverride).isEqualTo(isDefaultOverride)
         } finally {
             withContext(NonCancellable) {
                 sessionJob.cancelAndJoin()

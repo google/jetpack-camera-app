@@ -126,8 +126,14 @@ sealed interface CaptureSubModeState {
      *
      * @param subModeId The [CaptureSubModeId] that failed.
      * @param error The [Throwable] that caused the failure.
+     * @param isDefaultOverride Whether the failing session applied [subModeId] as a default
+     *   sub-mode override rather than as a sub-mode the user selected.
      */
-    data class Error(val subModeId: CaptureSubModeId, val error: Throwable?) : CaptureSubModeState
+    data class Error(
+        val subModeId: CaptureSubModeId,
+        val error: Throwable?,
+        val isDefaultOverride: Boolean = false
+    ) : CaptureSubModeState
 }
 
 /**
