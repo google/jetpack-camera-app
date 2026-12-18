@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 The Android Open Source Project
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Value of the Origin row on the build information screen for an app built by GitHub Actions, the continuous integration service of GitHub. "GitHub" is a product name and should not be translated; "CI" stands for continuous integration. [CHAR LIMIT=NONE] -->
+    <string name="buildinfo_gradle_origin_ci">GitHub CI</string>
+    <!-- Value of the Origin row on the build information screen for an app built on a developer's computer rather than by a build service. [CHAR LIMIT=NONE] -->
+    <string name="buildinfo_gradle_origin_local">Local build</string>
+    <!-- Label on the build information screen for the ID of the GitHub Actions workflow run that built the app. "Workflow run" is a GitHub Actions term. [CHAR LIMIT=NONE] -->
+    <string name="buildinfo_gradle_workflow_run">Workflow run</string>
+    <!-- Label on the build information screen for the number of the GitHub pull request (a proposed code change) that the app was built from. [CHAR LIMIT=NONE] -->
+    <string name="buildinfo_gradle_pull_request">Pull request</string>
+    <!-- Label on the build information screen for the version control branch that the app was built from, for example "main". [CHAR LIMIT=NONE] -->
+    <string name="buildinfo_gradle_branch">Branch</string>
+    <!-- Shown after the CameraX library version on the build information screen when the app uses a prerelease (snapshot) build of CameraX. %1$s is the build ID, for example "14600000". "androidx.dev" is the name of a website and should not be translated. [CHAR LIMIT=NONE] -->
+    <string name="buildinfo_gradle_snapshot_qualifier">androidx.dev build <xliff:g id="build_id" example="14600000">%1$s</xliff:g></string>
+</resources>

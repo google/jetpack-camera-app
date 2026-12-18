@@ -18,6 +18,7 @@ package com.google.jetpackcamera.core.camera
 import android.net.Uri
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostState
 import com.google.jetpackcamera.model.StabilizationMode
@@ -52,6 +53,9 @@ const val DEFAULT_MAX_IN_FLIGHT_CAPTURES = 4
  * camera's [android.hardware.camera2.TotalCaptureResult].
  * @param lowLightBoostState The current state of the low light boost feature.
  * @param captureSubModeState The current runtime state of the active capture sub-mode.
+ * @param activeCaptureSubModeVariant The variant that the active capture sub-mode reports it is
+ * running in, or `null` if it reports none. See
+ * [com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider.activeVariant].
  * @param debugInfo Information for debugging purposes.
  * @param videoQualityInfo Information about the current video quality.
  * @param focusState The current focus state of the camera.
@@ -73,6 +77,7 @@ data class CameraState(
     val stabilizationMode: StabilizationMode = StabilizationMode.OFF,
     val lowLightBoostState: LowLightBoostState = LowLightBoostState.Inactive,
     val captureSubModeState: CaptureSubModeState = CaptureSubModeState.Idle,
+    val activeCaptureSubModeVariant: CaptureSubModeVariantId? = null,
     val debugInfo: DebugInfo = DebugInfo(null, null),
     val videoQualityInfo: VideoQualityInfo = VideoQualityInfo(VideoQuality.UNSPECIFIED, 0, 0),
     val focusState: FocusState = FocusState.Unspecified,
@@ -126,8 +131,14 @@ sealed interface CaptureSubModeState {
      *
      * @param subModeId The [CaptureSubModeId] that failed.
      * @param error The [Throwable] that caused the failure.
+     * @param isDefaultOverride Whether the failing session applied [subModeId] as a default
+     *   sub-mode override rather than as a sub-mode the user selected.
      */
-    data class Error(val subModeId: CaptureSubModeId, val error: Throwable?) : CaptureSubModeState
+    data class Error(
+        val subModeId: CaptureSubModeId,
+        val error: Throwable?,
+        val isDefaultOverride: Boolean = false
+    ) : CaptureSubModeState
 }
 
 /**

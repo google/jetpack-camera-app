@@ -24,6 +24,7 @@ internal const val CAPTURE_BUTTON_ICON = "CaptureButtonIcon"
 internal const val CAPTURE_BUTTON_RING_BORDER = "CaptureButtonRingBorder"
 const val CAPTURE_MODE_TOGGLE_BUTTON = "CaptureModeToggleButton"
 const val CAPTURE_MODE_CAROUSEL = "CaptureModeCarousel"
+const val CAPTURE_SUB_MODE_INDICATOR = "CaptureSubModeIndicator"
 
 /** Test tag of the [CaptureModeCarousel] option that selects this sub-mode. */
 val CaptureSubModeId.carouselOptionTag: String
