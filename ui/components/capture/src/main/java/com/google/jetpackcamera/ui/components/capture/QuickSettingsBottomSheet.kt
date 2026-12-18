@@ -199,13 +199,11 @@ internal fun QuickSettingsBottomSheetScaffold(
                     .onFocusChanged { sheetHasFocus = it.hasFocus }
                     .focusRequester(sheetFocusRequester)
                     .focusGroup()
-                    .then(
+                    .semantics {
                         if (!isSheetVisible) {
-                            Modifier.semantics { hideFromAccessibility() }
-                        } else {
-                            Modifier
+                            hideFromAccessibility()
                         }
-                    )
+                    }
                     .verticalScroll(rememberScrollState())
                     .windowInsetsPadding(
                         WindowInsets.navigationBarsIgnoringVisibility

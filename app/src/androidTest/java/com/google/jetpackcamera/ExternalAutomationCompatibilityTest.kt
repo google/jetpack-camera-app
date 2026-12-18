@@ -170,10 +170,12 @@ class ExternalAutomationCompatibilityTest {
                 .that(quickSettingsContent)
                 .isNotNull()
 
-            // Dismiss via the in-hierarchy drag handle (or scrim) without pressBack or clearCache
-            val dismissTarget = device.findObject(By.res(QUICK_SETTINGS_DRAG_HANDLE))
-                ?: device.findObject(By.res(QUICK_SETTINGS_SCRIM))
-            assertWithMessage("Quick settings dismiss target not found")
+            // Dismiss via the in-hierarchy drag handle without pressBack or clearCache
+            val dismissTarget = device.wait(
+                Until.findObject(By.res(QUICK_SETTINGS_DRAG_HANDLE)),
+                DEFAULT_TIMEOUT_MILLIS
+            )
+            assertWithMessage("Quick settings drag handle not found")
                 .that(dismissTarget)
                 .isNotNull()
             dismissTarget.click()
