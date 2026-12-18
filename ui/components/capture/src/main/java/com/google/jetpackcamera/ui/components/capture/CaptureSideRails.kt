@@ -607,7 +607,7 @@ private fun VerticalRailShutterCluster(
             (!constraints.hasBoundedHeight || symmetricClusterHeight <= constraints.maxHeight)
 
         val clusterHeight = if (useAnchoredCaptureLayout) {
-            symmetricClusterHeight!!.coerceIn(constraints.minHeight, constraints.maxHeight)
+            symmetricClusterHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
         } else {
             (totalChildrenHeight + actualTotalGapPx)
                 .coerceIn(constraints.minHeight, constraints.maxHeight)
