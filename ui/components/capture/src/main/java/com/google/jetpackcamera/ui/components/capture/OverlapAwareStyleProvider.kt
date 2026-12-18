@@ -48,14 +48,16 @@ interface PreviewOverlaySlotScope {
     /**
      * Whether the slot's content currently overlaps the viewfinder. Reading this value recomposes
      * the reader when the viewfinder moves under or away from the slot, for example after an
-     * aspect ratio change.
+     * aspect ratio change. It is `false` until the slot's position is known.
      */
     val isOverViewfinder: Boolean
 
     /**
      * The container color that the built-in camera controls use at the slot's current position: a
      * translucent black over the viewfinder and a translucent white over the background around
-     * it. Using this color is optional.
+     * it. It is transparent until the slot's position is known, such as on its first frame, so
+     * that content using it doesn't show a container that the next frame replaces. Using this
+     * color is optional.
      */
     val cameraControlContainerColor: Color
 
@@ -99,15 +101,15 @@ private class StaticPreviewOverlaySlotScope(
 }
 
 private class PreviewOverlaySlotScopeImpl(
-    private val isOverViewfinderState: State<Boolean>,
+    private val styleState: State<CameraControlBackgroundStyle>,
     override val orientation: Orientation = Orientation.Horizontal,
     override val controlSize: ControlSize = ControlSize.Standard
 ) : PreviewOverlaySlotScope {
     override val isOverViewfinder: Boolean
-        get() = isOverViewfinderState.value
+        get() = styleState.value == CameraControlBackgroundStyle.BLACK_60
 
     override val cameraControlContainerColor: Color
-        get() = backgroundStyleFor(isOverViewfinder).containerColor
+        get() = styleState.value.containerColor
 }
 
 internal fun backgroundStyleFor(isOverlapping: Boolean): CameraControlBackgroundStyle =
@@ -116,6 +118,32 @@ internal fun backgroundStyleFor(isOverlapping: Boolean): CameraControlBackground
     } else {
         CameraControlBackgroundStyle.WHITE_20
     }
+
+/**
+ * Returns the [CameraControlBackgroundStyle] for a control at [controlBounds], given the
+ * [targetBounds] of the viewfinder.
+ *
+ * The style is [CameraControlBackgroundStyle.UNRESOLVED] while [controlBounds] is empty: before
+ * the control has been positioned, or while it has no size. Otherwise it is
+ * [CameraControlBackgroundStyle.BLACK_60] if at least [overlapThreshold] of the control overlaps
+ * the viewfinder, and [CameraControlBackgroundStyle.WHITE_20] if not.
+ *
+ * @param controlBounds The bounds of the control in the window.
+ * @param targetBounds The bounds of the viewfinder in the window.
+ * @param overlapThreshold The ratio of overlap (between 0.0 and 1.0) required for
+ *   [CameraControlBackgroundStyle.BLACK_60].
+ */
+internal fun backgroundStyleFor(
+    controlBounds: Rect,
+    targetBounds: Rect,
+    overlapThreshold: Float
+): CameraControlBackgroundStyle {
+    if (controlBounds.isEmpty) return CameraControlBackgroundStyle.UNRESOLVED
+    val intersect = targetBounds.intersect(controlBounds)
+    val intersectArea = if (intersect.isEmpty) 0f else intersect.width * intersect.height
+    val controlArea = controlBounds.width * controlBounds.height
+    return backgroundStyleFor(isOverlapping = intersectArea / controlArea >= overlapThreshold)
+}
 
 /**
  * CompositionLocal providing the active [ControlSize] of the enclosing [OverlapAwareStyleProvider]
@@ -128,6 +156,10 @@ internal val LocalControlSize: ProvidableCompositionLocal<ControlSize> =
 /**
  * Applies [LocalCameraControlBackgroundStyle] based on whether this
  * component's spatial bounds overlap with the [LocalOverlapTargetBounds].
+ *
+ * Until this component has been positioned, and while it has no size, its position relative to
+ * the viewfinder is unknown, so the style is [CameraControlBackgroundStyle.UNRESOLVED] and
+ * controls draw no container. See [backgroundStyleFor].
  *
  * The [content] also receives the overlap result and container layout hints through
  * [PreviewOverlaySlotScope], so that content supplied by callers outside this module can adapt its
@@ -151,22 +183,22 @@ internal fun OverlapAwareStyleProvider(
     val targetBoundsState = LocalOverlapTargetBounds.current
     var myBounds by remember { mutableStateOf(Rect.Zero) }
 
-    val isOverlappingState = remember(targetBoundsState, overlapThreshold) {
+    val styleState = remember(targetBoundsState, overlapThreshold) {
         derivedStateOf {
-            val intersect = targetBoundsState.value.intersect(myBounds)
-            val intersectArea = if (intersect.isEmpty) 0f else intersect.width * intersect.height
-            val myArea = myBounds.width * myBounds.height
-            myArea > 0f && (intersectArea / myArea) >= overlapThreshold
+            backgroundStyleFor(
+                controlBounds = myBounds,
+                targetBounds = targetBoundsState.value,
+                overlapThreshold = overlapThreshold
+            )
         }
     }
-    val scope = remember(isOverlappingState, orientation, controlSize) {
+    val scope = remember(styleState, orientation, controlSize) {
         PreviewOverlaySlotScopeImpl(
-            isOverViewfinderState = isOverlappingState,
+            styleState = styleState,
             orientation = orientation,
             controlSize = controlSize
         )
     }
-    val style = backgroundStyleFor(isOverlappingState.value)
 
     Box(
         modifier = modifier.onGloballyPositioned { coordinates ->
@@ -177,7 +209,7 @@ internal fun OverlapAwareStyleProvider(
         }
     ) {
         CompositionLocalProvider(
-            LocalCameraControlBackgroundStyle provides style,
+            LocalCameraControlBackgroundStyle provides styleState.value,
             LocalControlSize provides controlSize
         ) {
             scope.content()

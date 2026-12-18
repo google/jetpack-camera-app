@@ -15,9 +15,16 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 
@@ -27,7 +34,14 @@ import androidx.compose.ui.graphics.Color
  */
 internal enum class CameraControlBackgroundStyle {
     BLACK_60,
-    WHITE_20
+    WHITE_20,
+
+    /**
+     * The control's position relative to the viewfinder isn't known yet, for example on the first
+     * frame of an [OverlapAwareStyleProvider], before it has been positioned. Controls draw no
+     * container in this style, so that they don't show a container that the next frame replaces.
+     */
+    UNRESOLVED
 }
 
 /**
@@ -37,6 +51,7 @@ internal val CameraControlBackgroundStyle.containerColor: Color
     get() = when (this) {
         CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = 0.6f)
         CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = 0.2f)
+        CameraControlBackgroundStyle.UNRESOLVED -> Color.Transparent
     }
 
 /**
@@ -46,6 +61,7 @@ internal val CameraControlBackgroundStyle.disabledContainerColor: Color
     get() = when (this) {
         CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = 0.2f)
         CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = 0.05f)
+        CameraControlBackgroundStyle.UNRESOLVED -> Color.Transparent
     }
 private val DefaultOverlapTargetBounds = mutableStateOf(Rect.Zero)
 
@@ -62,4 +78,49 @@ internal val LocalOverlapTargetBounds = compositionLocalOf<MutableState<Rect>> {
  */
 internal val LocalCameraControlBackgroundStyle = compositionLocalOf {
     CameraControlBackgroundStyle.WHITE_20
+}
+
+/**
+ * Animates a color that follows [LocalCameraControlBackgroundStyle], such as a control's container
+ * or track color.
+ *
+ * While the style is [CameraControlBackgroundStyle.UNRESOLVED], containers are transparent. On the
+ * first composition with a resolved style, the returned state starts at [targetValue] immediately
+ * so the container draws on that frame without fading in or waiting an extra frame for an
+ * animation to snap. Later style changes, such as the viewfinder moving under the control, animate
+ * with [animationSpec].
+ *
+ * @param targetValue The target color to animate to.
+ * @param animationSpec The animation spec for changes after the first resolved style.
+ * @param label A label for animation tooling.
+ */
+@Composable
+internal fun animateCameraControlColorAsState(
+    targetValue: Color,
+    animationSpec: AnimationSpec<Color>,
+    label: String = "CameraControlColor"
+): State<Color> {
+    val style = LocalCameraControlBackgroundStyle.current
+    // Not snapshot state: it only tracks whether a resolved style has committed, and changing it
+    // must not recompose.
+    val tracker = remember { ResolvedStyleTracker() }
+    val hasResolved = tracker.hasShownResolvedStyle ||
+        style != CameraControlBackgroundStyle.UNRESOLVED
+    SideEffect {
+        if (hasResolved) tracker.hasShownResolvedStyle = true
+    }
+    return key(hasResolved) {
+        animateColorAsState(
+            targetValue = targetValue,
+            animationSpec = animationSpec,
+            label = label
+        )
+    }
+}
+
+/**
+ * Records whether a control has shown a resolved background style.
+ */
+private class ResolvedStyleTracker {
+    var hasShownResolvedStyle = false
 }
