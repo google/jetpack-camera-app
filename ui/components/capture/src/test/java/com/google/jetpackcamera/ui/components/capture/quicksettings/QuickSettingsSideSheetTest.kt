@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -1219,6 +1220,84 @@ class QuickSettingsSideSheetTest {
         assertThat(overshootPastExpanded(-12f, SideSheetEdge.Right)).isEqualTo(12f)
         assertThat(overshootPastExpanded(12f, SideSheetEdge.Right)).isEqualTo(0f)
         assertThat(overshootPastExpanded(Float.NaN, SideSheetEdge.Left)).isEqualTo(0f)
+    }
+
+    @Test
+    fun quickSettingsSideSheet_onDismiss_clearsFocusHeldInsideSheet() {
+        var isOpen by mutableStateOf(true)
+        var childHasFocus = false
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                QuickSettingsSideSheet(
+                    isOpen = isOpen,
+                    onDismissRequest = { isOpen = false }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .onFocusChanged { childHasFocus = it.hasFocus }
+                            .focusable()
+                            .testTag("sheet_focus_target")
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(childHasFocus).isTrue()
+
+        composeTestRule.runOnIdle { isOpen = false }
+        composeTestRule.waitForIdle()
+
+        assertThat(childHasFocus).isFalse()
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_SIDE_SHEET_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun quickSettingsSideSheet_whileAnimatingOut_hidesFromAccessibilityAndClearsPaneTitle() {
+        var isOpen by mutableStateOf(true)
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                QuickSettingsSideSheet(
+                    isOpen = isOpen,
+                    onDismissRequest = { isOpen = false },
+                    quickSettingsUiState = sampleAvailableUiState,
+                    quickSettingsController = fakeQuickSettingsController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_SIDE_SHEET_TAG).assert(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle) and
+                SemanticsMatcher.keyNotDefined(SemanticsProperties.HideFromAccessibility)
+        )
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnIdle { isOpen = false }
+
+        var sawSlidingFrame = false
+        repeat(30) {
+            if (!sawSlidingFrame) {
+                composeTestRule.mainClock.advanceTimeByFrame()
+                val left = composeTestRule.onNodeWithTag(QUICK_SETTINGS_SIDE_SHEET_TAG)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                if (left < 0.dp && left > (-470).dp) {
+                    sawSlidingFrame = true
+                    composeTestRule.onNodeWithTag(QUICK_SETTINGS_SIDE_SHEET_TAG).assert(
+                        SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility) and
+                            SemanticsMatcher.keyNotDefined(SemanticsProperties.PaneTitle)
+                    )
+                }
+            }
+        }
+        assertThat(sawSlidingFrame).isTrue()
+
+        composeTestRule.mainClock.autoAdvance = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_SIDE_SHEET_TAG).assertDoesNotExist()
     }
 
     private fun backEvent(progress: Float) = BackEventCompat(
