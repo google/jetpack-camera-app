@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 The Android Open Source Project
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+<resources>
+    <!-- Label for the Auto CameraX extension photo capture mode. Noun, not a verb. [CHAR LIMIT=30] -->
+    <string name="capture_mode_auto">Auto</string>
+    <!-- Title header at the top of the quick settings bottom sheet when Auto extension photo capture is active. [CHAR LIMIT=40] -->
+    <string name="quick_settings_title_auto_settings">Auto settings</string>
+    <!-- Accessibility description of the sparkle icon shown while photos are taken with the Auto camera extension. Screen readers read it for the icon in the indicator row at the top of the preview screen, or announce it as the state of the capture button when the icon is drawn on the button. Describes the current state, not a command. [CHAR LIMIT=NONE] -->
+    <string name="auto_mode_indicator_description">Auto mode on</string>
+</resources>

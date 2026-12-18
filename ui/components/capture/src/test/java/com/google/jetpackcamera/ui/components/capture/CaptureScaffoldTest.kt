@@ -96,10 +96,12 @@ import com.google.jetpackcamera.ui.uistate.SnackBarUiState
 import com.google.jetpackcamera.ui.uistate.SnackbarData
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeOption
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
@@ -979,6 +981,47 @@ class CaptureScaffoldTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag(TOP_BAR_LEADING_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun captureScaffold_rendersCaptureSubModeIndicatorInTopBar() {
+        val icon = CaptureButtonIconUiState(
+            iconResId = R.drawable.ic_nightlight_filled,
+            descriptionResId = R.string.quick_settings_text_capture_mode_image_only
+        )
+        val idle = CaptureButtonUiState.Enabled.Idle(captureMode = CaptureMode.IMAGE_ONLY)
+        var captureUiState by mutableStateOf(
+            LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+                captureButtonUiState = idle,
+                captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.Shown(
+                    iconResId = icon.iconResId,
+                    contentDescriptionResId = icon.descriptionResId
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { captureUiState },
+                    surfaceRequest = null
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        composeTestRule.runOnIdle {
+            captureUiState = captureUiState.copy(
+                captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.Hidden
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_SUB_MODE_INDICATOR).assertDoesNotExist()
     }
 
     private fun idleUiStateForMode(

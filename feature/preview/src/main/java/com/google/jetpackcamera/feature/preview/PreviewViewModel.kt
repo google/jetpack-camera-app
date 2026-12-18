@@ -356,6 +356,16 @@ class PreviewViewModel @Inject constructor(
                     .distinctUntilChanged()
                     .collect { state ->
                         if (state is CaptureSubModeState.Error) {
+                            if (state.isDefaultOverride) {
+                                // The user did not select this sub-mode, and the camera falls
+                                // back to the base capture mode, so log without a snackbar.
+                                Log.w(
+                                    TAG,
+                                    "Default capture sub-mode ${state.subModeId.value} failed",
+                                    state.error
+                                )
+                                return@collect
+                            }
                             val cookieInt = snackBarController.incrementAndGetSnackBarCount()
                             Log.d(TAG, "CaptureSubModeState changed to Error #$cookieInt")
                             snackBarController.addSnackBarData(

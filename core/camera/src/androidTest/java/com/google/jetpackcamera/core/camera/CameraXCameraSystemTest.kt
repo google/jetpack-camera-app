@@ -2491,6 +2491,7 @@ class CameraXCameraSystemTest {
             }
             assertThat(errorState).isNotNull()
             assertThat(errorState?.subModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(errorState?.isDefaultOverride).isFalse()
 
             // Assert: CameraXCameraSystem reverts captureSubModeId to DEFAULT and restores 3:4.
             val revertedSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
@@ -2618,6 +2619,7 @@ class CameraXCameraSystemTest {
             }
             assertThat(errorState).isNotNull()
             assertThat(errorState?.subModeId).isEqualTo(FAKE_CAPTURE_SUB_MODE_ID)
+            assertThat(errorState?.isDefaultOverride).isFalse()
             assertThat(filterCalls.get()).isAtLeast(2)
 
             // Assert: the sub-mode is reverted, its policy is undone, and the camera runs again
@@ -2761,9 +2763,25 @@ class CameraXCameraSystemTest {
                     CaptureMode.IMAGE_ONLY to FakeCaptureSubModeFeatureKey
                 )
             )
+            val subModeStateChannel = cameraSystem.getCurrentCameraState()
+                .map { it.captureSubModeState }
+                .produceIn(this)
             cameraJob = cameraSystemScope.launch { cameraSystem.runCamera() }
 
-            // The default override fails to bind, so the camera falls back to the base camera.
+            // The default override fails to bind, reports the failure as a default override, and
+            // falls back to the base camera.
+            val errorState = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
+                var found: CaptureSubModeState.Error? = null
+                for (state in subModeStateChannel) {
+                    if (state is CaptureSubModeState.Error) {
+                        found = state
+                        break
+                    }
+                }
+                found
+            }
+            subModeStateChannel.cancel()
+            assertThat(errorState?.isDefaultOverride).isTrue()
             val fallbackSettings = withTimeoutOrNull(GENERAL_TIMEOUT_MS) {
                 cameraSystem.getCurrentSettings().filterNotNull().first {
                     it.activeCaptureSubModeId == CaptureSubModeId.DEFAULT

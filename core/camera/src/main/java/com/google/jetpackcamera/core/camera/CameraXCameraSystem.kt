@@ -679,6 +679,8 @@ class CameraXCameraSystem(
                 val activeSubMode =
                     registeredSubModes[currentCameraSettings.activeCaptureSubModeId]
                 val activeSubModeBinding = activeSubMode?.provider?.sessionBinding
+                val isDefaultCaptureSubModeOverride = activeSubMode != null &&
+                    currentCameraSettings.captureSubModeId == CaptureSubModeId.DEFAULT
                 if (activeSubMode != null &&
                     activeSubModeBinding is CameraSessionBinding.Custom
                 ) {
@@ -686,7 +688,8 @@ class CameraXCameraSystem(
                         subModeKey = activeSubMode.key,
                         aspectRatio = currentCameraSettings.aspectRatio,
                         captureMode = currentCameraSettings.captureMode,
-                        mirrorMode = currentCameraSettings.mirrorMode
+                        mirrorMode = currentCameraSettings.mirrorMode,
+                        isDefaultCaptureSubModeOverride = isDefaultCaptureSubModeOverride
                     )
                 } else {
                     val cameraConstraints =
@@ -728,7 +731,8 @@ class CameraXCameraSystem(
                         mirrorMode = currentCameraSettings.mirrorMode,
                         imageFormat = currentCameraSettings.imageFormat,
                         lowLightBoostPriority = currentCameraSettings.lowLightBoostPriority,
-                        activeCaptureSubMode = activeSubMode?.key
+                        activeCaptureSubMode = activeSubMode?.key,
+                        isDefaultCaptureSubModeOverride = isDefaultCaptureSubModeOverride
                     )
                 }
             }
@@ -1632,7 +1636,7 @@ class CameraXCameraSystem(
             if (state is CaptureSubModeState.Error) {
                 val settings = currentSettings.value
                 if (settings?.activeCaptureSubModeId == state.subModeId) {
-                    if (settings.captureSubModeId == CaptureSubModeId.DEFAULT) {
+                    if (state.isDefaultOverride) {
                         failedDefaultSubModes.add(settings.cameraLensFacing to state.subModeId)
                     }
                     setCaptureSubMode(CaptureSubModeId.DEFAULT)
