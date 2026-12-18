@@ -262,7 +262,11 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                                         "${activeSubModeKey.id}; falling back to base camera",
                                     e
                                 )
-                                reportCaptureSubModeBindFailure(activeSubModeKey.id, e)
+                                reportCaptureSubModeBindFailure(
+                                    activeSubModeKey.id,
+                                    e,
+                                    sessionSettings.isDefaultCaptureSubModeOverride
+                                )
                                 kotlinx.coroutines.awaitCancellation()
                             }
                         } else {
@@ -362,6 +366,30 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                             }
                         }
 
+                        // Mirror the variant that the bound sub-mode reports, such as the mode
+                        // that the Auto extension switched to.
+                        val variantProvider = boundSubModeId?.let { subModeId ->
+                            sessionSettings.activeCaptureSubMode
+                                ?.takeIf { it.id == subModeId }
+                                ?.let { captureSubModeProviders[it] }
+                        }
+                        if (variantProvider != null) {
+                            launch {
+                                variantProvider.activeVariant(camera.cameraInfo)
+                                    .distinctUntilChanged()
+                                    .onCompletion {
+                                        currentCameraState.update { old ->
+                                            old.copy(activeCaptureSubModeVariant = null)
+                                        }
+                                    }
+                                    .collectLatest { variant ->
+                                        currentCameraState.update { old ->
+                                            old.copy(activeCaptureSubModeVariant = variant)
+                                        }
+                                    }
+                            }
+                        }
+
                         applyDeviceRotation(currentTransientSettings.deviceRotation, useCaseGroup)
 
                         if (videoCaptureUseCase != null) {
@@ -422,7 +450,8 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                                             failedSubModeId,
                                             IllegalStateException(
                                                 "Stream configuration failed for $failedSubModeId"
-                                            )
+                                            ),
+                                            sessionSettings.isDefaultCaptureSubModeOverride
                                         )
                                         return@collectLatest
                                     }
@@ -514,7 +543,11 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
                         cameraProvider.availableCameraInfos.isNotEmpty()
                     ) {
                         Log.w(TAG, "Failed to bind sub-mode $failedSubModeId; falling back", e)
-                        reportCaptureSubModeBindFailure(failedSubModeId, e)
+                        reportCaptureSubModeBindFailure(
+                            failedSubModeId,
+                            e,
+                            sessionSettings.isDefaultCaptureSubModeOverride
+                        )
                         kotlinx.coroutines.awaitCancellation()
                     }
                     Log.e(TAG, "Failed to bind use cases to lifecycle (stream config error)", e)
@@ -543,13 +576,18 @@ internal suspend fun CameraSessionContext.runSingleCameraSession(
  */
 private fun CameraSessionContext.reportCaptureSubModeBindFailure(
     subModeId: CaptureSubModeId,
-    error: Throwable
+    error: Throwable,
+    isDefaultOverride: Boolean
 ) {
     currentCameraState.update { old ->
         old.copy(
             isCameraRunning = false,
             maxInFlightCaptures = maxInFlightCaptures,
-            captureSubModeState = CaptureSubModeState.Error(subModeId = subModeId, error = error)
+            captureSubModeState = CaptureSubModeState.Error(
+                subModeId = subModeId,
+                error = error,
+                isDefaultOverride = isDefaultOverride
+            )
         )
     }
 }
@@ -1485,14 +1523,8 @@ private suspend fun CameraSessionContext.startVideoRecordingInternal(
                     }
 
                     else -> {
-                        onVideoRecord(
-                            OnVideoRecordEvent.OnVideoRecordError(
-                                RuntimeException(
-                                    "Recording finished with error: ${onVideoRecordEvent.error}",
-                                    onVideoRecordEvent.cause
-                                )
-                            )
-                        )
+                        // Update state before the callback (as in the success branches) so
+                        // clearing lock in onVideoRecord can't briefly show PressedRecording.
                         currentCameraState.update { old ->
                             old.copy(
                                 videoRecordingState = VideoRecordingState.Inactive(
@@ -1501,6 +1533,14 @@ private suspend fun CameraSessionContext.startVideoRecordingInternal(
                                 )
                             )
                         }
+                        onVideoRecord(
+                            OnVideoRecordEvent.OnVideoRecordError(
+                                RuntimeException(
+                                    "Recording finished with error: ${onVideoRecordEvent.error}",
+                                    onVideoRecordEvent.cause
+                                )
+                            )
+                        )
                     }
                 }
             }

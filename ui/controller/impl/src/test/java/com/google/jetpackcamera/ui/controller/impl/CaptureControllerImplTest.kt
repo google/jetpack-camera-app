@@ -37,6 +37,7 @@ import com.google.jetpackcamera.model.SaveMode
 import com.google.jetpackcamera.model.VideoCaptureEvent
 import com.google.jetpackcamera.settings.model.DEFAULT_CAMERA_APP_SETTINGS
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -44,6 +45,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Rule
@@ -437,6 +439,118 @@ class CaptureControllerImplTest {
             .isInstanceOf(ImageCaptureEvent.SingleImageSaved::class.java)
     }
 
+    @Test
+    fun stopVideoRecording_whileActiveRecordingInProgress_preservesLockedUntilFinalize() =
+        runCameraTest {
+            testCameraSystem.deferVideoFinalize = true
+            val controller = createCaptureController()
+
+            controller.setLockedRecording(true)
+            controller.startVideoRecording()
+            advanceUntilIdle()
+            assertThat(trackedCaptureUiState.value.isRecordingLocked).isTrue()
+
+            controller.stopVideoRecording()
+            advanceUntilIdle()
+            // Lock stays set until CameraSession delivers Finalize so the button does not flash
+            // PressedRecording while stopping.
+            assertThat(trackedCaptureUiState.value.isRecordingLocked).isTrue()
+
+            testCameraSystem.completeDeferredVideoRecording(
+                OnVideoRecordEvent.OnVideoRecorded(testVideoUri)
+            )
+            advanceUntilIdle()
+
+            assertThat(trackedCaptureUiState.value.isRecordingLocked).isFalse()
+            assertThat(captureEvents.receive())
+                .isInstanceOf(VideoCaptureEvent.VideoSaved::class.java)
+        }
+
+    @Test
+    fun startVideoRecording_onRecorded_resetsLockedRecording() = runCameraTest {
+        val controller = createCaptureController()
+        controller.setLockedRecording(true)
+
+        controller.startVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(trackedCaptureUiState.value.isRecordingLocked).isFalse()
+        assertThat(captureEvents.receive())
+            .isInstanceOf(VideoCaptureEvent.VideoSaved::class.java)
+    }
+
+    @Test
+    fun startVideoRecording_onError_resetsLockedRecording() = runCameraTest {
+        val expectedError = RuntimeException("Recording failed")
+        testCameraSystem.videoRecordError = expectedError
+        val controller = createCaptureController()
+        controller.setLockedRecording(true)
+
+        controller.startVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(trackedCaptureUiState.value.isRecordingLocked).isFalse()
+        assertThat(captureEvents.receive())
+            .isInstanceOf(VideoCaptureEvent.VideoCaptureError::class.java)
+    }
+
+    @Test
+    fun startVideoRecording_externalImageCaptureMode_resetsLockedRecording() = runCameraTest {
+        val controller = createCaptureController(
+            externalCaptureMode = ExternalCaptureMode.ImageCapture
+        )
+        controller.setLockedRecording(true)
+
+        controller.startVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(trackedCaptureUiState.value.isRecordingLocked).isFalse()
+        assertThat(captureEvents.receive())
+            .isEqualTo(VideoCaptureEvent.VideoCaptureExternalUnsupported)
+    }
+
+    @Test
+    fun startVideoRecording_throwsIllegalStateException_resetsLockedRecording() = runCameraTest {
+        testCameraSystem.startVideoRecordingException = IllegalStateException("Camera not bound")
+        val controller = createCaptureController()
+        controller.setLockedRecording(true)
+
+        controller.startVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(trackedCaptureUiState.value.isRecordingLocked).isFalse()
+    }
+
+    @Test
+    fun stopVideoRecording_beforeStartCoroutineRuns_resetsLockedRecording() = runCameraTest {
+        val controller = createCaptureController()
+        controller.setLockedRecording(true)
+
+        controller.startVideoRecording()
+        controller.stopVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(trackedCaptureUiState.value.isRecordingLocked).isFalse()
+        assertThat(fakeCameraSystem.numVideoRecordingStarts).isEqualTo(0)
+    }
+
+    @Test
+    fun stopVideoRecording_duringPreDispatchSuspension_resetsLockedRecording() = runCameraTest {
+        testCameraSystem.suspendBeforeStartVideoRecording = CompletableDeferred()
+        val controller = createCaptureController()
+        controller.setLockedRecording(true)
+
+        controller.startVideoRecording()
+        runCurrent()
+        assertThat(trackedCaptureUiState.value.isRecordingLocked).isTrue()
+
+        controller.stopVideoRecording()
+        advanceUntilIdle()
+
+        assertThat(trackedCaptureUiState.value.isRecordingLocked).isFalse()
+        assertThat(fakeCameraSystem.numVideoRecordingStarts).isEqualTo(0)
+    }
+
     private fun runCameraTest(testBody: suspend TestScope.() -> Unit) = runTest(testDispatcher) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             fakeCameraSystem.initialize(DEFAULT_CAMERA_APP_SETTINGS) {}
@@ -451,6 +565,10 @@ private class TestCameraSystem(private val delegate: FakeCameraSystem) :
     var savedImageUri: Uri? = null
     var savedVideoUri: Uri = Uri.EMPTY
     var videoRecordError: Throwable? = null
+    var deferVideoFinalize: Boolean = false
+    var startVideoRecordingException: Throwable? = null
+    var suspendBeforeStartVideoRecording: CompletableDeferred<Unit>? = null
+    private var pendingVideoRecordCallback: ((OnVideoRecordEvent) -> Unit)? = null
 
     override suspend fun takePicture(
         contentResolver: ContentResolver,
@@ -467,13 +585,27 @@ private class TestCameraSystem(private val delegate: FakeCameraSystem) :
         location: android.location.Location?,
         onVideoRecord: (OnVideoRecordEvent) -> Unit
     ) {
+        suspendBeforeStartVideoRecording?.await()
+        startVideoRecordingException?.let { throw it }
         delegate.startVideoRecording(saveLocation, location, onVideoRecord)
+        if (deferVideoFinalize) {
+            pendingVideoRecordCallback = onVideoRecord
+            return
+        }
         val error = videoRecordError
         if (error != null) {
             onVideoRecord(OnVideoRecordEvent.OnVideoRecordError(error))
         } else {
             onVideoRecord(OnVideoRecordEvent.OnVideoRecorded(savedVideoUri))
         }
+    }
+
+    fun completeDeferredVideoRecording(event: OnVideoRecordEvent) {
+        val callback = checkNotNull(pendingVideoRecordCallback) {
+            "No deferred video recording in progress"
+        }
+        pendingVideoRecordCallback = null
+        callback(event)
     }
 }
 

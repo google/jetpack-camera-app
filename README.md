@@ -61,7 +61,7 @@ Pixel 8 (API 34) emulators which can be used to run instrumentation tests with:
 `$ ./gradlew pixel2Api28StableDebugAndroidTest` and
 `$ ./gradlew pixel8Api34StableDebugAndroidTest`
 
-# Versioning 🏷️
+# Versioning and Reporting Issues 🏷️
 
 The app version follows [Semantic Versioning](https://semver.org/) and has the form
 `<major>.<minor>.<revision>`, for example `1.0.393`. The major and minor version are set in
@@ -79,8 +79,21 @@ Some builds use a different form:
   `<major>.<minor>.0-unknown` and version code 1.
 * Builds with uncommitted changes append `+modified`, for example `1.0.393+modified`.
 
-The version name of an installed build can be read with
-`adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
+Each build also has a build ID that records where and how it was built, in the form
+`<version>-<origin>-<environment>-<id>-<type>`. For example, `1.0.393-GH-CI-run:12345678901-dbg`
+identifies a debug build produced by GitHub Actions run 12345678901, and
+`1.0.393+modified-GH-LOCAL-sha:1215633f+dirty-dbg` identifies a local debug build of commit
+`1215633f` with uncommitted changes. The build ID uses `-` only as a separator, so a `-` within the
+version is written as `_`, for example `1.0.0_pr.662-GH-CI-run:12345678901-dbg`.
+
+The build ID is written to logcat when the app starts (tag `BuildInfo`), and the version name
+can be read with `adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
+
+When reporting an issue, include the build information of the app:
+
+1. Open **Settings** and select **Version** in the **About** section.
+2. Select **Copy build info** and paste the copied text into the report. It contains the build ID,
+   the commit, the CameraX version, and the device and Android version.
 
 # Features ✨🧰✨
 
@@ -91,6 +104,7 @@ relevant considerations to help you understand and utilize the app effectively.
 - [Standard Camera Features](#standard-camera-features)
     * [Viewfinder](#viewfinder)
     * [Aspect Ratio](#aspect-ratio)
+    * [Composition Grid](#composition-grid)
     * [Image Capture](#image-capture)
     * [Tap to Focus](#tap-to-focus)
     * [Flip Camera](#flip-camera)
@@ -110,6 +124,7 @@ relevant considerations to help you understand and utilize the app effectively.
     * [Dual Concurrent Camera](#dual-concurrent-camera)
     * [HDR (High Dynamic Range)](#hdr-high-dynamic-range)
     * [LLB (Low Light Boost)](#llb-low-light-boost)
+    * [Auto Mode](#auto-mode)
     * [Single / Multi-stream Mode](#single--multi-stream-mode)
 - [Special Application Features](#special-application-features)
     * [Debug Mode](#debug-mode)
@@ -157,6 +172,20 @@ Sets the proportions of the preview and the captured image or video.
 1. Open the camera app settings and select Set Aspect Ratio
 2. Or open the quick dropdown in the preview screen and look for the aspect ratio icon
 3. Select/toggle among the desired aspect ratios (e.g., 16:9, 4:3, 1:1).
+
+---
+
+### Composition Grid
+
+Draws guide lines over the viewfinder to help frame shots. The available grid types are 3 × 3,
+4 × 4, and Golden Ratio. The grid only appears in the preview. It is not saved in captured photos
+or videos, and it hides along with the other camera controls.
+
+#### How to Enable / Use
+
+1. Open the camera app settings and select Set Grid Type.
+2. Choose No Grid, 3 × 3, 4 × 4, or Golden Ratio.
+3. Return to the viewfinder to see the selected grid.
 
 ---
 
@@ -590,6 +619,33 @@ improve brightness in low-light conditions.
 * Not all devices support Low Light Boost. Only lenses with `ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY`
   as an available `CONTROL_AE_AVAILABLE_MODES` support LLB.
 * LLB will override the frame rate setting.
+
+---
+
+### Auto Mode
+
+On devices that support the CameraX Auto extension (`ExtensionMode.AUTO`), photo-only capture uses
+it by default. The extension picks its processing based on the scene, for example its Night mode
+in low light.
+
+#### How to Enable / Use
+
+1. Select the photo-only capture mode. Auto is applied automatically on lenses that support it.
+2. A sparkle icon in the indicator row at the top of the preview shows that Auto is active.
+3. To turn Auto off, open Settings and turn off "Default to Auto Capture Mode". The choice is
+   saved.
+4. On devices that report which mode the extension is using, the capture button shows an icon
+   while the extension uses its Night, Bokeh or Face retouch mode.
+
+#### Constraints / Limitations
+
+* Auto only applies to photo-only capture mode, and only on lenses that support the Auto extension.
+* While Auto is active, preview stabilization isn't available. Stabilization can be set to Auto,
+  Optical or Off.
+* Low Light Boost isn't available while Auto is active; the flash falls back to off.
+* Camera effects are turned off while Auto is active, unless the app marks them as compatible with
+  the Auto extension.
+* One photo is captured at a time while Auto is active.
 
 ---
 

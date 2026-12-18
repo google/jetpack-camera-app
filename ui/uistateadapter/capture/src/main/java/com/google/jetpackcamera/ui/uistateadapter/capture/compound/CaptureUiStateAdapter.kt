@@ -29,9 +29,11 @@ import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
@@ -90,8 +92,9 @@ fun captureUiState(
         currentSettings.filterNotNull(),
         systemConstraints.filterNotNull(),
         currentCameraState,
-        trackedCaptureUiState
-    ) { cameraAppSettings, systemConstraints, cameraState, trackedUiState ->
+        trackedCaptureUiState,
+        longCaptureInProgress(currentCameraState)
+    ) { cameraAppSettings, systemConstraints, cameraState, trackedUiState, isLongCapture ->
         val videoRecordingState = cameraState.videoRecordingState
         val roundedVideoRecordingState =
             roundVideoRecordingState(videoRecordingState, timePrecision)
@@ -167,7 +170,8 @@ fun captureUiState(
             previewDisplayUiState = PreviewDisplayUiState(
                 lastBlinkTimeStamp = trackedUiState.lastBlinkTimeStamp,
                 aspectRatioUiState = previewAspectRatioUiState,
-                isPreviewLandscape = roundedCameraState.isPreviewLandscape
+                isPreviewLandscape = roundedCameraState.isPreviewLandscape,
+                gridType = trackedUiState.gridType
             ),
             // TODO: add updateFrom() for all ui states to prevent re-updating if
             // values are the same
@@ -198,9 +202,14 @@ fun captureUiState(
             ),
             elapsedTimeUiState = ElapsedTimeUiState.from(roundedCameraState),
             captureButtonUiState = CaptureButtonUiState.from(
-                cameraAppSettings,
-                roundedCameraState,
-                trackedUiState.isRecordingLocked
+                cameraAppSettings = cameraAppSettings,
+                cameraState = roundedCameraState,
+                lockedState = trackedUiState.isRecordingLocked,
+                icon = CaptureButtonIconUiState.from(
+                    systemConstraints = systemConstraints,
+                    cameraAppSettings = cameraAppSettings,
+                    activeVariant = roundedCameraState.activeCaptureSubModeVariant
+                )
             ),
             zoomUiState = ZoomUiState.from(
                 systemConstraints,
@@ -227,6 +236,10 @@ fun captureUiState(
                 externalCaptureMode = externalCaptureMode,
                 cameraFeaturePolicy = cameraFeaturePolicy
             ),
+            captureSubModeIndicatorUiState = CaptureSubModeIndicatorUiState.from(
+                systemConstraints = systemConstraints,
+                cameraAppSettings = cameraAppSettings
+            ),
             hdrUiState = hdrUiState,
             focusMeteringUiState = focusMeteringUiState,
             imageWellUiState = ImageWellUiState.from(
@@ -235,6 +248,9 @@ fun captureUiState(
             ),
             screenFlashUiState = ScreenFlashUiState.from(trackedUiState),
             cameraErrorUiState = CameraErrorUiState.from(roundedCameraState)
+        ).withCaptureLock(
+            captureLock(cameraState, isLongCapture),
+            cameraState.stillCaptureProgress
         )
     }
 }
