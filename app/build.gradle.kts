@@ -34,8 +34,9 @@ android {
         applicationId = "com.google.jetpackcamera"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        // The version name and versionCode are derived from version.properties and the git history;
+        // see androidComponents below. Every build type uses the revision as its versionCode, so
+        // installing a build of an older commit over a newer one fails as a version downgrade.
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
     }
@@ -72,7 +73,6 @@ android {
         jvmToolchain(17)
     }
     buildFeatures {
-        buildConfig = true
         compose = true
     }
     packaging {
@@ -101,9 +101,23 @@ android {
     }
 }
 
+val jcaVersion = jcaVersion()
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            output.versionName.set(jcaVersion.versionName)
+            // The commit count is unknown in shallow clones and source archives; those builds use 1.
+            output.versionCode.set(jcaVersion.versionCode)
+        }
+    }
+}
+
 dependencies {
     implementation(libs.androidx.tracing)
     implementation(project(":core:common"))
+    implementation(project(":core:buildinfo"))
+    implementation(project(":core:buildinfo:gradle"))
     implementation(project(":core:camera"))
     implementation(project(":core:camera:low-light"))
     implementation(project(":core:camera:postprocess"))
@@ -148,6 +162,7 @@ dependencies {
     androidTestImplementation(project(":ui:debug"))
     androidTestImplementation(project(":core:camera:concurrent"))
     androidTestImplementation(project(":core:camera:night"))
+    androidTestImplementation(project(":core:camera:auto"))
     androidTestUtil(libs.androidx.orchestrator)
 
     implementation(libs.androidx.core.ktx)
@@ -206,6 +221,9 @@ dependencies {
 
     // Night mode sub-mode implementation
     implementation(project(":core:camera:night:night-di"))
+
+    // Auto extension sub-mode implementation
+    implementation(project(":core:camera:auto:auto-di"))
 
     // Location implementations
     implementation(project(":core:location"))

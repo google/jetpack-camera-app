@@ -15,6 +15,7 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.content.Context
 import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -40,7 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertThat
+import com.google.jetpackcamera.core.camera.AudioStreamState
+import com.google.jetpackcamera.core.camera.VideoRecordingState
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.LensFacing
@@ -48,6 +53,7 @@ import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.layout.rememberCameraLayoutMode
+import com.google.jetpackcamera.ui.controller.testing.FakeCaptureController
 import com.google.jetpackcamera.ui.controller.testing.FakeQuickSettingsController
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
@@ -717,5 +723,63 @@ class AdaptiveCaptureLayoutTest {
         windowSizeState.value = DpSize(800.dp, 487.dp)
         composeTestRule.waitForIdle()
         assertThat(observedMode).isEqualTo(CameraLayoutMode.TABLET_LANDSCAPE)
+    }
+
+    @Config(qualifiers = "sw800dp-w1280dp-h1280dp-mdpi")
+    @Test
+    fun dynamicResize_compactToFoldableAndBack_preservesLockedRecordingAndStopsOnSingleClick() {
+        val windowSizeState = mutableStateOf(DpSize(400.dp, 800.dp))
+        val lockUpdates = mutableListOf<Boolean>()
+        var stopCount = 0
+        val captureController = FakeCaptureController(
+            stopVideoRecordingAction = { stopCount++ },
+            setLockedRecordingAction = { lockUpdates += it }
+        )
+        val lockedRecordingState = LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+            videoRecordingState = VideoRecordingState.Active.Recording(
+                maxDurationMillis = 0L,
+                audioStreamState = AudioStreamState.Active(0.0),
+                elapsedTimeNanos = 1_000_000_000L
+            ),
+            captureButtonUiState = CaptureButtonUiState.Enabled.Recording.LockedRecording
+        )
+        val stopVideoDesc = ApplicationProvider.getApplicationContext<Context>()
+            .getString(R.string.capture_button_stop_video_recording)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                Box(modifier = Modifier.size(windowSizeState.value)) {
+                    CaptureScaffold(
+                        captureUiState = { lockedRecordingState },
+                        surfaceRequest = null,
+                        captureController = captureController
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(COMPACT_CONTROLS_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertContentDescriptionEquals(stopVideoDesc)
+
+        // Resize COMPACT -> FOLDABLE
+        windowSizeState.value = DpSize(852.dp, 883.dp)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(END_SIDE_RAIL_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertContentDescriptionEquals(stopVideoDesc)
+        assertThat(lockUpdates).isEmpty()
+        assertThat(stopCount).isEqualTo(0)
+
+        // Resize FOLDABLE -> COMPACT
+        windowSizeState.value = DpSize(400.dp, 800.dp)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(COMPACT_CONTROLS_TAG).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertContentDescriptionEquals(stopVideoDesc)
+        assertThat(lockUpdates).isEmpty()
+        assertThat(stopCount).isEqualTo(0)
+
+        // Single click still stops the locked recording cleanly.
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+        assertThat(stopCount).isEqualTo(1)
     }
 }

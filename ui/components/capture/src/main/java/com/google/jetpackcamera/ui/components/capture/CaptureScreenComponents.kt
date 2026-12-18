@@ -20,6 +20,8 @@ import android.content.pm.ActivityInfo
 import android.icu.text.MessageFormat
 import android.os.Build
 import android.util.Log
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.DynamicRange as CXDynamicRange
@@ -53,23 +55,21 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -106,34 +106,47 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
@@ -156,6 +169,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState.Unavailable.findSelectableStateFor
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState.Unavailable.isCaptureModeSelectable
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlipLensUiState
 import com.google.jetpackcamera.ui.uistate.capture.FocusMeteringUiState
@@ -171,7 +185,13 @@ import kotlinx.coroutines.flow.onCompletion
 
 private const val TAG = "CaptureScreenComponents"
 private val LOADING_SPINNER_SIZE = 40.dp
+private const val LOADING_SPINNER_STATIC_PROGRESS = 0.75f
 private val ViewfinderCornerRadius = 16.dp
+private val ViewfinderMinTouchTargetSize = 48.dp
+
+@VisibleForTesting
+internal val PreviewBlinkAlphaProviderKey =
+    SemanticsPropertyKey<() -> Float>("PreviewBlinkAlphaProvider")
 
 private val SnackbarMinHeight = 48.dp
 private val SnackbarHorizontalMargin = 16.dp
@@ -637,7 +657,8 @@ fun AmplitudeToggleButton(
  * A toggle switch that allows the user to switch between image and video capture modes.
  *
  * This component visually represents the selected mode with distinct icons for photo and video.
- * It is only enabled when both capture modes are available to the camera. The track color is
+ * It is only enabled when both capture modes are available to the camera and
+ * [CaptureModeToggleUiState.Available.isEnabled] is `true`. The track color is
  * determined by [LocalCameraControlBackgroundStyle], so that the toggle remains legible when drawn
  * over the viewfinder.
  *
@@ -676,13 +697,15 @@ fun CaptureModeToggleButton(
     }
 
     val enabled =
-        uiState.isCaptureModeSelectable(CaptureMode.VIDEO_ONLY) &&
+        uiState.isEnabled &&
+            uiState.isCaptureModeSelectable(CaptureMode.VIDEO_ONLY) &&
             uiState.isCaptureModeSelectable(
                 CaptureMode.IMAGE_ONLY
             ) && uiState.selectedCaptureMode != CaptureMode.STANDARD
 
     val currentOnToggleWhenDisabled by rememberUpdatedState(onToggleWhenDisabled)
-    val disabledReason: DisableRationale? = if (!enabled) {
+    // A toggle that is disabled as a whole has no per-mode rationale to explain.
+    val disabledReason: DisableRationale? = if (!enabled && uiState.isEnabled) {
         (
             uiState.findSelectableStateFor(CaptureMode.VIDEO_ONLY) as?
                 SingleSelectableUiState.Disabled<CaptureMode>
@@ -854,6 +877,49 @@ private fun DetectWindowColorModeChanges(
 }
 
 /**
+ * Calculates the fitted viewfinder dimensions inside the available container bounds while
+ * preserving the target [aspectRatio] without cropping.
+ *
+ * When [useLandscapeAspectRatio] is `true` and [maxWidth] strictly exceeds [maxHeight], the
+ * landscape orientation of [aspectRatio] (e.g., 4:3 instead of 3:4) is used so wide containers
+ * frame horizontal camera output naturally. Otherwise, the portrait [AspectRatio.toFloat] ratio is
+ * preserved.
+ *
+ * @param maxWidth the maximum available container width.
+ * @param maxHeight the maximum available container height.
+ * @param aspectRatio the target [AspectRatio] for the preview.
+ * @param useLandscapeAspectRatio whether to orient [aspectRatio] horizontally when [maxWidth]
+ * exceeds [maxHeight].
+ * @return the fitted [DpSize], or [DpSize.Zero] if either bound is non-positive.
+ */
+@VisibleForTesting
+internal fun calculateViewfinderSize(
+    maxWidth: Dp,
+    maxHeight: Dp,
+    aspectRatio: AspectRatio,
+    useLandscapeAspectRatio: Boolean,
+    isPreviewLandscape: Boolean? = null
+): DpSize {
+    if (maxWidth <= 0.dp || maxHeight <= 0.dp) {
+        return DpSize.Zero
+    }
+    val maxAspectRatio: Float = maxWidth / maxHeight
+    val aspectRatioFloat: Float = when (isPreviewLandscape) {
+        true -> aspectRatio.toLandscapeFloat()
+        false -> aspectRatio.toFloat()
+        null -> if (useLandscapeAspectRatio && maxWidth > maxHeight) {
+            aspectRatio.toLandscapeFloat()
+        } else {
+            aspectRatio.toFloat()
+        }
+    }
+    val shouldUseMaxWidth = maxAspectRatio <= aspectRatioFloat
+    val width = if (shouldUseMaxWidth) maxWidth else maxHeight * aspectRatioFloat
+    val height = if (!shouldUseMaxWidth) maxHeight else maxWidth / aspectRatioFloat
+    return DpSize(width, height)
+}
+
+/**
  * A composable that displays the camera preview and handles user input gestures.
  *
  * This component is the core of the camera's UI, showing the live feed from the camera.
@@ -861,6 +927,9 @@ private fun DetectWindowColorModeChanges(
  * - **Single Tap:** Triggers a tap-to-focus event at the tapped location.
  * - **Double Tap:** Flips the camera between front and back lenses.
  * - **Pinch Gesture:** Scales the camera's zoom level.
+ *
+ * Assistive technologies and hardware keyboards can also focus the center of the viewfinder via
+ * its click semantics action or activation keys (`Enter`, `Space`, `DirectionCenter`).
  *
  * @param previewDisplayUiState the [PreviewDisplayUiState] for this component.
  * @param onTapToFocus the callback for tapping to focus.
@@ -870,6 +939,11 @@ private fun DetectWindowColorModeChanges(
  * @param surfaceRequest the [SurfaceRequest] for the preview.
  * @param focusMeteringUiState the [FocusMeteringUiState] for this component.
  * @param modifier the modifier for this component.
+ * @param contentAlignment the alignment of the fitted viewfinder within the available bounds.
+ * @param useLandscapeAspectRatio whether to orient the target [AspectRatio] horizontally
+ * (e.g., 4:3 instead of 3:4) when the available container width exceeds its height.
+ * @param showGrid whether to draw the composition grid selected in
+ * [PreviewDisplayUiState.gridType]. The grid is drawn only once the preview surface is available.
  */
 @Composable
 fun PreviewDisplay(
@@ -880,157 +954,307 @@ fun PreviewDisplay(
     onRequestWindowColorMode: (Int) -> Unit,
     surfaceRequest: SurfaceRequest?,
     focusMeteringUiState: FocusMeteringUiState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.TopCenter,
+    useLandscapeAspectRatio: Boolean = true,
+    showGrid: Boolean = true
 ) {
     val aspectRatio =
         (previewDisplayUiState.aspectRatioUiState as? AspectRatioUiState.Available)
             ?.selectedAspectRatio ?: AspectRatio.THREE_FOUR
 
-    @Suppress("DEPRECATION")
+    val currentOnTapToFocus by rememberUpdatedState(onTapToFocus)
+    val currentOnFlipCamera by rememberUpdatedState(onFlipCamera)
+    val currentOnScaleZoom by rememberUpdatedState(onScaleZoom)
+
     val transformableState = rememberTransformableState(
-        onTransformation = { pinchZoomChange, _, _ ->
-            onScaleZoom(pinchZoomChange)
+        onTransformation = { _, pinchZoomChange, _, _ ->
+            currentOnScaleZoom(pinchZoomChange)
         }
     )
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .background(Color.Black),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        val maxAspectRatio: Float = maxWidth / maxHeight
-        // Orient the preview frame to match the camera output (and ViewPort crop). Fall back to
-        // the window shape only when the camera output orientation is not yet known.
-        val isPreviewLandscape = previewDisplayUiState.isPreviewLandscape ?: (maxWidth > maxHeight)
-        val aspectRatioFloat: Float = if (isPreviewLandscape) {
-            aspectRatio.toLandscapeFloat()
-        } else {
-            aspectRatio.toFloat()
-        }
-        val layoutSolution = LocalCameraLayoutSolution.current
-        val solvedBand = if (maxHeight > maxWidth && !isPreviewLandscape) {
-            layoutSolution?.viewfinderBandFor(aspectRatioFloat)
-        } else {
-            null
-        }
-        val shouldUseMaxWidth = maxAspectRatio <= aspectRatioFloat
-        val width = if (solvedBand != null || shouldUseMaxWidth) {
-            maxWidth
-        } else {
-            maxHeight * aspectRatioFloat
-        }
-        val height = solvedBand?.height
-            ?: if (!shouldUseMaxWidth) maxHeight else maxWidth / aspectRatioFloat
-        val topOffset = solvedBand?.top ?: 0.dp
-        var imageVisible by remember { mutableStateOf(true) }
-        val targetBoundsState = LocalOverlapTargetBounds.current
+    val layoutSolution = LocalCameraLayoutSolution.current
+    var imageVisible by remember { mutableStateOf(true) }
+    val targetBoundsState = LocalOverlapTargetBounds.current
 
-        val disableAnimations = LocalDisableAnimations.current
-        val imageAlpha: Float by animateFloatAsState(
-            targetValue = if (imageVisible) 1f else 0f,
-            animationSpec = if (disableAnimations) {
-                snap()
-            } else {
-                tween(
-                    durationMillis = (BLINK_TIME / 2).toInt(),
-                    easing = LinearEasing
-                )
-            },
-            label = ""
-        )
+    val disableAnimations = LocalDisableAnimations.current
+    val currentDisableAnimations by rememberUpdatedState(disableAnimations)
+    val imageAlphaState = animateFloatAsState(
+        targetValue = if (imageVisible || disableAnimations) 1f else 0f,
+        animationSpec = if (disableAnimations) {
+            snap()
+        } else {
+            tween(
+                durationMillis = (BLINK_TIME / 2).toInt(),
+                easing = LinearEasing
+            )
+        },
+        label = "PreviewBlinkAlpha"
+    )
+    val blinkAlphaProvider = remember { { imageAlphaState.value } }
+    val viewfinderShape = remember { RoundedCornerShape(ViewfinderCornerRadius) }
 
-        LaunchedEffect(previewDisplayUiState.lastBlinkTimeStamp) {
-            if (previewDisplayUiState.lastBlinkTimeStamp != 0L) {
-                imageVisible = false
+    LaunchedEffect(disableAnimations) {
+        if (disableAnimations) {
+            imageVisible = true
+        }
+    }
+
+    LaunchedEffect(previewDisplayUiState.lastBlinkTimeStamp) {
+        if (previewDisplayUiState.lastBlinkTimeStamp != 0L && !currentDisableAnimations) {
+            imageVisible = false
+            try {
                 delay(BLINK_TIME)
+            } finally {
                 imageVisible = true
             }
         }
+    }
 
-        Box(
-            modifier = Modifier
-                .padding(top = topOffset)
-                // Reports the top edge of the visible frame to CaptureScaffoldLayout, which anchors
-                // viewfinder-relative content to it.
-                .layout { measurable, frameConstraints ->
-                    val placeable = measurable.measure(frameConstraints)
-                    layout(
-                        placeable.width,
-                        placeable.height,
-                        alignmentLines = mapOf(ViewfinderTopLine to 0)
-                    ) {
-                        placeable.place(0, 0)
-                    }
-                }
-                .testTag(PREVIEW_DISPLAY)
-                .onGloballyPositioned { coordinates ->
-                    val bounds = coordinates.boundsInWindow()
-                    if (targetBoundsState.value != bounds) {
-                        targetBoundsState.value = bounds
-                    }
-                }
-                .width(width)
-                .height(height)
-                .transformable(state = transformableState)
-                .alpha(imageAlpha)
-                .clip(RoundedCornerShape(ViewfinderCornerRadius))
-        ) {
-            if (surfaceRequest != null) {
-                val implementationMode = when {
-                    Build.VERSION.SDK_INT > 24 -> ImplementationMode.EXTERNAL
-                    else -> ImplementationMode.EMBEDDED
-                }
-
-                DetectWindowColorModeChanges(
-                    surfaceRequest = surfaceRequest,
-                    implementationMode = implementationMode,
-                    onRequestWindowColorMode = onRequestWindowColorMode
-                )
-
-                val coordinateTransformer = remember { MutableCoordinateTransformer() }
-                val viewfinderDescription =
-                    stringResource(R.string.camera_viewfinder_content_description)
-                CameraXViewfinder(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .semantics { contentDescription = viewfinderDescription }
-                        .pointerInput(onFlipCamera) {
-                            detectTapGestures(
-                                onDoubleTap = { offset ->
-                                    // double tap to flip camera
-                                    Log.d(TAG, "onDoubleTap $offset")
-                                    onFlipCamera()
-                                },
-                                onTap = {
-                                    with(coordinateTransformer) {
-                                        val surfaceCoords = it.transform()
-                                        Log.d(
-                                            "TAG",
-                                            "onTapToFocus: " +
-                                                "input{$it} -> surface{$surfaceCoords}"
-                                        )
-                                        onTapToFocus(surfaceCoords.x, surfaceCoords.y)
-                                    }
-                                }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = contentAlignment
+    ) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(
+                modifier = Modifier
+                    // Reports the top edge of the visible frame to CaptureScaffoldLayout, which
+                    // anchors viewfinder-relative content to it.
+                    .layout { measurable, constraints ->
+                        val maxWidth = constraints.maxWidth.toDp()
+                        val maxHeight = constraints.maxHeight.toDp()
+                        val isPreviewLandscape = previewDisplayUiState.isPreviewLandscape
+                        val solvedBand = if (maxHeight > maxWidth && isPreviewLandscape != true) {
+                            layoutSolution?.viewfinderBandFor(aspectRatio.toFloat())
+                        } else {
+                            null
+                        }
+                        val topOffsetPx = (solvedBand?.top ?: 0.dp).roundToPx()
+                            .coerceIn(0, constraints.maxHeight)
+                        val size = if (solvedBand != null) {
+                            DpSize(maxWidth, solvedBand.height)
+                        } else {
+                            calculateViewfinderSize(
+                                maxWidth = maxWidth,
+                                maxHeight = maxHeight,
+                                aspectRatio = aspectRatio,
+                                useLandscapeAspectRatio = useLandscapeAspectRatio,
+                                isPreviewLandscape = isPreviewLandscape
                             )
-                        },
-                    surfaceRequest = surfaceRequest,
-                    implementationMode = implementationMode,
-                    coordinateTransformer = coordinateTransformer
-                )
-                FocusMeteringIndicator(
-                    focusMeteringUiState = focusMeteringUiState,
-                    coordinateTransformer = coordinateTransformer
-                )
-            } else {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center).size(LOADING_SPINNER_SIZE),
-                    color = Color.White
-                )
+                        }
+                        val widthPx = size.width.roundToPx().coerceIn(0, constraints.maxWidth)
+                        val heightPx = size.height.roundToPx()
+                            .coerceIn(0, (constraints.maxHeight - topOffsetPx).coerceAtLeast(0))
+                        val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx))
+                        val totalHeight =
+                            (topOffsetPx + placeable.height).coerceAtMost(constraints.maxHeight)
+                        layout(
+                            width = placeable.width,
+                            height = totalHeight,
+                            alignmentLines = mapOf(ViewfinderTopLine to topOffsetPx)
+                        ) {
+                            placeable.place(0, topOffsetPx)
+                        }
+                    }
+                    .testTag(PREVIEW_DISPLAY)
+                    .semantics {
+                        this[PreviewBlinkAlphaProviderKey] = blinkAlphaProvider
+                    }
+                    .onGloballyPositioned { coordinates ->
+                        val bounds = coordinates.boundsInWindow()
+                        if (targetBoundsState.value != bounds) {
+                            targetBoundsState.value = bounds
+                        }
+                    }
+                    .transformable(state = transformableState)
+                    .graphicsLayer {
+                        alpha = imageAlphaState.value
+                        shape = viewfinderShape
+                        clip = true
+                    }
+            ) {
+                if (surfaceRequest != null) {
+                    val implementationMode = when {
+                        Build.VERSION.SDK_INT > 24 -> ImplementationMode.EXTERNAL
+                        else -> ImplementationMode.EMBEDDED
+                    }
+
+                    DetectWindowColorModeChanges(
+                        surfaceRequest = surfaceRequest,
+                        implementationMode = implementationMode,
+                        onRequestWindowColorMode = onRequestWindowColorMode
+                    )
+
+                    val coordinateTransformer = remember { MutableCoordinateTransformer() }
+                    var viewfinderSize by remember { mutableStateOf(IntSize.Zero) }
+                    val minTouchTargetPx = with(LocalDensity.current) {
+                        ViewfinderMinTouchTargetSize.roundToPx()
+                    }
+                    val hasInteractiveBounds = viewfinderSize.width >= minTouchTargetPx &&
+                        viewfinderSize.height >= minTouchTargetPx
+                    val viewfinderDescription =
+                        stringResource(R.string.camera_viewfinder_content_description)
+                    val focusActionLabel =
+                        stringResource(R.string.preview_tap_to_focus_action_label)
+                    val focusAtViewfinderOffset: (Offset) -> Unit = { offset ->
+                        with(coordinateTransformer) {
+                            val surfaceCoords = offset.transform()
+                            Log.d(
+                                TAG,
+                                "onTapToFocus: input{$offset} -> surface{$surfaceCoords}"
+                            )
+                            currentOnTapToFocus(surfaceCoords.x, surfaceCoords.y)
+                        }
+                    }
+                    val triggerCenterFocus: () -> Boolean = {
+                        if (viewfinderSize.width > 0 && viewfinderSize.height > 0) {
+                            focusAtViewfinderOffset(
+                                Offset(
+                                    viewfinderSize.width / 2f,
+                                    viewfinderSize.height / 2f
+                                )
+                            )
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    CameraXViewfinder(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .onSizeChanged { viewfinderSize = it }
+                            .semantics {
+                                contentDescription = viewfinderDescription
+                                if (hasInteractiveBounds) {
+                                    onClick(label = focusActionLabel) { triggerCenterFocus() }
+                                }
+                            }
+                            .onKeyEvent { event ->
+                                val isActivationKey = event.key == Key.Enter ||
+                                    event.key == Key.NumPadEnter ||
+                                    event.key == Key.DirectionCenter ||
+                                    event.key == Key.Spacebar
+                                if (hasInteractiveBounds && isActivationKey) {
+                                    when (event.type) {
+                                        KeyEventType.KeyUp -> triggerCenterFocus()
+                                        KeyEventType.KeyDown -> true
+                                        else -> false
+                                    }
+                                } else {
+                                    false
+                                }
+                            }
+                            .focusable(enabled = hasInteractiveBounds)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onDoubleTap = { offset ->
+                                        // double tap to flip camera
+                                        Log.d(TAG, "onDoubleTap $offset")
+                                        currentOnFlipCamera()
+                                    },
+                                    onTap = { offset ->
+                                        focusAtViewfinderOffset(offset)
+                                    }
+                                )
+                            },
+                        surfaceRequest = surfaceRequest,
+                        implementationMode = implementationMode,
+                        coordinateTransformer = coordinateTransformer
+                    )
+                    GridOverlay(
+                        gridType = visibleGridType(previewDisplayUiState.gridType, showGrid),
+                        modifier = Modifier.matchParentSize()
+                    )
+                    FocusMeteringIndicator(
+                        focusMeteringUiState = focusMeteringUiState,
+                        coordinateTransformer = coordinateTransformer
+                    )
+                } else {
+                    val loadingDescription = stringResource(R.string.camera_not_ready)
+                    val indicatorModifier = Modifier
+                        .align(Alignment.Center)
+                        .size(LOADING_SPINNER_SIZE)
+                        .clearAndSetSemantics {
+                            contentDescription = loadingDescription
+                            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                        }
+                    if (disableAnimations) {
+                        CircularProgressIndicator(
+                            progress = { LOADING_SPINNER_STATIC_PROGRESS },
+                            modifier = indicatorModifier,
+                            color = Color.White,
+                            trackColor = Color.Transparent
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = indicatorModifier,
+                            color = Color.White
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun PreviewDisplaySample(
+    aspectRatio: AspectRatio = AspectRatio.THREE_FOUR,
+    contentAlignment: Alignment = Alignment.TopCenter,
+    useLandscapeAspectRatio: Boolean = false
+) {
+    MaterialTheme(colorScheme = darkColorScheme()) {
+        PreviewDisplay(
+            previewDisplayUiState = PreviewDisplayUiState(
+                aspectRatioUiState = AspectRatioUiState.Available(
+                    selectedAspectRatio = aspectRatio,
+                    availableAspectRatios = listOf(
+                        SingleSelectableUiState.SelectableUi(aspectRatio)
+                    )
+                )
+            ),
+            onTapToFocus = { _, _ -> },
+            onFlipCamera = {},
+            onScaleZoom = {},
+            onRequestWindowColorMode = {},
+            surfaceRequest = null,
+            focusMeteringUiState = FocusMeteringUiState.Unspecified,
+            contentAlignment = contentAlignment,
+            useLandscapeAspectRatio = useLandscapeAspectRatio
+        )
+    }
+}
+
+@Preview(name = "Tablet 1280x800 Centered 4:3 Pillarbox", widthDp = 1280, heightDp = 800)
+@Composable
+private fun PreviewDisplayTabletPillarboxPreview() {
+    PreviewDisplaySample(
+        aspectRatio = AspectRatio.THREE_FOUR,
+        contentAlignment = Alignment.Center,
+        useLandscapeAspectRatio = true
+    )
+}
+
+@Preview(name = "Phone 412x915 Top-Aligned 3:4", widthDp = 412, heightDp = 915)
+@Composable
+private fun PreviewDisplayPhoneTopAlignedPreview() {
+    PreviewDisplaySample(
+        aspectRatio = AspectRatio.THREE_FOUR,
+        contentAlignment = Alignment.TopCenter,
+        useLandscapeAspectRatio = false
+    )
+}
+
+@Preview(name = "PreviewDisplay RTL", locale = "ar", widthDp = 412, heightDp = 915)
+@Composable
+private fun PreviewDisplayRtlPreview() {
+    PreviewDisplaySample(
+        aspectRatio = AspectRatio.THREE_FOUR,
+        contentAlignment = Alignment.TopCenter,
+        useLandscapeAspectRatio = false
+    )
 }
 
 /**
@@ -1053,6 +1277,11 @@ fun PreviewDisplay(
  * @param onLockVideoRecording callback to lock the video recording for hands-free operation.
  * @param diameter the diameter of the capture button ring; see [CaptureButtonDefaults] for the
  *   standard, medium, and mini sizes.
+ * @param useLockSwitch whether to show and enable the drag-to-lock switch UI and gesture during
+ *   press-and-hold video recording. When `false`, the button renders only the capture ring and
+ *   nucleus without the drag-to-lock track; [CaptureMode.VIDEO_ONLY] tap-to-record and
+ *   accessibility long-click actions continue to use hands-free locked recording so recording can
+ *   still be stopped with a tap.
  */
 @Composable
 fun CaptureButton(
@@ -1063,23 +1292,26 @@ fun CaptureButton(
     onStartVideoRecording: () -> Unit = {},
     onStopVideoRecording: () -> Unit = {},
     onLockVideoRecording: (Boolean) -> Unit = {},
-    diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current)
+    diameter: Dp = CaptureButtonDefaults.diameterFor(LocalControlSize.current),
+    useLockSwitch: Boolean = true
 ) {
     val context = LocalContext.current
+    // Gestures can outlive a recomposition; check the latest state, not the one at press time.
+    val currentUiState by rememberUpdatedState(captureButtonUiState)
 
     CaptureButton(
         modifier = modifier.testTag(CAPTURE_BUTTON),
         onIncrementZoom = onIncrementZoom,
         onImageCapture = {
-            if (captureButtonUiState is CaptureButtonUiState.Enabled &&
-                captureButtonUiState.isEnabled
+            if (currentUiState is CaptureButtonUiState.Enabled &&
+                currentUiState.isEnabled
             ) {
                 onCaptureImage(context.contentResolver)
             }
         },
         onStartRecording = {
-            if (captureButtonUiState is CaptureButtonUiState.Enabled &&
-                captureButtonUiState.isEnabled
+            if (currentUiState is CaptureButtonUiState.Enabled &&
+                currentUiState.isEnabled
             ) {
                 onStartVideoRecording()
             }
@@ -1089,6 +1321,7 @@ fun CaptureButton(
         },
         captureButtonUiState = captureButtonUiState,
         captureButtonSize = diameter.value,
+        useLockSwitch = useLockSwitch,
         onLockVideoRecording = onLockVideoRecording
     )
 }
@@ -1126,7 +1359,8 @@ object CaptureButtonDefaults {
 /**
  * A composable that displays an icon indicating the current video stabilization mode.
  *
- * The icon is only visible when a stabilization mode other than 'OFF' is actively being applied.
+ * The icon is visible when a stabilization mode is actively being applied, or when the user has
+ * turned stabilization off.
  *
  * @param stabilizationUiState the [StabilizationUiState] for this component.
  * @param modifier the modifier for this component.
@@ -1134,76 +1368,99 @@ object CaptureButtonDefaults {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StabilizationIcon(stabilizationUiState: StabilizationUiState, modifier: Modifier = Modifier) {
-    val activeState = (stabilizationUiState as? StabilizationUiState.Enabled)?.takeIf {
-        it.active && it.stabilizationMode != StabilizationMode.OFF
+    val visibleResources = stabilizationUiState
+        .takeUnless { it is StabilizationUiState.Enabled && !it.active }
+        ?.indicatorResources()
+    val displayedResources = rememberLastNonNull(visibleResources)
+    IndicatorPillIcon(
+        visible = visibleResources != null,
+        modifier = modifier
+    ) {
+        if (displayedResources != null) {
+            Icon(
+                modifier = Modifier
+                    .size(IconButtonDefaults.smallIconSize)
+                    .testTag(STABILIZATION_TAG),
+                painter = painterResource(displayedResources.iconRes),
+                contentDescription = stringResource(displayedResources.descriptionRes)
+            )
+        }
     }
+}
+
+/** The icon and content description of the stabilization indicator. */
+private data class StabilizationIndicatorResources(
+    @DrawableRes val iconRes: Int,
+    @StringRes val descriptionRes: Int
+)
+
+/** Returns the indicator resources for this state, or null if no indicator is shown. */
+private fun StabilizationUiState.indicatorResources(): StabilizationIndicatorResources? =
+    when (this) {
+        StabilizationUiState.Disabled -> null
+
+        StabilizationUiState.Off -> StabilizationIndicatorResources(
+            R.drawable.ic_video_stable_off,
+            R.string.stabilization_icon_description_off
+        )
+
+        is StabilizationUiState.Auto -> when (stabilizationMode) {
+            StabilizationMode.ON -> StabilizationIndicatorResources(
+                R.drawable.video_stable_auto_filled_icon,
+                R.string.stabilization_icon_description_auto_preview_and_video
+            )
+
+            StabilizationMode.OPTICAL -> StabilizationIndicatorResources(
+                R.drawable.video_stable_ois_auto_filled_icon,
+                R.string.stabilization_icon_description_auto_optical
+            )
+
+            else -> null
+        }
+
+        is StabilizationUiState.Specific -> when (stabilizationMode) {
+            StabilizationMode.ON -> StabilizationIndicatorResources(
+                R.drawable.ic_video_stable,
+                R.string.stabilization_icon_description_preview_and_video
+            )
+
+            StabilizationMode.HIGH_QUALITY -> StabilizationIndicatorResources(
+                R.drawable.video_stable_hq_filled_icon,
+                R.string.stabilization_icon_description_video_only
+            )
+
+            StabilizationMode.OPTICAL -> StabilizationIndicatorResources(
+                R.drawable.video_stable_ois_filled_icon,
+                R.string.stabilization_icon_description_optical
+            )
+
+            else -> null
+        }
+    }
+
+/**
+ * A composable that displays the indicator icon of the active default capture sub-mode in the
+ * indicator row.
+ *
+ * @param captureSubModeIndicatorUiState the [CaptureSubModeIndicatorUiState] for this component.
+ * @param modifier the modifier for this component.
+ */
+@Composable
+fun CaptureSubModeIndicatorIcon(
+    captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState,
+    modifier: Modifier = Modifier
+) {
+    val activeState = captureSubModeIndicatorUiState as? CaptureSubModeIndicatorUiState.Shown
     val displayedState = rememberLastNonNull(activeState)
     IndicatorPillIcon(
         visible = activeState != null,
-        modifier = modifier
+        modifier = modifier.testTag(CAPTURE_SUB_MODE_INDICATOR)
     ) {
         if (displayedState != null) {
             Icon(
                 modifier = Modifier.size(IconButtonDefaults.smallIconSize),
-                painter = when (displayedState) {
-                    is StabilizationUiState.Specific ->
-                        when (displayedState.stabilizationMode) {
-                            StabilizationMode.AUTO ->
-                                throw IllegalStateException(
-                                    "AUTO is not a specific StabilizationUiState."
-                                )
-
-                            StabilizationMode.HIGH_QUALITY ->
-                                painterResource(R.drawable.video_stable_hq_filled_icon)
-
-                            StabilizationMode.OPTICAL ->
-                                painterResource(R.drawable.video_stable_ois_filled_icon)
-
-                            StabilizationMode.ON ->
-                                painterResource(R.drawable.ic_video_stable)
-
-                            else ->
-                                TODO(
-                                    "Cannot retrieve icon for unimplemented " +
-                                        "stabilization mode:" +
-                                        "${displayedState.stabilizationMode}"
-                                )
-                        }
-
-                    is StabilizationUiState.Auto -> {
-                        when (displayedState.stabilizationMode) {
-                            StabilizationMode.ON ->
-                                painterResource(R.drawable.video_stable_auto_filled_icon)
-
-                            StabilizationMode.OPTICAL ->
-                                painterResource(R.drawable.video_stable_ois_auto_filled_icon)
-
-                            else ->
-                                TODO(
-                                    "Auto stabilization not yet implemented for " +
-                                        "${displayedState.stabilizationMode}, " +
-                                        "unable to retrieve icon."
-                                )
-                        }
-                    }
-                },
-                contentDescription = when (displayedState.stabilizationMode) {
-                    StabilizationMode.AUTO ->
-                        stringResource(R.string.stabilization_icon_description_auto)
-
-                    StabilizationMode.ON ->
-                        stringResource(
-                            R.string.stabilization_icon_description_preview_and_video
-                        )
-
-                    StabilizationMode.HIGH_QUALITY ->
-                        stringResource(R.string.stabilization_icon_description_video_only)
-
-                    StabilizationMode.OPTICAL ->
-                        stringResource(R.string.stabilization_icon_description_optical)
-
-                    else -> null
-                }
+                painter = painterResource(displayedState.iconResId),
+                contentDescription = stringResource(displayedState.contentDescriptionResId)
             )
         }
     }
@@ -1442,6 +1699,7 @@ internal fun <T : Any> rememberLastNonNull(value: T?): T? {
  * A button that allows the user to flip between the front and rear cameras.
  *
  * This button is only visible and enabled if the device has more than one camera lens available.
+ * It is also disabled while [FlipLensUiState.Available.isEnabled] is `false`.
  *
  * @param enabled the enabled condition for this component.
  * @param flipLensUiState the [FlipLensUiState] for this component.
@@ -1488,7 +1746,7 @@ fun FlipCameraButton(
         FilledIconButton(
             modifier = modifier.size(56.dp),
             onClick = onClick,
-            enabled = enabled,
+            enabled = enabled && flipLensUiState.isEnabled,
             shape = RoundedCornerShape(12.dp),
             colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = backgroundStyle.containerColor,

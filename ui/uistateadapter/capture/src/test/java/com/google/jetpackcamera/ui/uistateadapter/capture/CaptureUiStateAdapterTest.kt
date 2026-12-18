@@ -25,12 +25,16 @@ import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeDescriptor
 import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeIndicator
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.Illuminant
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
+import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.model.CameraConstraints
 import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
@@ -41,10 +45,14 @@ import com.google.jetpackcamera.settings.model.SettingConfig
 import com.google.jetpackcamera.settings.model.TYPICAL_SYSTEM_CONSTRAINTS
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.HdrUiState
+import com.google.jetpackcamera.ui.uistate.capture.StabilizationUiState
 import com.google.jetpackcamera.ui.uistate.capture.TrackedCaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
@@ -54,6 +62,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -136,6 +145,25 @@ internal class CaptureUiStateAdapterTest {
 
         val firstState = uiStateFlow.first()
         assertThat(firstState).isInstanceOf(CaptureUiState.Ready::class.java)
+    }
+
+    @Test
+    fun captureUiState_gridTypeUpdate_emitsGridTypeInPreviewDisplayUiState() = runTest {
+        val uiStateFlow = createCaptureUiStateFlow()
+        val states = mutableListOf<CaptureUiState>()
+        backgroundScope.launch {
+            uiStateFlow.collect { states.add(it) }
+        }
+
+        runCurrent()
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.gridType)
+            .isEqualTo(GridType.NONE)
+
+        trackedCaptureUiState.update { it.copy(gridType = GridType.FOUR_BY_FOUR) }
+        runCurrent()
+
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.gridType)
+            .isEqualTo(GridType.FOUR_BY_FOUR)
     }
 
     @Test
@@ -234,6 +262,43 @@ internal class CaptureUiStateAdapterTest {
         val quickSettings = state.quickSettingsUiState as QuickSettingsUiState.Available
         assertThat(quickSettings.captureModeUiState).isEqualTo(CaptureModeUiState.Unavailable)
         assertThat(state.captureModeToggleUiState).isEqualTo(CaptureModeToggleUiState.Unavailable)
+    }
+
+    @Test
+    fun captureUiState_stabilizationOff_emitsOff() = runTest {
+        setStabilizationOffOnLensThatCanStabilize()
+
+        val state = assertIsReady(createCaptureUiStateFlow(cameraFeaturePolicy = null).first())
+
+        assertThat(state.stabilizationUiState).isEqualTo(StabilizationUiState.Off)
+    }
+
+    @Test
+    fun captureUiState_stabilizationOffAndHiddenByPolicy_emitsDisabled() = runTest {
+        setStabilizationOffOnLensThatCanStabilize()
+        val policy = defaultPolicy.copy(
+            stabilizationMode = SettingConfig(StabilizationMode.OFF, OptionVisibility.Hidden)
+        )
+
+        val state = assertIsReady(createCaptureUiStateFlow(cameraFeaturePolicy = policy).first())
+
+        assertThat(state.stabilizationUiState).isEqualTo(StabilizationUiState.Disabled)
+    }
+
+    private suspend fun setStabilizationOffOnLensThatCanStabilize() {
+        cameraSystem.setSystemConstraints(
+            TYPICAL_SYSTEM_CONSTRAINTS.copy(
+                perLensConstraints = TYPICAL_SYSTEM_CONSTRAINTS.perLensConstraints.mapValues {
+                    it.value.copy(
+                        supportedStabilizationModes = setOf(
+                            StabilizationMode.OFF,
+                            StabilizationMode.ON
+                        )
+                    )
+                }
+            )
+        )
+        cameraSystem.setStabilizationMode(StabilizationMode.OFF)
     }
 
     @Test
@@ -374,6 +439,104 @@ internal class CaptureUiStateAdapterTest {
         assertThat(state.aspectRatioUiState).isEqualTo(AspectRatioUiState.Unavailable)
     }
 
+    @Test
+    fun captureUiState_noActiveSubMode_hasNoCaptureButtonIcon() = runTest {
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(captureButtonIcon(state)).isNull()
+    }
+
+    @Test
+    fun captureUiState_selectedSubMode_showsIndicatorOnCaptureButton() = runTest {
+        setActiveSubMode(subModePolicy = CameraFeaturePolicy())
+
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(captureButtonIcon(state)).isEqualTo(TEST_SUB_MODE_BUTTON_ICON)
+    }
+
+    @Test
+    fun captureUiState_defaultOverrideActive_hasNoCaptureButtonIcon() = runTest {
+        setActiveSubMode(
+            subModePolicy = CameraFeaturePolicy(),
+            selectedSubModeId = CaptureSubModeId.DEFAULT
+        )
+
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(captureButtonIcon(state)).isNull()
+    }
+
+    @Test
+    fun captureUiState_noActiveSubMode_hidesTopBarIndicator() = runTest {
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState)
+            .isEqualTo(CaptureSubModeIndicatorUiState.Hidden)
+    }
+
+    @Test
+    fun captureUiState_selectedSubMode_hidesTopBarIndicator() = runTest {
+        setActiveSubMode(subModePolicy = CameraFeaturePolicy())
+
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState)
+            .isEqualTo(CaptureSubModeIndicatorUiState.Hidden)
+    }
+
+    @Test
+    fun captureUiState_defaultOverrideActive_showsTopBarIndicator() = runTest {
+        setActiveSubMode(
+            subModePolicy = CameraFeaturePolicy(),
+            selectedSubModeId = CaptureSubModeId.DEFAULT
+        )
+
+        val state = assertIsReady(createCaptureUiStateFlow().first())
+
+        assertThat(state.captureSubModeIndicatorUiState).isEqualTo(
+            CaptureSubModeIndicatorUiState.Shown(
+                iconResId = TEST_SUB_MODE_INDICATOR.iconResId,
+                contentDescriptionResId = TEST_SUB_MODE_INDICATOR.contentDescriptionResId
+            )
+        )
+    }
+
+    @Test
+    fun captureUiState_defaultOverrideReportsVariant_forwardsVariantIconToCaptureButton() =
+        runTest {
+            setActiveSubMode(
+                subModePolicy = CameraFeaturePolicy(),
+                selectedSubModeId = CaptureSubModeId.DEFAULT,
+                indicator = TEST_SUB_MODE_INDICATOR.copy(
+                    variants = mapOf(TEST_VARIANT_ID to TEST_VARIANT_INDICATOR)
+                )
+            )
+            val states = mutableListOf<CaptureUiState>()
+            backgroundScope.launch { createCaptureUiStateFlow().collect { states.add(it) } }
+
+            runCurrent()
+            assertThat(captureButtonIcon(assertIsReady(states.last()))).isNull()
+
+            cameraSystem.setCurrentCameraState(
+                CameraState(activeCaptureSubModeVariant = TEST_VARIANT_ID)
+            )
+            runCurrent()
+            assertThat(captureButtonIcon(assertIsReady(states.last()))).isEqualTo(
+                CaptureButtonIconUiState(
+                    iconResId = TEST_VARIANT_INDICATOR.iconResId,
+                    descriptionResId = TEST_VARIANT_INDICATOR.contentDescriptionResId
+                )
+            )
+
+            cameraSystem.setCurrentCameraState(CameraState(activeCaptureSubModeVariant = null))
+            runCurrent()
+            assertThat(captureButtonIcon(assertIsReady(states.last()))).isNull()
+        }
+
+    private fun captureButtonIcon(state: CaptureUiState.Ready): CaptureButtonIconUiState? =
+        (state.captureButtonUiState as CaptureButtonUiState.Enabled.Idle).icon
+
     /**
      * Registers a test sub-mode with [subModePolicy] and makes it the active sub-mode.
      *
@@ -382,7 +545,8 @@ internal class CaptureUiStateAdapterTest {
      */
     private suspend fun setActiveSubMode(
         subModePolicy: CameraFeaturePolicy,
-        selectedSubModeId: CaptureSubModeId = TEST_SUB_MODE_ID
+        selectedSubModeId: CaptureSubModeId = TEST_SUB_MODE_ID,
+        indicator: CaptureSubModeIndicator = TEST_SUB_MODE_INDICATOR
     ) {
         cameraSystem.setSystemConstraints(
             TYPICAL_SYSTEM_CONSTRAINTS.copy(
@@ -391,7 +555,8 @@ internal class CaptureUiStateAdapterTest {
                         id = TEST_SUB_MODE_ID,
                         parentCaptureMode = CaptureMode.IMAGE_ONLY,
                         labelResId = 0,
-                        quickSettingsTitleResId = SUB_MODE_QUICK_SETTINGS_TITLE_RES_ID
+                        quickSettingsTitleResId = SUB_MODE_QUICK_SETTINGS_TITLE_RES_ID,
+                        indicator = indicator
                     )
                 ),
                 captureSubModePolicies = mapOf(TEST_SUB_MODE_ID to subModePolicy)
@@ -462,5 +627,18 @@ internal class CaptureUiStateAdapterTest {
     private companion object {
         val TEST_SUB_MODE_ID = CaptureSubModeId("test_sub_mode")
         const val SUB_MODE_QUICK_SETTINGS_TITLE_RES_ID = 2001
+        val TEST_SUB_MODE_INDICATOR = CaptureSubModeIndicator(
+            iconResId = 3001,
+            contentDescriptionResId = 3002
+        )
+        val TEST_SUB_MODE_BUTTON_ICON = CaptureButtonIconUiState(
+            iconResId = TEST_SUB_MODE_INDICATOR.iconResId,
+            descriptionResId = TEST_SUB_MODE_INDICATOR.contentDescriptionResId
+        )
+        val TEST_VARIANT_ID = CaptureSubModeVariantId("test_variant")
+        val TEST_VARIANT_INDICATOR = CaptureSubModeIndicator(
+            iconResId = 3003,
+            contentDescriptionResId = 3004
+        )
     }
 }
