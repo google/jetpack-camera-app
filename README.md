@@ -79,14 +79,21 @@ Some builds use a different form:
   `<major>.<minor>.0-unknown` and version code 1.
 * Builds with uncommitted changes append `+modified`, for example `1.0.393+modified`.
 
+Each build also has a build ID that records where and how it was built, in the form
+`<version>-<origin>-<environment>-<id>-<type>`. For example, `1.0.393-GH-CI-run:12345678901-dbg`
+identifies a debug build produced by GitHub Actions run 12345678901, and
+`1.0.393+modified-GH-LOCAL-sha:1215633f+dirty-dbg` identifies a local debug build of commit
+`1215633f` with uncommitted changes. The build ID uses `-` only as a separator, so a `-` within the
+version is written as `_`, for example `1.0.0_pr.662-GH-CI-run:12345678901-dbg`.
+
+The build ID is written to logcat when the app starts (tag `BuildInfo`), and the version name
+can be read with `adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
+
 When reporting an issue, include the build information of the app:
 
 1. Open **Settings** and select **Version** in the **About** section.
 2. Select **Copy build info** and paste the copied text into the report. It contains the build ID,
    the commit, the CameraX version, and the device and Android version.
-
-The version name of an installed build can also be read with
-`adb shell dumpsys package com.google.jetpackcamera | grep versionName`.
 
 # Features ✨🧰✨
 
