@@ -15,6 +15,7 @@
  */
 package com.google.jetpackcamera.ui.uistate.capture
 
+import android.util.Range
 import com.google.jetpackcamera.model.LensFacing
 
 /**
@@ -45,6 +46,7 @@ sealed interface ZoomControlUiState {
      * @param primaryZoomRatio The current zoom ratio of the primary camera.
      * @param primarySettingZoomRatio The target zoom ratio that has been set and is being applied.
      * @param animatingToValue The target zoom ratio for an ongoing animation.
+     * @param primaryZoomRange The full supported zoom range for the primary camera, if known.
      */
     data class Enabled(
         val zoomLevels: List<Float>,
@@ -52,7 +54,8 @@ sealed interface ZoomControlUiState {
         val initialZoomRatio: Float? = null,
         val primaryZoomRatio: Float? = null,
         val primarySettingZoomRatio: Float? = null,
-        val animatingToValue: Float? = null
+        val animatingToValue: Float? = null,
+        val primaryZoomRange: Range<Float>? = null
     ) : ZoomControlUiState
 
     companion object
