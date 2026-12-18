@@ -457,6 +457,47 @@ class PreviewViewModelTest {
     }
 
     @Test
+    fun defaultSubModeOverrideError_doesNotEnqueueSnackbar() = runTest(StandardTestDispatcher()) {
+        startCameraUntilRunning()
+
+        cameraSystem.setCurrentCameraState(
+            CameraState(
+                captureSubModeState = CaptureSubModeState.Error(
+                    subModeId = CaptureSubModeId("auto"),
+                    error = IllegalStateException("Extension failed to bind"),
+                    isDefaultOverride = true
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        assertThat(previewViewModel.snackBarUiState.value.snackBarQueue).isEmpty()
+    }
+
+    @Test
+    fun selectedSubModeError_afterSettingsRevertToDefault_enqueuesErrorSnackbar() =
+        runTest(StandardTestDispatcher()) {
+            startCameraUntilRunning()
+            // The camera system may already have reverted the selection to DEFAULT by the time
+            // the error is collected, so the error itself must say it wasn't a default override.
+            cameraSystem.setCaptureSubMode(CaptureSubModeId.DEFAULT)
+
+            cameraSystem.setCurrentCameraState(
+                CameraState(
+                    captureSubModeState = CaptureSubModeState.Error(
+                        subModeId = CaptureSubModeId("auto"),
+                        error = IllegalStateException("Extension failed to bind"),
+                        isDefaultOverride = false
+                    )
+                )
+            )
+            advanceUntilIdle()
+
+            val snackbarToShow = previewViewModel.snackBarUiState.value.snackBarQueue.peek()
+            assertThat(snackbarToShow?.cookie).startsWith("CaptureSubMode-")
+        }
+
+    @Test
     fun locationUpdates_withLocationProviderPresent_triggersUpdates() =
         runTest(StandardTestDispatcher()) {
             val fakeLocation = FakeLocationProvider()

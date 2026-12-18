@@ -56,6 +56,13 @@ const val DIALOG_LOCATION_PERMISSION_RATIONALE_TAG = "dialog_location_permission
 const val BTN_LOCATION_PERMISSION_DIALOG_CONFIRM_TAG = "btn_location_permission_dialog_confirm_tag"
 const val BTN_LOCATION_PERMISSION_DIALOG_CANCEL_TAG = "btn_location_permission_dialog_cancel_tag"
 const val TEXT_SETTING_APP_VERSION_TAG = "text_setting_app_version_tag"
+const val BTN_OPEN_BUILD_INFO_TAG = "btn_open_build_info_tag"
+
+// Build information page
+const val CONTAINER_BUILD_INFO_PAGE_TAG = "container_build_info_page_tag"
+const val TEXT_BUILD_INFO_VERSION_TAG = "text_build_info_version_tag"
+const val TEXT_BUILD_INFO_CANONICAL_ID_TAG = "text_build_info_canonical_id_tag"
+const val BTN_COPY_BUILD_INFO_TAG = "btn_copy_build_info_tag"
 
 // Flash Mode
 const val BTN_OPEN_DIALOG_SETTING_FLASH_TAG = "btn_open_dialog_setting_flash_tag"

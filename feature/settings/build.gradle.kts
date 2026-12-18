@@ -118,6 +118,12 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
 
+    // Compose - Back handling for the build information page
+    implementation(libs.androidx.activity.compose)
+
+    // Build information
+    implementation(project(":core:buildinfo"))
+
     // Accompanist - Permissions
     implementation(libs.accompanist.permissions)
 

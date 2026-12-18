@@ -20,10 +20,13 @@ import androidx.camera.core.CameraInfo
 import androidx.camera.lifecycle.ProcessCameraProvider
 import com.google.jetpackcamera.core.camera.DEFAULT_MAX_IN_FLIGHT_CAPTURES
 import com.google.jetpackcamera.model.CaptureSubModeDescriptor
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.CameraFeaturePolicy
 import com.google.jetpackcamera.settings.model.CameraSystemConstraints
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * SPI implemented by optional capture sub-mode modules (such as Night Mode or Concurrent Camera).
@@ -65,6 +68,18 @@ interface CaptureSubModeProvider {
      */
     val featurePolicy: CameraFeaturePolicy
         get() = CameraFeaturePolicy()
+
+    /**
+     * Reports the variant that this sub-mode is running in, for sub-modes that switch between
+     * variants on their own, such as the Auto camera extension switching to Night in low light.
+     *
+     * The camera session collects the returned flow while it runs with this sub-mode and exposes
+     * the latest value as `CameraState.activeCaptureSubModeVariant`. Emit `null` while no specific
+     * variant is reported. The default implementation never reports a variant.
+     *
+     * @param cameraInfo The [CameraInfo] of the camera bound for this sub-mode.
+     */
+    fun activeVariant(cameraInfo: CameraInfo): Flow<CaptureSubModeVariantId?> = flowOf(null)
 
     /**
      * Returns true if this sub-mode is supported on the given [cameraInfo] / [cameraProvider].
