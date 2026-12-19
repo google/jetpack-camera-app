@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 The Android Open Source Project
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="sequentially">
+  <objectAnimator
+      android:propertyName="pathData"
+      android:valueFrom="M44.950,39.300 C44.950,38.278 45.778,37.450 46.800,37.450 C47.822,37.450 48.650,38.278 48.650,39.300 C48.650,40.322 47.822,41.150 46.800,41.150 C45.778,41.150 44.950,40.322 44.950,39.300 Z"
+      android:valueTo="M44.950,39.300 C44.950,38.278 45.778,37.450 46.800,37.450 C47.822,37.450 48.650,38.278 48.650,39.300 C48.650,40.322 47.822,41.150 46.800,41.150 C45.778,41.150 44.950,40.322 44.950,39.300 Z"
+      android:duration="225"
+      android:valueType="pathType"/>
+  <objectAnimator
+      android:propertyName="pathData"
+      android:valueFrom="M44.950,39.300 C44.950,38.278 45.778,37.450 46.800,37.450 C47.822,37.450 48.650,38.278 48.650,39.300 C48.650,40.322 47.822,41.150 46.800,41.150 C45.778,41.150 44.950,40.322 44.950,39.300 Z"
+      android:valueTo="M44.450,39.850 C44.750,38.000 45.700,37.520 46.800,37.520 C47.900,37.520 48.850,38.000 49.150,39.850 C48.550,40.100 47.980,38.780 46.800,38.780 C45.620,38.780 45.050,40.100 44.450,39.850 Z"
+      android:duration="210"
+      android:valueType="pathType"
+      android:interpolator="@android:interpolator/fast_out_slow_in"/>
+  <objectAnimator
+      android:propertyName="pathData"
+      android:valueFrom="M44.450,39.850 C44.750,38.000 45.700,37.520 46.800,37.520 C47.900,37.520 48.850,38.000 49.150,39.850 C48.550,40.100 47.980,38.780 46.800,38.780 C45.620,38.780 45.050,40.100 44.450,39.850 Z"
+      android:valueTo="M44.450,39.850 C44.750,38.000 45.700,37.520 46.800,37.520 C47.900,37.520 48.850,38.000 49.150,39.850 C48.550,40.100 47.980,38.780 46.800,38.780 C45.620,38.780 45.050,40.100 44.450,39.850 Z"
+      android:duration="300"
+      android:valueType="pathType"/>
+  <objectAnimator
+      android:propertyName="pathData"
+      android:valueFrom="M44.450,39.850 C44.750,38.000 45.700,37.520 46.800,37.520 C47.900,37.520 48.850,38.000 49.150,39.850 C48.550,40.100 47.980,38.780 46.800,38.780 C45.620,38.780 45.050,40.100 44.450,39.850 Z"
+      android:valueTo="M44.950,39.300 C44.950,38.278 45.778,37.450 46.800,37.450 C47.822,37.450 48.650,38.278 48.650,39.300 C48.650,40.322 47.822,41.150 46.800,41.150 C45.778,41.150 44.950,40.322 44.950,39.300 Z"
+      android:duration="255"
+      android:valueType="pathType"
+      android:interpolator="@android:interpolator/fast_out_slow_in"/>
+  <objectAnimator
+      android:propertyName="pathData"
+      android:valueFrom="M44.950,39.300 C44.950,38.278 45.778,37.450 46.800,37.450 C47.822,37.450 48.650,38.278 48.650,39.300 C48.650,40.322 47.822,41.150 46.800,41.150 C45.778,41.150 44.950,40.322 44.950,39.300 Z"
+      android:valueTo="M44.950,39.300 C44.950,38.278 45.778,37.450 46.800,37.450 C47.822,37.450 48.650,38.278 48.650,39.300 C48.650,40.322 47.822,41.150 46.800,41.150 C45.778,41.150 44.950,40.322 44.950,39.300 Z"
+      android:duration="360"
+      android:valueType="pathType"/>
+</set>
