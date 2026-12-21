@@ -596,11 +596,11 @@ private fun ZoomBarItem(
         accessibleZoomLabel
     )
     val onClickLabel = stringResource(R.string.zoom_stop_click_label, accessibleZoomLabel)
+    val currentRatioText = remember(displayTenths, locale) {
+        formatZoomDecimal(tenths = displayTenths, keepLeadingZero = true, locale = locale)
+    }
     val pinchedStateDescription = if (isSelected && !isExactStopSelected) {
-        stringResource(
-            R.string.zoom_stop_current_ratio_state_description,
-            formatZoomDecimal(tenths = displayTenths, keepLeadingZero = true, locale = locale)
-        )
+        stringResource(R.string.zoom_stop_current_ratio_state_description, currentRatioText)
     } else {
         null
     }
