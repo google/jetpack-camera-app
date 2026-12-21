@@ -1,5 +1,5 @@
 <!--
-  - Copyright (C) 2025 The Android Open Source Project
+  - Copyright (C) 2026 The Android Open Source Project
   -
   - Licensed under the Apache License, Version 2.0 (the "License");
   - you may not use this file except in compliance with the License.
@@ -14,95 +14,181 @@
   - limitations under the License.
   -->
 <svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108">
-    <defs>
-        <!-- Gradients for Flames -->
-        <radialGradient id="leftFlameGlow" cx="68.25" cy="139" r="13" gradientUnits="userSpaceOnUse">
-            <stop offset="0.2" stop-color="#FFFF8D" stop-opacity="1"/>
-            <stop offset="0.8" stop-color="#FFFFEB" stop-opacity="0"/>
-        </radialGradient>
-        <radialGradient id="rightFlameGlow" cx="123.75" cy="139" r="13" gradientUnits="userSpaceOnUse">
-            <stop offset="0.2" stop-color="#FFFF8D" stop-opacity="1"/>
-            <stop offset="0.8" stop-color="#FFFFEB" stop-opacity="0"/>
-        </radialGradient>
+  <defs>
+    <linearGradient id="headGrad" x1="54" y1="31.5" x2="54" y2="47.0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#45E28B"/>
+      <stop offset="0.55" stop-color="#32CD74"/>
+      <stop offset="1" stop-color="#22B460"/>
+    </linearGradient>
+    <linearGradient id="headTopSheen" x1="54" y1="31.5" x2="54" y2="37.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A8FFD0" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#45E28B" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bodyGrad" x1="54" y1="45.8" x2="54" y2="68.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3FE085"/>
+      <stop offset="0.5" stop-color="#30C870"/>
+      <stop offset="1" stop-color="#22A85B"/>
+    </linearGradient>
+    <linearGradient id="bodyTopRim" x1="54" y1="45.8" x2="54" y2="48.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9EFFC9" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#3FE085" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bodyBotShade" x1="54" y1="64.5" x2="54" y2="68.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#116637" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0E5A30" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="boosterLeftGrad" x1="27.8" y1="44" x2="39.3" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4CC2FF"/>
+      <stop offset="0.38" stop-color="#2F95F6"/>
+      <stop offset="0.78" stop-color="#2268E6"/>
+      <stop offset="1" stop-color="#194CC0"/>
+    </linearGradient>
+    <linearGradient id="boosterRightGrad" x1="80.2" y1="44" x2="68.7" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4CC2FF"/>
+      <stop offset="0.38" stop-color="#2F95F6"/>
+      <stop offset="0.78" stop-color="#2268E6"/>
+      <stop offset="1" stop-color="#194CC0"/>
+    </linearGradient>
+    <linearGradient id="boosterNoseSheenL" x1="29.6" y1="41.4" x2="34.2" y2="50.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C2EEFF" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#4CC2FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="boosterNoseSheenR" x1="78.4" y1="41.4" x2="73.8" y2="50.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C2EEFF" stop-opacity="0.62"/>
+      <stop offset="1" stop-color="#4CC2FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="boosterBotShade" x1="54" y1="66.2" x2="54" y2="70.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#103699" stop-opacity="0"/>
+      <stop offset="1" stop-color="#0C2A7A" stop-opacity="0.52"/>
+    </linearGradient>
+    <clipPath id="leftBoosterClip">
+      <path d="M27.9,50.8 C27.9,44.2 30.5,40.3 33.6,40.3 C36.7,40.3 39.3,44.2 39.3,50.8 V67.4 C39.3,68.9 38.1,70.0 36.6,70.0 H30.6 C29.1,70.0 27.9,68.9 27.9,67.4 Z"/>
+    </clipPath>
+    <clipPath id="rightBoosterClip">
+      <path d="M68.7,50.8 C68.7,44.2 71.3,40.3 74.4,40.3 C77.5,40.3 80.1,44.2 80.1,50.8 V67.4 C80.1,68.9 78.9,70.0 77.4,70.0 H71.4 C69.9,70.0 68.7,68.9 68.7,67.4 Z"/>
+    </clipPath>
+    <radialGradient id="flameGlowL" cx="33.6" cy="74.4" r="8.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFBB28" stop-opacity="0.48"/>
+      <stop offset="0.52" stop-color="#FF8C14" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FF7800" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="flameGlowR" cx="74.4" cy="74.4" r="8.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFBB28" stop-opacity="0.48"/>
+      <stop offset="0.52" stop-color="#FF8C14" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FF7800" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="flameOuterGrad" x1="54" y1="69.8" x2="54" y2="79.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD43B"/>
+      <stop offset="0.55" stop-color="#FFA514"/>
+      <stop offset="1" stop-color="#E86E04"/>
+    </linearGradient>
+    <linearGradient id="flameInnerGrad" x1="54" y1="70.0" x2="54" y2="76.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFBE0"/>
+      <stop offset="0.55" stop-color="#FFEC78"/>
+      <stop offset="1" stop-color="#FFC12B"/>
+    </linearGradient>
+    <radialGradient id="lensDropShadow" cx="54" cy="58.4" r="15.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0.72" stop-color="#051F14" stop-opacity="0.48"/>
+      <stop offset="0.90" stop-color="#051F14" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#051F14" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bezelGrad" x1="54" y1="42.8" x2="54" y2="70.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#EDFFF6"/>
+      <stop offset="0.55" stop-color="#D4F9E7"/>
+      <stop offset="1" stop-color="#B4ECD3"/>
+    </linearGradient>
+    <linearGradient id="bezelInnerEdge" x1="54" y1="44.8" x2="54" y2="68.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9BDAC0"/>
+      <stop offset="1" stop-color="#F2FFF8"/>
+    </linearGradient>
+    <radialGradient id="lensCavityGrad" cx="54" cy="56.7" r="11.6" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0A0E14"/>
+      <stop offset="0.52" stop-color="#0F161F"/>
+      <stop offset="0.82" stop-color="#192530"/>
+      <stop offset="1" stop-color="#0B1118"/>
+    </radialGradient>
+    <radialGradient id="lensCoatingTeal" cx="49.5" cy="52.2" r="9.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#48B39C" stop-opacity="0.48"/>
+      <stop offset="0.48" stop-color="#276E67" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#122B30" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lensCoatingBot" cx="59.0" cy="61.8" r="7.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#357CA8" stop-opacity="0.26"/>
+      <stop offset="1" stop-color="#122233" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lensRing1Grad" x1="45" y1="47.5" x2="63" y2="65.8" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#538D85" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#233742" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#3A5B6B" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="lensRing2Grad" x1="47.5" y1="50" x2="60.5" y2="63.5" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#508985" stop-opacity="0.86"/>
+      <stop offset="0.5" stop-color="#1C2934" stop-opacity="0.68"/>
+      <stop offset="1" stop-color="#345363" stop-opacity="0.74"/>
+    </linearGradient>
+    <linearGradient id="glassSheenGrad" x1="45.5" y1="48.0" x2="57.8" y2="60.2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#C8FFF2" stop-opacity="0.34"/>
+      <stop offset="0.55" stop-color="#7EE2D0" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#42A59B" stop-opacity="0.02"/>
+    </linearGradient>
+    <clipPath id="lensGlassClip">
+      <circle cx="54" cy="56.7" r="10.2"/>
+    </clipPath>
+    <clipPath id="bodyClip">
+      <rect x="36.2" y="45.8" width="35.6" height="22.7" rx="4.4" ry="4.4"/>
+    </clipPath>
+  </defs>
 
-        <!-- Gradients for Shadows -->
-        <linearGradient id="shadowGradient1" x1="95.5486" y1="109.0486" x2="120.0699" y2="128.5699" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stop-color="#000000" stop-opacity="0.4"/>
-            <stop offset="1" stop-color="#000000" stop-opacity="0.1"/>
-        </linearGradient>
-        <linearGradient id="shadowGradient2" x1="95.5486" y1="107.5486" x2="120.0699" y2="127.0699" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stop-color="#000000" stop-opacity="0.4"/>
-            <stop offset="1" stop-color="#000000" stop-opacity="0.1"/>
-        </linearGradient>
+  <circle cx="33.6" cy="74.4" r="8.2" fill="url(#flameGlowL)"/>
+  <circle cx="74.4" cy="74.4" r="8.2" fill="url(#flameGlowR)"/>
+  <path d="M29.9,69.6 C29.0,73.5 30.5,76.7 33.6,79.2 C36.7,76.7 38.2,73.5 37.3,69.6 Z" fill="url(#flameOuterGrad)"/>
+  <path d="M31.3,69.8 C30.8,72.4 31.8,74.5 33.6,76.2 C35.4,74.5 36.4,72.4 35.9,69.8 Z" fill="url(#flameInnerGrad)"/>
+  <path d="M70.7,69.6 C69.8,73.5 71.3,76.7 74.4,79.2 C77.5,76.7 79.0,73.5 78.1,69.6 Z" fill="url(#flameOuterGrad)"/>
+  <path d="M72.1,69.8 C71.6,72.4 72.6,74.5 74.4,76.2 C76.2,74.5 77.2,72.4 76.7,69.8 Z" fill="url(#flameInnerGrad)"/>
 
-        <!-- Clip Paths -->
-        <clipPath id="clipBooster">
-            <path d="M 111.5,104 a 12.25,20 0 0,1 24.5,0 L 134,135 a 2,2 0 0,1 -2,2 h -16.5 a 2,2 0 0,1 -2,-2 L 111.5,104 Z"/>
-        </clipPath>
-        <clipPath id="clipCameraBody">
-            <path d="M70,95.14 A26,26 0 0,1 122,95.14 Z M70,96.14v31.85c0,3.31 2.69,6 6,6h40c3.31,0 6,-2.69 6,-6V96.14H70z"/>
-        </clipPath>
-    </defs>
+  <path d="M27.9,50.8 C27.9,44.2 30.5,40.3 33.6,40.3 C36.7,40.3 39.3,44.2 39.3,50.8 V67.4 C39.3,68.9 38.1,70.0 36.6,70.0 H30.6 C29.1,70.0 27.9,68.9 27.9,67.4 Z" fill="url(#boosterLeftGrad)"/>
+  <g clip-path="url(#leftBoosterClip)">
+    <path d="M29.3,50.4 C29.4,45.2 31.1,42.0 33.3,41.6 C32.0,43.5 31.3,46.6 31.1,50.4 Z" fill="url(#boosterNoseSheenL)"/>
+    <path d="M27.6,49.4 Q33.6,50.3 39.6,49.4" stroke="#1544AB" stroke-opacity="0.46" stroke-width="0.65" fill="none"/>
+    <path d="M27.6,50.0 Q33.6,50.9 39.6,50.0" stroke="#9EE0FF" stroke-opacity="0.48" stroke-width="0.55" fill="none"/>
+    <rect x="27.5" y="66.2" width="12.2" height="4.0" fill="url(#boosterBotShade)"/>
+    <rect x="35.3" y="45.8" width="10.0" height="22.7" rx="4.4" ry="4.4" fill="#0F2D7A" fill-opacity="0.22"/>
+  </g>
+  <path d="M68.7,50.8 C68.7,44.2 71.3,40.3 74.4,40.3 C77.5,40.3 80.1,44.2 80.1,50.8 V67.4 C80.1,68.9 78.9,70.0 77.4,70.0 H71.4 C69.9,70.0 68.7,68.9 68.7,67.4 Z" fill="url(#boosterRightGrad)"/>
+  <g clip-path="url(#rightBoosterClip)">
+    <path d="M78.7,50.4 C78.6,45.2 76.9,42.0 74.7,41.6 C76.0,43.5 76.7,46.6 76.9,50.4 Z" fill="url(#boosterNoseSheenR)"/>
+    <path d="M68.4,49.4 Q74.4,50.3 80.4,49.4" stroke="#1544AB" stroke-opacity="0.46" stroke-width="0.65" fill="none"/>
+    <path d="M68.4,50.0 Q74.4,50.9 80.4,50.0" stroke="#9EE0FF" stroke-opacity="0.48" stroke-width="0.55" fill="none"/>
+    <rect x="68.3" y="66.2" width="12.2" height="4.0" fill="url(#boosterBotShade)"/>
+    <rect x="62.7" y="45.8" width="10.0" height="22.7" rx="4.4" ry="4.4" fill="#0F2D7A" fill-opacity="0.22"/>
+  </g>
 
-    <g transform="translate(-5.52, -13.58) scale(0.62, 0.62)">
-        <!-- Left Flame -->
-        <path d="M68.25,128 C 54.25,136, 58.25,148, 68.25,154 C 78.25,148, 74.25,136, 68.25,128 Z" fill="#FF9800"/>
-        <path d="M68.25,126 C 54.25,134, 58.25,146, 68.25,152 C 78.25,146, 74.25,134, 68.25,126 Z" fill="url(#leftFlameGlow)"/>
-        <!-- Right Flame -->
-        <path d="M123.75,128 C 117.75,136, 113.75,148, 123.75,154 C 133.75,148, 137.75,136, 123.75,128 Z" fill="#FF9800"/>
-        <path d="M123.75,126 C 117.75,134, 113.75,146, 123.75,152 C 133.75,146, 137.75,134, 123.75,126 Z" fill="url(#rightFlameGlow)"/>
-        <!-- Left Booster -->
-        <path d="M 80.5,104 a 12.25,20 0 0,0 -24.5,0 L 58,135 a 2,2 0 0,0 2,2 h 16.5 a 2,2 0 0,0 2,-2 L 80.5,104 Z" fill="#4285F4" stroke="#4285F4" stroke-width="4" stroke-linejoin="round"/>
-        <!-- Right Booster -->
-        <path d="M 111.5,104 a 12.25,20 0 0,1 24.5,0 L 134,135 a 2,2 0 0,1 -2,2 h -16.5 a 2,2 0 0,1 -2,-2 L 111.5,104 Z" fill="#4285F4" stroke="#4285F4" stroke-width="4" stroke-linejoin="round"/>
-        <!-- Left Booster Highlight -->
-        <g transform="translate(0, -1.0)">
-            <path d="M58,94.5 A12.25,20 0 0,1 70,84.2 L70,90.2 A9.25,20 0 0,0 58,100.5 Z" fill="#A8C5FF"/>
-        </g>
-        <!-- Right Booster Highlight -->
-        <g transform="translate(0, -1.0)">
-            <path d="M113.5,94.5 A12.25,20 0 0,1 125.5,84.2 L125.5,90.2 A9.25,20 0 0,0 113.5,100.5 Z" fill="#A8C5FF"/>
-        </g>
-        <!-- Left Booster Shadow -->
-        <path d="M 59,138 C 60,139, 76.5,139, 77.5,138 L 77.5,139 C 76.5,140, 60,140, 59,139 Z" fill="#2A56C6"/>
-        <!-- Right Booster Shadow -->
-        <path d="M 115,138 C 116,139, 132.5,139, 133.5,138 L 133.5,139 C 132.5,140, 116,140, 115,139 Z" fill="#2A56C6"/>
-        <!-- Lens Shadow on Booster -->
-        <g clip-path="url(#clipBooster)">
-            <g transform="scale(1.1, 1.1) translate(-9.6, -6.8)">
-                <path d="M136,117.5l-20.81,-19.99c-2.25,-2.18 -5.86,-2.1 -8.01,0.18l-22.61,23.97c-2.04,2.16 -2.05,5.52 -0.03,7.7L96,141.5c0,0 0,0 0,0h34l0,0c3.4,0 6,-2.76 6,-6.01" fill="url(#shadowGradient1)"/>
-            </g>
-        </g>
-        <!-- Camera Top -->
-        <path d="M70,95.14 A26,26 0 0,1 122,95.14 Z" fill="#3DDC84"/>
-        <!-- Head Highlight -->
-        <path d="M76,82 A22,22 0 0,1 116,82 L116,84 A24,24 0 0,0 76,84 Z" fill="#A1FFC2"/>
-        <!-- Left Antennae -->
-        <path d="M83,72.62 l-4.34,-7.52" stroke="#3DDC84" stroke-width="4.0" stroke-linecap="round"/>
-        <!-- Right Antennae -->
-        <path d="M109,72.62 l4.34,-7.52" stroke="#3DDC84" stroke-width="4.0" stroke-linecap="round"/>
-        <!-- Left Eye -->
-        <circle cx="83.26" cy="84.7" r="3.3" fill="#000000"/>
-        <!-- Right Eye -->
-        <circle cx="108.74" cy="84.7" r="3.3" fill="#000000"/>
-        <!-- Camera Bottom -->
-        <path d="M70,96.14v31.85c0,3.31 2.69,6 6,6h40c3.31,0 6,-2.69 6,-6V96.14H70z" fill="#3DDC84"/>
-        <!-- Camera Body Bottom Shadow -->
-        <path d="M116,132.99H76c-3.31,0 -6,-2.69 -6,-6v1c0,3.31 2.69,6 6,6h40c3.31,0 6,-2.69 6,-6v-1C122,130.3 119.31,132.99 116,132.99z" fill="#1E8E53"/>
-        <!-- Thick gap line -->
-        <line x1="70" y1="95.64" x2="122" y2="95.64" stroke="#000000" stroke-width="3.0"/>
-        <!-- Lens Shadow -->
-        <g clip-path="url(#clipCameraBody)">
-            <g transform="scale(1.1, 1.1) translate(-9.6, -6.8)">
-                <path d="M136,116l-20.81,-19.99c-2.25,-2.18 -5.86,-2.1 -8.01,0.18l-22.61,23.97c-2.04,2.16 -2.05,5.52 -0.03,7.7L96,140c0,0 0,0 0,0h34l0,0c3.4,0 6,-2.76 6,-6.01" fill="url(#shadowGradient2)"/>
-            </g>
-        </g>
-        <!-- Lens and Ring -->
-        <g transform="scale(1.1, 1.1) translate(-9.6, -6.8)">
-            <circle cx="96" cy="108" r="22" fill="#E9FFE8"/>
-            <path d="M76.95,119 A 22,22 0 0 0 115.05,119 A 23.5,23.5 0 0 1 76.95,119 Z" fill="#000000" fill-opacity="0.25"/>
-            <path d="M80.5,104 A 16,16 0 0 1 111.5,104 A 15.75,15.75 0 0 0 80.5,104 Z" fill="#000000" fill-opacity="0.25"/>
-            <circle cx="96" cy="108" r="16" fill="#000000"/>
-        </g>
-    </g>
+  <path d="M47.4,34.4 L44.4,29.0" stroke="#36D67B" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M60.6,34.4 L63.6,29.0" stroke="#36D67B" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M39.4,45.2 C39.4,37.1 45.9,31.5 54.0,31.5 C62.1,31.5 68.6,37.1 68.6,45.2 L68.6,47.2 L39.4,47.2 Z" fill="url(#headGrad)"/>
+  <path d="M42.2,40.4 C44.2,35.4 48.7,32.4 54.0,32.4 C59.3,32.4 63.8,35.4 65.8,40.4 C63.0,36.6 58.8,34.2 54.0,34.2 C49.2,34.2 45.0,36.6 42.2,40.4 Z" fill="url(#headTopSheen)"/>
+  <circle cx="46.8" cy="39.3" r="1.85" fill="#141E2B"/>
+  <circle cx="61.2" cy="39.3" r="1.85" fill="#141E2B"/>
+  <rect x="39.8" y="44.8" width="28.4" height="1.4" fill="#0D4226" fill-opacity="0.58"/>
+
+  <rect x="36.2" y="45.8" width="35.6" height="22.7" rx="4.4" ry="4.4" fill="url(#bodyGrad)"/>
+  <g clip-path="url(#bodyClip)">
+    <rect x="36.2" y="45.8" width="35.6" height="3.2" fill="url(#bodyTopRim)"/>
+    <rect x="36.2" y="64.5" width="35.6" height="4.0" fill="url(#bodyBotShade)"/>
+    <circle cx="54" cy="58.4" r="15.8" fill="url(#lensDropShadow)"/>
+  </g>
+
+  <circle cx="54" cy="56.7" r="13.8" fill="url(#bezelGrad)"/>
+  <circle cx="54" cy="56.7" r="12.0" fill="url(#bezelInnerEdge)"/>
+  <circle cx="54" cy="56.7" r="11.5" fill="url(#lensCavityGrad)"/>
+  <circle cx="54" cy="56.7" r="10.0" fill="none" stroke="url(#lensRing1Grad)" stroke-width="0.95"/>
+  <circle cx="54" cy="56.7" r="8.2" fill="#141E27" fill-opacity="0.72"/>
+  <circle cx="54" cy="56.7" r="6.0" fill="#0B1017"/>
+  <circle cx="54" cy="56.7" r="5.6" fill="none" stroke="#2D5258" stroke-opacity="0.45" stroke-width="0.5"/>
+  <circle cx="54" cy="56.7" r="7.85" fill="none" stroke="url(#lensRing2Grad)" stroke-width="0.88"/>
+  <g clip-path="url(#lensGlassClip)">
+    <circle cx="49.5" cy="52.2" r="9.8" fill="url(#lensCoatingTeal)"/>
+    <circle cx="59.0" cy="61.8" r="7.5" fill="url(#lensCoatingBot)"/>
+    <path d="M41.5,63.2 L60.5,44.2 L42.0,44.2 Z" fill="url(#glassSheenGrad)"/>
+  </g>
 </svg>

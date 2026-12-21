@@ -22,7 +22,9 @@ import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureChromeVisibility
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeIndicatorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureSubModeUiState
 import com.google.jetpackcamera.ui.uistate.capture.ElapsedTimeUiState
 import com.google.jetpackcamera.ui.uistate.capture.FlashModeUiState
@@ -60,6 +62,8 @@ sealed interface CaptureUiState {
      * @property externalCaptureMode The external capture mode used by the intent that launched the camera. Default is [ExternalCaptureMode.Standard].
      * @property captureModeToggleUiState The UI state for the photo/video toggle.
      * @property captureSubModeUiState The UI state for the capture sub-mode selector carousel.
+     * @property captureSubModeIndicatorUiState The UI state for the active default capture
+     * sub-mode's top-bar indicator icon.
      * @property sessionFirstFrameTimestamp The timestamp of the first frame of the current camera session.
      * @property debugUiState The UI state for the debug overlay.
      * @property stabilizationUiState The UI state for the video stabilization setting.
@@ -74,6 +78,11 @@ sealed interface CaptureUiState {
      * @property hdrUiState The UI state for the HDR setting.
      * @property focusMeteringUiState The UI state for focus and metering.
      * @property cameraErrorUiState The UI state for camera errors.
+     * @property isQuickSettingsButtonEnabled Whether the user can open Quick Settings. When
+     * `false`, the Quick Settings button is shown disabled and an open Quick Settings surface is
+     * closed.
+     * @property chromeVisibility Which groups of controls are shown. Hidden groups fade out and
+     * stop accepting input.
      */
     data class Ready(
         val videoRecordingState: VideoRecordingState = VideoRecordingState.Inactive(),
@@ -88,6 +97,8 @@ sealed interface CaptureUiState {
             CaptureModeToggleUiState.Unavailable,
         val captureSubModeUiState: CaptureSubModeUiState =
             CaptureSubModeUiState.Unavailable,
+        val captureSubModeIndicatorUiState: CaptureSubModeIndicatorUiState =
+            CaptureSubModeIndicatorUiState.Hidden,
         val sessionFirstFrameTimestamp: Long = 0L,
         val stabilizationUiState: StabilizationUiState = StabilizationUiState.Disabled,
         val flashModeUiState: FlashModeUiState = FlashModeUiState.Unavailable,
@@ -101,7 +112,9 @@ sealed interface CaptureUiState {
         val hdrUiState: HdrUiState = HdrUiState.Unavailable,
         val focusMeteringUiState: FocusMeteringUiState = FocusMeteringUiState.Unspecified,
         val screenFlashUiState: ScreenFlashUiState = ScreenFlashUiState(),
-        val cameraErrorUiState: CameraErrorUiState = CameraErrorUiState.Hidden
+        val cameraErrorUiState: CameraErrorUiState = CameraErrorUiState.Hidden,
+        val isQuickSettingsButtonEnabled: Boolean = true,
+        val chromeVisibility: CaptureChromeVisibility = CaptureChromeVisibility()
     ) : CaptureUiState
 
     companion object

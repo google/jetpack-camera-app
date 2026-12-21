@@ -36,6 +36,7 @@ import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.SaveMode
@@ -387,6 +388,55 @@ class PreviewViewModelTest {
         }
 
     @Test
+    fun defaultGridType_propagatesToPreviewDisplayUiState() = runTest(StandardTestDispatcher()) {
+        previewViewModel = PreviewViewModel(
+            cameraSystemRepository = cameraSystemRepository,
+            settingsRepository = FakeSettingsRepository(
+                CameraAppSettings(gridType = GridType.THREE_BY_THREE)
+            ),
+            mediaRepository = FakeMediaRepository(),
+            locationProvider = java.util.Optional.empty(),
+            savedStateHandle = SavedStateHandle(),
+            defaultSaveMode = SaveMode.Immediate,
+            cameraFeaturePolicy = defaultTestPolicy
+        )
+        startCameraUntilRunning()
+
+        assertThat(
+            assertIsReady(previewViewModel.captureUiState.value)
+                .previewDisplayUiState.gridType
+        ).isEqualTo(GridType.THREE_BY_THREE)
+    }
+
+    @Test
+    fun gridTypeChangedInSettings_updatesPreviewDisplayUiState() =
+        runTest(StandardTestDispatcher()) {
+            val settingsRepository = FakeSettingsRepository()
+            previewViewModel = PreviewViewModel(
+                cameraSystemRepository = cameraSystemRepository,
+                settingsRepository = settingsRepository,
+                mediaRepository = FakeMediaRepository(),
+                locationProvider = java.util.Optional.empty(),
+                savedStateHandle = SavedStateHandle(),
+                defaultSaveMode = SaveMode.Immediate,
+                cameraFeaturePolicy = defaultTestPolicy
+            )
+            startCameraUntilRunning()
+            assertThat(
+                assertIsReady(previewViewModel.captureUiState.value)
+                    .previewDisplayUiState.gridType
+            ).isEqualTo(GridType.NONE)
+
+            settingsRepository.updateGridType(GridType.GOLDEN_RATIO)
+            advanceUntilIdle()
+
+            assertThat(
+                assertIsReady(previewViewModel.captureUiState.value)
+                    .previewDisplayUiState.gridType
+            ).isEqualTo(GridType.GOLDEN_RATIO)
+        }
+
+    @Test
     fun captureSubModeStateError_enqueuesErrorSnackbar() = runTest(StandardTestDispatcher()) {
         startCameraUntilRunning()
 
@@ -405,6 +455,47 @@ class PreviewViewModelTest {
         assertThat(snackbarToShow?.isError).isTrue()
         assertThat(snackbarToShow?.cookie).startsWith("CaptureSubMode-")
     }
+
+    @Test
+    fun defaultSubModeOverrideError_doesNotEnqueueSnackbar() = runTest(StandardTestDispatcher()) {
+        startCameraUntilRunning()
+
+        cameraSystem.setCurrentCameraState(
+            CameraState(
+                captureSubModeState = CaptureSubModeState.Error(
+                    subModeId = CaptureSubModeId("auto"),
+                    error = IllegalStateException("Extension failed to bind"),
+                    isDefaultOverride = true
+                )
+            )
+        )
+        advanceUntilIdle()
+
+        assertThat(previewViewModel.snackBarUiState.value.snackBarQueue).isEmpty()
+    }
+
+    @Test
+    fun selectedSubModeError_afterSettingsRevertToDefault_enqueuesErrorSnackbar() =
+        runTest(StandardTestDispatcher()) {
+            startCameraUntilRunning()
+            // The camera system may already have reverted the selection to DEFAULT by the time
+            // the error is collected, so the error itself must say it wasn't a default override.
+            cameraSystem.setCaptureSubMode(CaptureSubModeId.DEFAULT)
+
+            cameraSystem.setCurrentCameraState(
+                CameraState(
+                    captureSubModeState = CaptureSubModeState.Error(
+                        subModeId = CaptureSubModeId("auto"),
+                        error = IllegalStateException("Extension failed to bind"),
+                        isDefaultOverride = false
+                    )
+                )
+            )
+            advanceUntilIdle()
+
+            val snackbarToShow = previewViewModel.snackBarUiState.value.snackBarQueue.peek()
+            assertThat(snackbarToShow?.cookie).startsWith("CaptureSubMode-")
+        }
 
     @Test
     fun locationUpdates_withLocationProviderPresent_triggersUpdates() =

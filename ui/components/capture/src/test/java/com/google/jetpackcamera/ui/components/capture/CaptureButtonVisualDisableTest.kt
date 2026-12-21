@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,13 +48,13 @@ class CaptureButtonVisualDisableTest {
     fun disabledWithoutDebounce_isVisuallyDisabledWithoutWaiting() {
         setContentWithManualClock()
 
-        composeTestRule.runOnIdle {
-            uiState = CaptureButtonUiState.Enabled.Idle(
+        applyUiState(
+            CaptureButtonUiState.Enabled.Idle(
                 captureMode = CaptureMode.IMAGE_ONLY,
                 isEnabled = false,
                 debounceVisualDisable = false
             )
-        }
+        )
 
         // Fails with a timeout if the change waits for the debounce delay.
         composeTestRule.mainClock.advanceTimeUntil(timeoutMillis = DEBOUNCE_MILLIS / 2) {
@@ -65,13 +66,13 @@ class CaptureButtonVisualDisableTest {
     fun disabledWithDebounce_isVisuallyDisabledAfterDelay() {
         setContentWithManualClock()
 
-        composeTestRule.runOnIdle {
-            uiState = CaptureButtonUiState.Enabled.Idle(
+        applyUiState(
+            CaptureButtonUiState.Enabled.Idle(
                 captureMode = CaptureMode.IMAGE_ONLY,
                 isEnabled = false,
                 debounceVisualDisable = true
             )
-        }
+        )
         composeTestRule.mainClock.advanceTimeBy(DEBOUNCE_MILLIS / 2)
 
         assertThat(isVisuallyDisabled()).isFalse()
@@ -85,20 +86,85 @@ class CaptureButtonVisualDisableTest {
     fun enabledAgainBeforeDebounceDelay_isNeverVisuallyDisabled() {
         setContentWithManualClock()
 
-        composeTestRule.runOnIdle {
-            uiState = CaptureButtonUiState.Enabled.Idle(
+        applyUiState(
+            CaptureButtonUiState.Enabled.Idle(
                 captureMode = CaptureMode.IMAGE_ONLY,
                 isEnabled = false,
                 debounceVisualDisable = true
             )
-        }
+        )
         composeTestRule.mainClock.advanceTimeBy(DEBOUNCE_MILLIS / 2)
-        composeTestRule.runOnIdle {
-            uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.IMAGE_ONLY)
-        }
+        applyUiState(CaptureButtonUiState.Enabled.Idle(CaptureMode.IMAGE_ONLY))
         composeTestRule.mainClock.advanceTimeBy(DEBOUNCE_MILLIS * 2)
 
         assertThat(isVisuallyDisabled()).isFalse()
+    }
+
+    @Test
+    fun disabledStateChangesDuringDebounceDelay_doesNotRestartDelay() {
+        setContentWithManualClock()
+
+        applyUiState(
+            CaptureButtonUiState.Enabled.Idle(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                isEnabled = false,
+                debounceVisualDisable = true
+            )
+        )
+        composeTestRule.mainClock.advanceTimeBy(DEBOUNCE_MILLIS * 3 / 4)
+        applyUiState(
+            CaptureButtonUiState.Enabled.Idle(
+                captureMode = CaptureMode.VIDEO_ONLY,
+                isEnabled = false,
+                debounceVisualDisable = true
+            )
+        )
+
+        // Fails with a timeout if the second state restarts the debounce delay.
+        composeTestRule.mainClock.advanceTimeUntil(timeoutMillis = DEBOUNCE_MILLIS / 2) {
+            isVisuallyDisabled()
+        }
+    }
+
+    @Test
+    fun capturing_isNeverVisuallyDisabled() {
+        setContentWithManualClock()
+
+        applyUiState(CaptureButtonUiState.Enabled.Capturing(CaptureProgressUiState.Indeterminate))
+        composeTestRule.mainClock.advanceTimeBy(DEBOUNCE_MILLIS * 2)
+
+        assertThat(isVisuallyDisabled()).isFalse()
+    }
+
+    @Test
+    fun disabledAfterCapturing_isVisuallyDisabledAfterDelay() {
+        setContentWithManualClock()
+        applyUiState(CaptureButtonUiState.Enabled.Capturing(CaptureProgressUiState.Indeterminate))
+        composeTestRule.mainClock.advanceTimeBy(DEBOUNCE_MILLIS * 2)
+
+        applyUiState(
+            CaptureButtonUiState.Enabled.Idle(
+                captureMode = CaptureMode.IMAGE_ONLY,
+                isEnabled = false,
+                debounceVisualDisable = true
+            )
+        )
+        composeTestRule.mainClock.advanceTimeBy(DEBOUNCE_MILLIS / 2)
+
+        assertThat(isVisuallyDisabled()).isFalse()
+
+        composeTestRule.mainClock.advanceTimeUntil(timeoutMillis = DEBOUNCE_MILLIS * 2) {
+            isVisuallyDisabled()
+        }
+    }
+
+    /**
+     * Sets [uiState] and waits until composition has applied it, so that time advanced afterwards
+     * counts from the change.
+     */
+    private fun applyUiState(state: CaptureButtonUiState) {
+        composeTestRule.runOnIdle { uiState = state }
+        composeTestRule.waitForIdle()
     }
 
     private fun setContentWithManualClock() {

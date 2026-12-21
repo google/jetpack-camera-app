@@ -28,6 +28,7 @@ import com.google.jetpackcamera.core.camera.submode.CaptureSubModeProvider
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.CaptureSubModeDescriptor
+import com.google.jetpackcamera.model.CaptureSubModeIndicator
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
 import com.google.jetpackcamera.model.NONE_EFFECT_ID
@@ -90,7 +91,11 @@ class NightCaptureSubModeProvider internal constructor(
         parentCaptureMode = CaptureMode.IMAGE_ONLY,
         labelResId = R.string.capture_mode_night,
         sortOrder = 10,
-        quickSettingsTitleResId = R.string.quick_settings_title_night_settings
+        quickSettingsTitleResId = R.string.quick_settings_title_night_settings,
+        indicator = CaptureSubModeIndicator(
+            iconResId = R.drawable.ic_night_mode_indicator,
+            contentDescriptionResId = R.string.night_mode_indicator_description
+        )
     )
 
     override val maxInFlightCaptures: Int = 1

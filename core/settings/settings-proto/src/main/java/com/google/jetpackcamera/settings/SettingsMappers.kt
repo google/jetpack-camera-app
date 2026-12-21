@@ -17,6 +17,7 @@ package com.google.jetpackcamera.settings
 
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.proto.AspectRatio as AspectRatioProto
 import com.google.jetpackcamera.model.proto.DynamicRange as DynamicRangeProto
 import com.google.jetpackcamera.model.proto.FlashMode as FlashModeProto
@@ -27,6 +28,7 @@ import com.google.jetpackcamera.model.proto.toModel
 import com.google.jetpackcamera.settings.model.CameraAppSettings
 import com.google.jetpackcamera.settings.model.DEFAULT_CAMERA_APP_SETTINGS
 import com.google.jetpackcamera.settings.proto.CameraAppSettings as CameraAppSettingsProto
+import com.google.jetpackcamera.settings.proto.copy
 
 /**
  * Maps a [CameraAppSettingsProto] to a [CameraAppSettings] domain model.
@@ -93,6 +95,28 @@ fun CameraAppSettingsProto.toModel(
         audioEnabled = this.audioEnabled,
         lowLightBoostPriority = this.lowLightBoostPriority.toModel(),
         darkMode = this.darkMode.toModel(),
-        locationEnabled = this.locationEnabled
+        locationEnabled = this.locationEnabled,
+        gridType = this.gridType.toModel(),
+        defaultCaptureSubModeSelections = this.defaultCaptureSubModeSelectionsMap
+            .mapNotNull { (captureModeName, captureSubModeId) ->
+                CaptureMode.entries.firstOrNull { it.name == captureModeName }
+                    ?.let { it to CaptureSubModeId(captureSubModeId) }
+            }
+            .toMap()
     )
+}
+
+/**
+ * Returns a copy with [captureSubModeId] selected as the default capture sub-mode for
+ * [captureMode], or with the selection removed when [captureSubModeId] is `null`.
+ */
+fun CameraAppSettingsProto.withDefaultCaptureSubModeSelection(
+    captureMode: CaptureMode,
+    captureSubModeId: CaptureSubModeId?
+): CameraAppSettingsProto = copy {
+    if (captureSubModeId == null) {
+        defaultCaptureSubModeSelections.remove(captureMode.name)
+    } else {
+        defaultCaptureSubModeSelections.put(captureMode.name, captureSubModeId.value)
+    }
 }

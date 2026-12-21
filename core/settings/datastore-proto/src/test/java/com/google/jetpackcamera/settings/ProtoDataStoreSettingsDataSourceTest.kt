@@ -23,9 +23,11 @@ import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
+import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.ImageOutputFormat
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostPriority
@@ -276,6 +278,35 @@ class ProtoDataStoreSettingsDataSourceTest {
 
         assertThat(initial).isFalse()
         assertThat(new).isTrue()
+    }
+
+    @Test
+    fun can_update_grid_type() = runTest {
+        val initial = repository.getCurrentDefaultCameraAppSettings().gridType
+        repository.updateGridType(GridType.FOUR_BY_FOUR)
+        advanceUntilIdle()
+        val new = repository.getCurrentDefaultCameraAppSettings().gridType
+
+        assertThat(initial).isEqualTo(GridType.NONE)
+        assertThat(new).isEqualTo(GridType.FOUR_BY_FOUR)
+    }
+
+    @Test
+    fun can_update_default_capture_sub_mode() = runTest {
+        val initial =
+            repository.getCurrentDefaultCameraAppSettings().defaultCaptureSubModeSelections
+        repository.updateDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        advanceUntilIdle()
+        val turnedOff =
+            repository.getCurrentDefaultCameraAppSettings().defaultCaptureSubModeSelections
+        repository.updateDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, null)
+        advanceUntilIdle()
+        val cleared =
+            repository.getCurrentDefaultCameraAppSettings().defaultCaptureSubModeSelections
+
+        assertThat(initial).isEmpty()
+        assertThat(turnedOff).containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        assertThat(cleared).isEmpty()
     }
 
     @Test
