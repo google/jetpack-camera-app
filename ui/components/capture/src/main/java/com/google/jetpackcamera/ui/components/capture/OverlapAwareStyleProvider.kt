@@ -15,6 +15,7 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -133,6 +134,7 @@ internal fun backgroundStyleFor(isOverlapping: Boolean): CameraControlBackground
  * @param overlapThreshold The ratio of overlap (between 0.0 and 1.0) required for
  *   [CameraControlBackgroundStyle.BLACK_60].
  */
+@VisibleForTesting
 internal fun backgroundStyleFor(
     controlBounds: Rect,
     targetBounds: Rect,

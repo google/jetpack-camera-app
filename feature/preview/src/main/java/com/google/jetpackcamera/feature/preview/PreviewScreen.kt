@@ -115,10 +115,10 @@ fun PreviewScreen(
 
     // Matches the launch while the camera UI state loads, so that the controls don't change when it
     // arrives.
-    val loadingUiState = remember {
+    val loadingUiState = remember(viewModel.externalCaptureMode) {
         loadingCaptureUiStateSkeleton(viewModel.externalCaptureMode)
     }
-    val readyStateProvider: () -> CaptureUiState.Ready = remember {
+    val readyStateProvider: () -> CaptureUiState.Ready = remember(rawUiState, loadingUiState) {
         {
             (rawUiState.value as? CaptureUiState.Ready) ?: loadingUiState
         }

@@ -22,9 +22,9 @@ import androidx.compose.ui.graphics.compositeOver
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
+import org.junit.runners.JUnit4
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(JUnit4::class)
 class CaptureButtonVisualDisableFadeTest {
 
     @Test

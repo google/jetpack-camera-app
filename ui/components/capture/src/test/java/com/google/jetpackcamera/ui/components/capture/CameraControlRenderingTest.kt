@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureModeToggleUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureProgressUiState
@@ -63,6 +64,7 @@ class CameraControlRenderingTest {
 
     private var uiState: CaptureButtonUiState by mutableStateOf(IMAGE_ONLY_IDLE)
     private var isVisuallyDisabled by mutableStateOf(false)
+    private var isTapping by mutableStateOf(false)
     private var targetBounds = mutableStateOf(Rect.Zero)
 
     @Test
@@ -133,6 +135,77 @@ class CameraControlRenderingTest {
 
         for (sample in samples) {
             assertThat(sample.isCloseTo(disabled)).isTrue()
+        }
+    }
+
+    @Test
+    fun nucleus_pressPartwayThroughEnableFade_neverDarkens() {
+        uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.STANDARD)
+        isVisuallyDisabled = true
+        setNucleusContent()
+
+        isVisuallyDisabled = false
+        // Early in the fade, while the disabled color still has most of the weight.
+        advanceFrames(durationMillis = EARLY_IN_FADE_MILLIS)
+        isTapping = true
+        val samples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        // The pressed standard nucleus is translucent white, and its disabled color stays clear, so
+        // a press during the fade only lightens the nucleus, without a gray dip.
+        val luminance = samples.map { it.luminanceValue() }
+        assertMonotonic(luminance, decreasing = false)
+        for (value in luminance) {
+            assertThat(value).isAtLeast(BACKDROP.luminanceValue() - MONOTONIC_TOLERANCE)
+        }
+        assertThat(luminance.last()).isGreaterThan(BACKDROP.luminanceValue())
+    }
+
+    @Test
+    fun nucleus_modeChangePartwayThroughEnableFade_keepsFading() {
+        isVisuallyDisabled = true
+        setNucleusContent()
+
+        isVisuallyDisabled = false
+        val partway = sampleCenterEveryFrame(durationMillis = PARTWAY_MILLIS).last()
+        uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.VIDEO_ONLY)
+        val samples = sampleCenterEveryFrame(durationMillis = FADE_SAMPLE_MILLIS)
+
+        // Both modes have the same enabled and disabled colors, so the fade carries on unbroken.
+        val disabled = Color.Black.copy(alpha = 0.6f).compositeOver(BACKDROP)
+        assertThat(partway.isCloseTo(disabled)).isFalse()
+        assertThat(partway.isCloseTo(Color.White)).isFalse()
+        assertMonotonic(
+            (listOf(partway) + samples).map { it.luminanceValue() },
+            decreasing = false
+        )
+        assertThat(samples.last().isCloseTo(Color.White)).isTrue()
+    }
+
+    @Test
+    fun icon_visualDisableFade_staysInSyncWithNucleus() {
+        uiState = CaptureButtonUiState.Enabled.Idle(CaptureMode.IMAGE_ONLY, icon = ICON)
+        setCaptureButtonContent()
+
+        uiState = CaptureButtonUiState.Enabled.Idle(
+            captureMode = CaptureMode.IMAGE_ONLY,
+            isEnabled = false,
+            debounceVisualDisable = false,
+            icon = ICON
+        )
+        val samples = sampleEveryFrame(durationMillis = FADE_SAMPLE_MILLIS) {
+            nucleusEdgeColor().luminanceValue() to iconTint().alpha
+        }
+
+        // Both fades are linear in the shared fraction, so their progress must match frame by frame.
+        val nucleusProgress = samples.map { (luminance, _) ->
+            progress(start = samples.first().first, stop = samples.last().first, value = luminance)
+        }
+        val iconProgress = samples.map { (_, alpha) ->
+            progress(start = samples.first().second, stop = samples.last().second, value = alpha)
+        }
+        assertThat(nucleusProgress.any { it in 0.2f..0.8f }).isTrue()
+        nucleusProgress.zip(iconProgress).forEach { (nucleus, icon) ->
+            assertThat(icon).isWithin(SYNC_TOLERANCE).of(nucleus)
         }
     }
 
@@ -294,9 +367,9 @@ class CameraControlRenderingTest {
         setTestContent(disableAnimations) {
             CaptureButtonNucleus(
                 captureButtonUiState = uiState,
-                isTapping = false,
+                isTapping = isTapping,
                 captureButtonSize = BUTTON_SIZE,
-                isVisuallyDisabled = isVisuallyDisabled
+                visualDisableFraction = animateVisualDisableFraction(isVisuallyDisabled)
             )
         }
     }
@@ -351,6 +424,13 @@ class CameraControlRenderingTest {
         }
     }
 
+    /** Advances the clock one frame at a time, so that each frame recomposes and animates. */
+    private fun advanceFrames(durationMillis: Long) {
+        repeat((durationMillis / FRAME_MILLIS).toInt()) {
+            composeTestRule.mainClock.advanceTimeBy(FRAME_MILLIS)
+        }
+    }
+
     private fun sampleCenterEveryFrame(durationMillis: Long): List<Color> =
         sampleEveryFrame(durationMillis) { centerColor() }
 
@@ -361,6 +441,15 @@ class CameraControlRenderingTest {
         }
 
     private fun centerColor(): Color = pixel(x = ROOT_SIZE / 2, y = ROOT_SIZE / 2)
+
+    // A pixel inside the idle photo-only nucleus, clear of the icon at its center.
+    private fun nucleusEdgeColor(): Color =
+        pixel(x = ROOT_SIZE / 2, y = ROOT_SIZE / 2 - NUCLEUS_EDGE_SAMPLE_OFFSET)
+
+    private fun iconTint(): Color =
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON_ICON, useUnmergedTree = true)
+            .fetchSemanticsNode()
+            .config[CaptureButtonIconTintProviderKey]()
 
     // A pixel inside the 3 dp ring at the top of the button.
     private fun ringColor(): Color =
@@ -433,6 +522,12 @@ class CameraControlRenderingTest {
         const val BUTTON_SIZE = 100f
         const val FRAME_MILLIS = 16L
         const val FRAMES_AFTER_ONSET = 3
+        const val PARTWAY_MILLIS = 80L
+        const val EARLY_IN_FADE_MILLIS = 48L
+
+        // The idle photo-only nucleus has a 43 dp radius and the icon a 12 dp radius.
+        const val NUCLEUS_EDGE_SAMPLE_OFFSET = 30
+        const val SYNC_TOLERANCE = 0.06f
 
         // The standard horizontal toggle track is 116 dp long; this is 6 dp inside its end.
         const val TOGGLE_TRACK_SAMPLE_OFFSET = 52
@@ -446,5 +541,9 @@ class CameraControlRenderingTest {
         val COVERING_BOUNDS = Rect(-10_000f, -10_000f, 10_000f, 10_000f)
         val IMAGE_ONLY_IDLE: CaptureButtonUiState =
             CaptureButtonUiState.Enabled.Idle(CaptureMode.IMAGE_ONLY)
+        val ICON = CaptureButtonIconUiState(
+            iconResId = R.drawable.ic_nightlight_filled,
+            descriptionResId = R.string.quick_settings_text_capture_mode_image_only
+        )
     }
 }

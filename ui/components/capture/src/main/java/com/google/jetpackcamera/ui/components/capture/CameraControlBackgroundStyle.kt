@@ -22,9 +22,9 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 
@@ -84,11 +84,12 @@ internal val LocalCameraControlBackgroundStyle = compositionLocalOf {
  * Animates a color that follows [LocalCameraControlBackgroundStyle], such as a control's container
  * or track color.
  *
- * While the style is [CameraControlBackgroundStyle.UNRESOLVED], containers are transparent. On the
- * first composition with a resolved style, the returned state starts at [targetValue] immediately
- * so the container draws on that frame without fading in or waiting an extra frame for an
- * animation to snap. Later style changes, such as the viewfinder moving under the control, animate
- * with [animationSpec].
+ * While the style is [CameraControlBackgroundStyle.UNRESOLVED], containers are transparent, and
+ * the returned state follows [targetValue] without animating. On the first composition with a
+ * resolved style, the animation starts at [targetValue], so the container draws on that frame
+ * without fading in or waiting an extra frame for an animation to snap. Later style changes, such
+ * as the viewfinder moving under the control, animate with [animationSpec], including a return to
+ * [CameraControlBackgroundStyle.UNRESOLVED] after a resolved style.
  *
  * @param targetValue The target color to animate to.
  * @param animationSpec The animation spec for changes after the first resolved style.
@@ -109,12 +110,10 @@ internal fun animateCameraControlColorAsState(
     SideEffect {
         if (hasResolved) tracker.hasShownResolvedStyle = true
     }
-    return key(hasResolved) {
-        animateColorAsState(
-            targetValue = targetValue,
-            animationSpec = animationSpec,
-            label = label
-        )
+    return if (hasResolved) {
+        animateColorAsState(targetValue, animationSpec, label = label)
+    } else {
+        rememberUpdatedState(targetValue)
     }
 }
 

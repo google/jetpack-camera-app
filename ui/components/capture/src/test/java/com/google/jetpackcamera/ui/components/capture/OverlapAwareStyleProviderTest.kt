@@ -249,6 +249,41 @@ class OverlapAwareStyleProviderTest {
     }
 
     @Test
+    fun animateCameraControlColor_returnToUnresolvedAfterResolved_keepsAnimating() {
+        var style by mutableStateOf(CameraControlBackgroundStyle.UNRESOLVED)
+        var latestColor = Color.Unspecified
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalCameraControlBackgroundStyle provides style) {
+                latestColor = animateCameraControlColorAsState(
+                    targetValue = style.containerColor,
+                    animationSpec = tween(300)
+                ).value
+            }
+        }
+        composeTestRule.waitForIdle()
+        style = CameraControlBackgroundStyle.WHITE_20
+        composeTestRule.waitForIdle()
+        assertThat(latestColor).isEqualTo(CameraControlBackgroundStyle.WHITE_20.containerColor)
+
+        // A brief loss of position, such as a slot that has no size for a frame.
+        composeTestRule.mainClock.autoAdvance = false
+        style = CameraControlBackgroundStyle.UNRESOLVED
+        Snapshot.sendApplyNotifications()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        style = CameraControlBackgroundStyle.BLACK_60
+        Snapshot.sendApplyNotifications()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(100L)
+
+        // The first-color snap applies only once, so the new style still animates in.
+        assertThat(latestColor).isNotEqualTo(CameraControlBackgroundStyle.BLACK_60.containerColor)
+
+        composeTestRule.mainClock.advanceTimeBy(400L)
+        assertThat(latestColor).isEqualTo(CameraControlBackgroundStyle.BLACK_60.containerColor)
+    }
+
+    @Test
     fun animateCameraControlColor_initiallyResolved_animatesChanges() {
         var targetColor by mutableStateOf(CameraControlBackgroundStyle.WHITE_20.containerColor)
         var latestColor = Color.Unspecified
