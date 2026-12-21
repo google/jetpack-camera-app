@@ -17,6 +17,7 @@ package com.google.jetpackcamera.settings
 
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.GridType
 import com.google.jetpackcamera.model.MirrorMode
 import com.google.jetpackcamera.model.proto.GridType as GridTypeProto
@@ -96,5 +97,44 @@ class CameraAppSettingsProtoDefaultsTest {
         val model = stored.toModel(defaultCaptureModeOverride = CaptureMode.STANDARD)
 
         assertThat(model.gridType).isEqualTo(GridType.NONE)
+    }
+
+    @Test
+    fun toModel_withoutDefaultCaptureSubModeSelections_hasNoSelections() {
+        assertThat(
+            DEFAULT_CAMERA_APP_SETTINGS_PROTO.toModel(DEFAULT_CAMERA_APP_SETTINGS.captureMode)
+                .defaultCaptureSubModeSelections
+        ).isEmpty()
+    }
+
+    @Test
+    fun withDefaultCaptureSubModeSelection_roundTripsThroughModel() {
+        val stored = DEFAULT_CAMERA_APP_SETTINGS_PROTO
+            .withDefaultCaptureSubModeSelection(CaptureMode.IMAGE_ONLY, CaptureSubModeId("auto"))
+            .withDefaultCaptureSubModeSelection(CaptureMode.VIDEO_ONLY, CaptureSubModeId.DEFAULT)
+
+        assertThat(
+            stored.toModel(DEFAULT_CAMERA_APP_SETTINGS.captureMode).defaultCaptureSubModeSelections
+        ).containsExactly(
+            CaptureMode.IMAGE_ONLY,
+            CaptureSubModeId("auto"),
+            CaptureMode.VIDEO_ONLY,
+            CaptureSubModeId.DEFAULT
+        )
+        assertThat(
+            stored.withDefaultCaptureSubModeSelection(CaptureMode.IMAGE_ONLY, null)
+                .defaultCaptureSubModeSelectionsMap
+        ).containsExactly(CaptureMode.VIDEO_ONLY.name, CaptureSubModeId.DEFAULT.value)
+    }
+
+    @Test
+    fun toModel_ignoresUnknownCaptureModeKeys() {
+        val stored = DEFAULT_CAMERA_APP_SETTINGS_PROTO.copy {
+            defaultCaptureSubModeSelections.put("UNKNOWN_MODE", "auto")
+        }
+
+        assertThat(
+            stored.toModel(DEFAULT_CAMERA_APP_SETTINGS.captureMode).defaultCaptureSubModeSelections
+        ).isEmpty()
     }
 }

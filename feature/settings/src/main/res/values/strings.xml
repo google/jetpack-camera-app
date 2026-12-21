@@ -27,8 +27,8 @@
 
     <!-- Section header on the settings screen for general application settings. [CHAR LIMIT=NONE] -->
     <string name="section_title_app_settings">App Settings</string>
-    <!-- Section header on the settings screen for software version and build information. [CHAR LIMIT=NONE] -->
-    <string name="section_title_software_info">Software Information</string>
+    <!-- Section header on the settings screen for the app version and build information. [CHAR LIMIT=NONE] -->
+    <string name="section_title_about">About</string>
 
     <!-- Title of the setting toggle that sets the front-facing camera as the default lens on startup. "Camera" is a generic term. [CHAR LIMIT=NONE] -->
     <string name="default_facing_camera_title">Default to Front Camera</string>
@@ -52,6 +52,12 @@
     <string name="grid_type_selector_columns_by_rows"><xliff:g id="columns" example="3">%1$d</xliff:g> × <xliff:g id="rows" example="3">%2$d</xliff:g></string>
     <!-- Option label in the "Set Grid Type" dialog, and subtitle under the "Set Grid Type" row when selected, for grid lines drawn over the camera preview at the golden ratio (approximately 1:1.618), a proportion used in photography composition. Use the standard term for the mathematical golden ratio in the target language. [CHAR LIMIT=NONE] -->
     <string name="grid_type_selector_golden_ratio">Golden Ratio</string>
+    <!-- Title of the settings row with a switch that makes photo capture use a capture mode, such as Auto, as the default when the device supports it. %1$s is the name of the capture mode as shown in the mode carousel. [CHAR LIMIT=50] -->
+    <string name="default_capture_sub_mode_title">Default to <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> Capture Mode</string>
+    <!-- Subtitle under the default capture mode switch when it is on: photos are taken in that capture mode by default. %1$s is the name of the capture mode as shown in the mode carousel. [CHAR LIMIT=100] -->
+    <string name="default_capture_sub_mode_description_on">Using <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> mode for default photo capture</string>
+    <!-- Subtitle under the default capture mode switch when it is off: photos are taken without that capture mode by default. %1$s is the name of the capture mode as shown in the mode carousel. [CHAR LIMIT=100] -->
+    <string name="default_capture_sub_mode_description_off">Not using <xliff:g id="capture_mode_name" example="Auto">%1$s</xliff:g> mode for default photo capture</string>
 
     <!-- Title of the setting dialog and row for configuring the app dark theme. [CHAR LIMIT=NONE] -->
     <string name="dark_mode_title">Set Dark Mode</string>
@@ -287,12 +293,67 @@
     <string name="mute_audio_rationale_prefix">Microphone</string>
     <!-- Name of the "Save Location" setting, substituted as the grammatical subject (%1$s) of the disabled setting rationale sentence "%1$s requires location permission", so the full sentence reads "Save Location requires location permission". [CHAR LIMIT=NONE] -->
     <string name="save_location_rationale_prefix">Save Location</string>
+    <!-- Capitalized noun phrase for the default photo capture mode setting, substituted as the grammatical subject (%1$s) at the start of setting rationale sentences like "%1$s is unsupported by the device" or "%1$s is unsupported by the front lens". [CHAR LIMIT=NONE] -->
+    <string name="default_capture_sub_mode_rationale_prefix">Default photo capture mode</string>
 
     <!-- Capitalized noun phrase for Stream Configuration, substituted as the grammatical subject (%1$s) at the start of disabled setting rationale sentences like "%1$s is unsupported by the device". [CHAR LIMIT=NONE] -->
     <string name="stream_config_rationale_prefix">Stream configuration</string>
 
-    <!-- Label for the app version row in the Software Information section of settings. [CHAR LIMIT=NONE] -->
+    <!-- Label for the app version row in the About section of settings. Selecting the row opens the build information screen. [CHAR LIMIT=NONE] -->
     <string name="version_info_title">Version</string>
+    <!-- Accessibility action on the app version row in settings that opens the build information screen. [CHAR LIMIT=NONE] -->
+    <string name="build_info_open_action">Open build information</string>
     <!-- Button at the bottom of a settings dialog that closes the dialog. [CHAR LIMIT=20] -->
     <string name="dialog_close">Close</string>
+
+    <!-- Title of the screen, opened from the Version row in settings, that lists details about how this copy of the app was built, its source revision, its camera library version, and the device. [CHAR LIMIT=40] -->
+    <string name="build_info_title">Build information</string>
+    <!-- Button on the build information screen that copies all build details as plain text, for pasting into a bug report. [CHAR LIMIT=30] -->
+    <string name="build_info_copy">Copy build info</string>
+    <!-- Short message shown after a value on the build information screen is copied to the clipboard. [CHAR LIMIT=40] -->
+    <string name="build_info_copied">Copied to clipboard</string>
+    <!-- Accessibility action on a row of the build information screen that copies the row's value. %1$s is the row label, for example "Commit". [CHAR LIMIT=NONE] -->
+    <string name="build_info_copy_value_action">Copy <xliff:g id="row_label" example="Commit">%1$s</xliff:g></string>
+    <!-- Section header on the build information screen for details about where and how the app was built. [CHAR LIMIT=NONE] -->
+    <string name="build_info_section_build">Build</string>
+    <!-- Section header on the build information screen for the source code revision the app was built from. [CHAR LIMIT=NONE] -->
+    <string name="build_info_section_source">Source</string>
+    <!-- Section header on the build information screen for the versions of libraries the app uses, such as CameraX. [CHAR LIMIT=NONE] -->
+    <string name="build_info_section_libraries">Libraries</string>
+    <!-- Section header on the build information screen for details about the phone or tablet the app runs on. [CHAR LIMIT=NONE] -->
+    <string name="build_info_section_device">Device</string>
+    <!-- Label on the build information screen for where and how the app was built, for example "GitHub CI" or "Local build". [CHAR LIMIT=NONE] -->
+    <string name="build_info_origin">Origin</string>
+    <!-- Value of the Origin row on the build information screen when the build does not record where it was built. [CHAR LIMIT=NONE] -->
+    <string name="build_info_origin_unavailable">Not provided by this build</string>
+    <!-- Label on the build information screen for the build type, Debug or Release. [CHAR LIMIT=NONE] -->
+    <string name="build_info_build_type">Build type</string>
+    <!-- Value of the Build type row for a development build with debugging enabled. Also shown in the Version row of settings. [CHAR LIMIT=NONE] -->
+    <string name="build_info_build_type_debug">Debug</string>
+    <!-- Value of the Build type row for an optimized build without debugging. Also shown in the Version row of settings. [CHAR LIMIT=NONE] -->
+    <string name="build_info_build_type_release">Release</string>
+    <!-- Label on the build information screen for the source revision number: the number of commits in the history of the source code the app was built from. [CHAR LIMIT=NONE] -->
+    <string name="build_info_revision">Revision</string>
+    <!-- Value of the Revision row when the app was built from a copy of the source code without its full history, so the revision number cannot be determined. [CHAR LIMIT=NONE] -->
+    <string name="build_info_revision_history_unavailable">Unknown (repository history unavailable)</string>
+    <!-- Value of the Revision row when the app was built from a pull request: proposed source code changes that are not yet part of the main history, so there is no revision number. "Pull request" is a version control term. [CHAR LIMIT=NONE] -->
+    <string name="build_info_revision_pull_request">None (pull request build)</string>
+    <!-- Label on the build information screen for the ID (hash) of the source code commit the app was built from. "Commit" is a version control term. [CHAR LIMIT=NONE] -->
+    <string name="build_info_commit">Commit</string>
+    <!-- Label on the build information screen for whether the source code was changed after the revision shown in the Revision row. [CHAR LIMIT=NONE] -->
+    <string name="build_info_local_changes">Source status</string>
+    <!-- Value of the Source status row when the source code was changed after the revision shown in the Revision row. [CHAR LIMIT=NONE] -->
+    <string name="build_info_local_changes_present">Modified from upstream revision</string>
+    <!-- Value shown on the build information screen when a detail cannot be determined. [CHAR LIMIT=NONE] -->
+    <string name="build_info_unknown">Unknown</string>
+    <!-- Label on the build information screen for the manufacturer and model of the device, for example "Google Pixel 9". [CHAR LIMIT=NONE] -->
+    <string name="build_info_device_model">Model</string>
+    <!-- Label on the build information screen for the Android version of the device. "Android" is a product name and should not be translated. [CHAR LIMIT=NONE] -->
+    <string name="build_info_android_version">Android</string>
+    <!-- Android version of the device on the build information screen. %1$s is the Android release, for example "16". %2$d is the API level, for example 36. "API" is a technical term and should not be translated. [CHAR LIMIT=NONE] -->
+    <string name="build_info_android_version_value"><xliff:g id="release" example="16">%1$s</xliff:g> (API <xliff:g id="api_level" example="36">%2$d</xliff:g>)</string>
+    <!-- Android version of the device on the build information screen, including its security update. %1$s is the Android release, for example "16". %2$d is the API level, for example 36. %3$s is the security patch date, for example "2026-09-05". "API" is a technical term and should not be translated. [CHAR LIMIT=NONE] -->
+    <string name="build_info_android_version_value_with_patch"><xliff:g id="release" example="16">%1$s</xliff:g> (API <xliff:g id="api_level" example="36">%2$d</xliff:g>), security patch <xliff:g id="security_patch" example="2026-09-05">%3$s</xliff:g></string>
+    <!-- Label on the build information screen for the build fingerprint, a technical identifier of the Android system build on the device. [CHAR LIMIT=NONE] -->
+    <string name="build_info_fingerprint">Build fingerprint</string>
 </resources>

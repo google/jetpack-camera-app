@@ -23,6 +23,7 @@ import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
 import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
@@ -288,6 +289,24 @@ class ProtoDataStoreSettingsDataSourceTest {
 
         assertThat(initial).isEqualTo(GridType.NONE)
         assertThat(new).isEqualTo(GridType.FOUR_BY_FOUR)
+    }
+
+    @Test
+    fun can_update_default_capture_sub_mode() = runTest {
+        val initial =
+            repository.getCurrentDefaultCameraAppSettings().defaultCaptureSubModeSelections
+        repository.updateDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        advanceUntilIdle()
+        val turnedOff =
+            repository.getCurrentDefaultCameraAppSettings().defaultCaptureSubModeSelections
+        repository.updateDefaultCaptureSubMode(CaptureMode.IMAGE_ONLY, null)
+        advanceUntilIdle()
+        val cleared =
+            repository.getCurrentDefaultCameraAppSettings().defaultCaptureSubModeSelections
+
+        assertThat(initial).isEmpty()
+        assertThat(turnedOff).containsExactly(CaptureMode.IMAGE_ONLY, CaptureSubModeId.DEFAULT)
+        assertThat(cleared).isEmpty()
     }
 
     @Test

@@ -17,6 +17,7 @@ package com.google.jetpackcamera.ui.uistateadapter.capture
 
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.core.camera.CameraState
+import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.StabilizationMode
 import com.google.jetpackcamera.settings.model.CameraConstraints
 import com.google.jetpackcamera.settings.model.DEFAULT_CAMERA_APP_SETTINGS
@@ -77,6 +78,40 @@ class StabilizationUiStateAdapterTest {
             optionVisibility = OptionVisibility.Only(StabilizationMode.OFF, StabilizationMode.AUTO),
             cameraConstraints = lensConstraints(
                 setOf(StabilizationMode.OFF, StabilizationMode.ON)
+            )
+        )
+
+        assertThat(state).isEqualTo(StabilizationUiState.Off)
+    }
+
+    @Test
+    fun off_imageOnlyPolicyAllowsAutoWithOnlyPreviewStabilization_returnsDisabled() {
+        val state = stabilizationUiState(
+            selected = StabilizationMode.OFF,
+            inUse = StabilizationMode.OFF,
+            captureMode = CaptureMode.IMAGE_ONLY,
+            optionVisibility = OptionVisibility.Only(
+                StabilizationMode.OFF,
+                StabilizationMode.AUTO,
+                StabilizationMode.OPTICAL
+            ),
+            cameraConstraints = lensConstraints(
+                setOf(StabilizationMode.OFF, StabilizationMode.ON)
+            )
+        )
+
+        assertThat(state).isEqualTo(StabilizationUiState.Disabled)
+    }
+
+    @Test
+    fun off_imageOnlyPolicyAllowsAutoWithOpticalStabilization_returnsOff() {
+        val state = stabilizationUiState(
+            selected = StabilizationMode.OFF,
+            inUse = StabilizationMode.OFF,
+            captureMode = CaptureMode.IMAGE_ONLY,
+            optionVisibility = OptionVisibility.Only(StabilizationMode.OFF, StabilizationMode.AUTO),
+            cameraConstraints = lensConstraints(
+                setOf(StabilizationMode.OFF, StabilizationMode.OPTICAL)
             )
         )
 
@@ -224,11 +259,13 @@ class StabilizationUiStateAdapterTest {
         inUse: StabilizationMode,
         optionVisibility: OptionVisibility<StabilizationMode>? = null,
         targetFrameRate: Int = DEFAULT_CAMERA_APP_SETTINGS.targetFrameRate,
+        captureMode: CaptureMode = DEFAULT_CAMERA_APP_SETTINGS.captureMode,
         cameraConstraints: CameraConstraints? = null
     ): StabilizationUiState = StabilizationUiState.from(
         cameraAppSettings = DEFAULT_CAMERA_APP_SETTINGS.copy(
             stabilizationMode = selected,
-            targetFrameRate = targetFrameRate
+            targetFrameRate = targetFrameRate,
+            captureMode = captureMode
         ),
         cameraState = CameraState(stabilizationMode = inUse),
         optionVisibility = optionVisibility,

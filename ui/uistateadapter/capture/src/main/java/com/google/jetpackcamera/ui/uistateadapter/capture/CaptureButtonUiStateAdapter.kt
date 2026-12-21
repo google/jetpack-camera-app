@@ -17,7 +17,11 @@ package com.google.jetpackcamera.ui.uistateadapter.capture
 
 import com.google.jetpackcamera.core.camera.CameraState
 import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.model.CaptureSubModeId
+import com.google.jetpackcamera.model.CaptureSubModeVariantId
 import com.google.jetpackcamera.settings.model.CameraAppSettings
+import com.google.jetpackcamera.settings.model.CameraSystemConstraints
+import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonIconUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 
 /**
@@ -31,6 +35,7 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
  * @param cameraAppSettings The current application settings, used to determine the capture mode.
  * @param cameraState The current state of the camera, used to check video recording status.
  * @param lockedState A boolean indicating whether the video recording is currently in a locked state.
+ * @param icon The icon to draw on the idle capture button, or `null` for none.
  *
  * @return A [CaptureButtonUiState] representing the current state of the capture button.
  *         - [CaptureButtonUiState.Enabled.Idle] if not recording.
@@ -41,7 +46,8 @@ import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
 fun CaptureButtonUiState.Companion.from(
     cameraAppSettings: CameraAppSettings,
     cameraState: CameraState,
-    lockedState: Boolean
+    lockedState: Boolean,
+    icon: CaptureButtonIconUiState? = null
 ): CaptureButtonUiState = when (cameraState.videoRecordingState) {
     // if not currently recording, check capturemode to determine idle capture button UI
     is VideoRecordingState.Inactive ->
@@ -50,7 +56,8 @@ fun CaptureButtonUiState.Companion.from(
             isEnabled = cameraState.canStartCapture,
             // Brief camera restarts dim after a delay; hitting capture capacity dims immediately.
             debounceVisualDisable = !cameraState.isCameraRunning ||
-                !cameraState.isCaptureAtCapacity
+                !cameraState.isCaptureAtCapacity,
+            icon = icon
         )
 
     // display different capture button UI depending on if recording is pressed or locked
@@ -63,4 +70,43 @@ fun CaptureButtonUiState.Companion.from(
 
     is VideoRecordingState.Starting ->
         CaptureButtonUiState.Enabled.Recording.Starting
+}
+
+/**
+ * Derives the [CaptureButtonIconUiState] for the active capture sub-mode, or `null` when no icon
+ * should be drawn on the capture button.
+ *
+ * When the active sub-mode is either explicitly selected
+ * (`activeCaptureSubModeId == captureSubModeId`) or applied as a parent capture mode's default
+ * override (`captureSubModeId == CaptureSubModeId.DEFAULT`) and [activeVariant] maps to an entry
+ * in its descriptor's `indicator.variants`, returns that variant's icon. Otherwise, returns the
+ * sub-mode's own `indicator` only when explicitly selected. Sub-modes applied as a default override
+ * without an active variant icon stay in the top bar instead.
+ *
+ * @param systemConstraints The camera system constraints, which hold the sub-mode descriptors.
+ * @param cameraAppSettings The current settings, which hold the selected and the active sub-mode.
+ * @param activeVariant The variant currently reported by the active sub-mode, or `null` if none.
+ */
+internal fun CaptureButtonIconUiState.Companion.from(
+    systemConstraints: CameraSystemConstraints,
+    cameraAppSettings: CameraAppSettings,
+    activeVariant: CaptureSubModeVariantId? = null
+): CaptureButtonIconUiState? {
+    val activeSubModeId = cameraAppSettings.activeCaptureSubModeId
+        .takeIf { it != CaptureSubModeId.DEFAULT }
+        ?: return null
+    val isExplicitlySelected = activeSubModeId == cameraAppSettings.captureSubModeId
+    val isDefaultOverride = cameraAppSettings.captureSubModeId == CaptureSubModeId.DEFAULT
+    if (!isExplicitlySelected && !isDefaultOverride) {
+        return null
+    }
+    val indicator = systemConstraints.captureSubModeDescriptors[activeSubModeId]?.indicator
+        ?: return null
+    val variantIndicator = activeVariant?.let(indicator.variants::get)
+    val resolvedIndicator = variantIndicator ?: indicator.takeIf { isExplicitlySelected }
+        ?: return null
+    return CaptureButtonIconUiState(
+        iconResId = resolvedIndicator.iconResId,
+        descriptionResId = resolvedIndicator.contentDescriptionResId
+    )
 }

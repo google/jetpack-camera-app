@@ -35,6 +35,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isNotDisplayed
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -59,6 +61,7 @@ import com.google.jetpackcamera.settings.ui.BACK_BUTTON
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_STREAM_CONFIG_OPTION_MULTI_STREAM_CAPTURE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_DIALOG_STREAM_CONFIG_OPTION_SINGLE_STREAM_TAG
 import com.google.jetpackcamera.settings.ui.BTN_OPEN_DIALOG_SETTING_STREAM_CONFIG_TAG
+import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG
 import com.google.jetpackcamera.settings.ui.BTN_SWITCH_SETTING_LENS_FACING_TAG
 import com.google.jetpackcamera.settings.ui.CLOSE_BUTTON
 import com.google.jetpackcamera.settings.ui.SETTINGS_TITLE
@@ -840,6 +843,52 @@ internal fun ComposeTestRule.selectSingleStreamEffect(): Unit = visitSettingsScr
 internal fun ComposeTestRule.waitForSettingsText(text: String): Unit = visitSettingsScreen {
     waitUntil(DEFAULT_TIMEOUT_MILLIS) {
         onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }
+}
+
+/**
+ * Sets the default capture sub-mode switch in the Settings screen if it is enabled.
+ *
+ * @param requireSupported If `true`, skips the test when the default capture sub-mode switch is
+ *   not enabled on the device.
+ */
+internal fun ComposeTestRule.setDefaultCaptureSubModeEnabled(
+    enabled: Boolean,
+    requireSupported: Boolean = false
+): Unit = visitSettingsScreen {
+    // The settings rows appear only once the settings have loaded, so wait for a row that is
+    // always shown before checking whether the default capture sub-mode switch is present.
+    waitUntil(DEFAULT_TIMEOUT_MILLIS) {
+        onAllNodesWithTag(BTN_SWITCH_SETTING_LENS_FACING_TAG).fetchSemanticsNodes().isNotEmpty()
+    }
+    val nodes = onAllNodesWithTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG)
+        .fetchSemanticsNodes()
+    if (nodes.isEmpty()) {
+        if (requireSupported) {
+            throw AssumptionViolatedException("Default capture sub-mode setting is not present")
+        }
+        return@visitSettingsScreen
+    }
+    onNodeWithTag(BTN_SWITCH_SETTING_DEFAULT_CAPTURE_SUB_MODE_TAG).apply {
+        if (!isDisplayed()) {
+            performScrollTo()
+            waitUntil(DEFAULT_TIMEOUT_MILLIS) { isDisplayed() }
+        }
+        if (!isEnabled().matches(fetchSemanticsNode())) {
+            if (requireSupported) {
+                throw AssumptionViolatedException(
+                    "Default capture sub-mode is not supported on this device/lens"
+                )
+            }
+            return@visitSettingsScreen
+        }
+        val targetMatcher = if (enabled) isOn() else isOff()
+        if (!targetMatcher.matches(fetchSemanticsNode())) {
+            performClick()
+            waitUntil(DEFAULT_TIMEOUT_MILLIS) {
+                targetMatcher.matches(fetchSemanticsNode())
+            }
+        }
     }
 }
 

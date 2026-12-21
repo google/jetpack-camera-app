@@ -19,6 +19,11 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,18 +37,23 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +61,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -58,6 +70,7 @@ import com.google.accompanist.permissions.MultiplePermissionsState
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.accompanist.permissions.shouldShowRationale
+import com.google.jetpackcamera.core.buildinfo.BuildInfo
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.FlashMode
@@ -70,9 +83,11 @@ import com.google.jetpackcamera.model.VideoQuality
 import com.google.jetpackcamera.settings.ui.AspectRatioSetting
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CANCEL_TAG
 import com.google.jetpackcamera.settings.ui.BTN_LOCATION_PERMISSION_DIALOG_CONFIRM_TAG
+import com.google.jetpackcamera.settings.ui.BuildInfoPage
 import com.google.jetpackcamera.settings.ui.DIALOG_LOCATION_PERMISSION_RATIONALE_TAG
 import com.google.jetpackcamera.settings.ui.DarkModeSetting
 import com.google.jetpackcamera.settings.ui.DefaultCameraFacing
+import com.google.jetpackcamera.settings.ui.DefaultCaptureSubModeSetting
 import com.google.jetpackcamera.settings.ui.FlashModeSetting
 import com.google.jetpackcamera.settings.ui.GridTypeSetting
 import com.google.jetpackcamera.settings.ui.LocationSetting
@@ -85,43 +100,43 @@ import com.google.jetpackcamera.settings.ui.SectionHeader
 import com.google.jetpackcamera.settings.ui.SettingsPageHeader
 import com.google.jetpackcamera.settings.ui.StabilizationSetting
 import com.google.jetpackcamera.settings.ui.TargetFpsSetting
-import com.google.jetpackcamera.settings.ui.VersionInfo
+import com.google.jetpackcamera.settings.ui.VersionSetting
 import com.google.jetpackcamera.settings.ui.VideoQualitySetting
 
 private val LOADING_INDICATOR_SIZE = 50.dp
+private const val SETTINGS_PAGE_STATE_KEY = "SettingsPage"
 
 /**
  * Screen used for the Settings feature.
  *
- * @param versionInfo Holder for application version and build type information.
  * @param onNavigateBack Callback when the user navigates back from settings.
  * @param viewModel The [SettingsViewModel] providing the settings state.
  * @param onOpenAppSettings Optional callback when user chooses to open system app settings.
+ * @param buildInfo The [BuildInfo] shown in the About section and on the build information page,
+ * or `null` while it is loading.
  * @param cameraSettingsSlot Slot for the camera settings section.
  * @param recordingSettingsSlot Slot for the recording settings section.
- * @param appSettingsSlot Slot for the general application settings section.
+ * @param appSettingsSlot Slot for the general application settings section, or `null` for the
+ * default section, whose Version row opens the build information page. The slot receives a
+ * callback that opens the build information page.
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun SettingsScreen(
-    versionInfo: VersionInfoHolder,
     onNavigateBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
     onOpenAppSettings: (() -> Unit)? = null,
+    buildInfo: BuildInfo? = hiltViewModel<BuildInfoViewModel>().buildInfo.collectAsState().value,
     cameraSettingsSlot: @Composable () -> Unit = { DefaultCameraSettings(viewModel = viewModel) },
     recordingSettingsSlot: @Composable () -> Unit = {
         DefaultRecordingSettings(viewModel = viewModel)
     },
-    appSettingsSlot: @Composable () -> Unit = {
-        DefaultAppSettings(
-            versionInfo = versionInfo,
-            viewModel = viewModel,
-            onOpenAppSettings = onOpenAppSettings
-        )
-    }
+    appSettingsSlot: (@Composable (onOpenBuildInfo: () -> Unit) -> Unit)? = null
 ) {
+    val buildInfoPageStatus = rememberSaveable { mutableStateOf(false) }
+    val openBuildInfoPage = remember(buildInfoPageStatus) { { buildInfoPageStatus.value = true } }
     SettingsScreen(
-        versionInfo = versionInfo,
+        buildInfo = buildInfo,
         onNavigateBack = onNavigateBack,
         permissionStates = rememberMultiplePermissionsState(
             permissions = listOf(
@@ -134,29 +149,58 @@ fun SettingsScreen(
         ),
         viewModel = viewModel,
         onOpenAppSettings = onOpenAppSettings,
+        buildInfoPageStatus = buildInfoPageStatus,
         cameraSettingsSlot = cameraSettingsSlot,
         recordingSettingsSlot = recordingSettingsSlot,
-        appSettingsSlot = appSettingsSlot
+        appSettingsSlot = {
+            if (appSettingsSlot != null) {
+                appSettingsSlot(openBuildInfoPage)
+            } else {
+                DefaultAppSettings(
+                    buildInfo = buildInfo,
+                    viewModel = viewModel,
+                    onOpenAppSettings = onOpenAppSettings,
+                    onOpenBuildInfo = openBuildInfoPage
+                )
+            }
+        }
     )
 }
 
+/**
+ * Settings screen with the build information page, which slides in below the shared top app bar
+ * when the Version row is clicked.
+ *
+ * @param buildInfo The [BuildInfo] shown in the About section and on the build information page,
+ * or `null` while it is loading.
+ * @param onNavigateBack Callback when the user navigates back from settings.
+ * @param permissionStates The permission states used by the settings that need permissions.
+ * @param viewModel The [SettingsViewModel] providing the settings state.
+ * @param onOpenAppSettings Optional callback when user chooses to open system app settings.
+ * @param buildInfoPageStatus Whether the build information page is shown instead of the settings.
+ * @param cameraSettingsSlot Slot for the camera settings section.
+ * @param recordingSettingsSlot Slot for the recording settings section.
+ * @param appSettingsSlot Slot for the general application settings section.
+ */
 @OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(
-    versionInfo: VersionInfoHolder,
+    buildInfo: BuildInfo?,
     onNavigateBack: () -> Unit,
     permissionStates: MultiplePermissionsState,
     viewModel: SettingsViewModel = hiltViewModel(),
     onOpenAppSettings: (() -> Unit)? = null,
+    buildInfoPageStatus: MutableState<Boolean> = rememberSaveable { mutableStateOf(false) },
     cameraSettingsSlot: @Composable () -> Unit = { DefaultCameraSettings(viewModel = viewModel) },
     recordingSettingsSlot: @Composable () -> Unit = {
         DefaultRecordingSettings(viewModel = viewModel)
     },
     appSettingsSlot: @Composable () -> Unit = {
         DefaultAppSettings(
-            versionInfo = versionInfo,
+            buildInfo = buildInfo,
             viewModel = viewModel,
-            onOpenAppSettings = onOpenAppSettings
+            onOpenAppSettings = onOpenAppSettings,
+            onOpenBuildInfo = { buildInfoPageStatus.value = true }
         )
     }
 ) {
@@ -164,43 +208,122 @@ internal fun SettingsScreen(
 
     val uiState by viewModel.settingsUiState.collectAsState()
 
+    // Remembered outside the animated content, so that the settings list keeps its scroll position
+    // when the user returns from the build information page.
+    val settingsScrollState = rememberScrollState()
+    // Keeps the saveable state of the settings list, such as a pending location permission request,
+    // while the animated content shows the build information page instead.
+    val settingsStateHolder = rememberSaveableStateHolder()
+    val settingsTopAppBarState = rememberTopAppBarState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val showBuildInfoPage = buildInfoPageStatus.value
+    val closeBuildInfoPage = remember(buildInfoPageStatus) {
+        { buildInfoPageStatus.value = false }
+    }
+    BackHandler(enabled = showBuildInfoPage, onBack = closeBuildInfoPage)
+
+    // The build information page always opens scrolled to the top, so its app bar state starts
+    // over each time the page opens.
+    val buildInfoTopAppBarState =
+        rememberSaveable(showBuildInfoPage, saver = TopAppBarState.Saver) {
+            TopAppBarState(
+                initialHeightOffsetLimit = -Float.MAX_VALUE,
+                initialHeightOffset = 0f,
+                initialContentOffset = 0f
+            )
+        }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(
-        rememberTopAppBarState()
+        if (showBuildInfoPage) buildInfoTopAppBarState else settingsTopAppBarState
     )
 
+    // The app bar stays in place and only its title and back action follow the page, while the
+    // content below it slides between the settings list and the build information page.
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             SettingsPageHeader(
                 modifier = Modifier.testTag(SETTINGS_TITLE),
-                title = stringResource(id = R.string.settings_title),
-                navBack = onNavigateBack,
+                title = stringResource(
+                    id = if (showBuildInfoPage) {
+                        R.string.build_info_title
+                    } else {
+                        R.string.settings_title
+                    }
+                ),
+                navBack = if (showBuildInfoPage) closeBuildInfoPage else onNavigateBack,
                 scrollBehavior = scrollBehavior
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
-        when (uiState) {
-            SettingsUiState.Loading -> Box(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .fillMaxSize()
-                    .background(color = MaterialTheme.colorScheme.background),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(modifier = Modifier.size(LOADING_INDICATOR_SIZE))
-            }
+        AnimatedContent(
+            targetState = showBuildInfoPage,
+            modifier = Modifier
+                .padding(innerPadding)
+                .fillMaxSize(),
+            transitionSpec = {
+                // Opening the build information page pushes it in from the end edge; going back
+                // reverses the motion.
+                val direction = if (targetState) {
+                    AnimatedContentTransitionScope.SlideDirection.Start
+                } else {
+                    AnimatedContentTransitionScope.SlideDirection.End
+                }
+                slideIntoContainer(towards = direction, animationSpec = tween()) togetherWith
+                    slideOutOfContainer(towards = direction, animationSpec = tween())
+            },
+            label = "SettingsBuildInfoTransition"
+        ) { isBuildInfoPage ->
+            // Both pages share one window, so a pane title lets screen readers announce the page.
+            val pageTitle = stringResource(
+                id = if (isBuildInfoPage) R.string.build_info_title else R.string.settings_title
+            )
+            val pageSemantics = Modifier.semantics { paneTitle = pageTitle }
+            if (isBuildInfoPage) {
+                // The page can be shown before the build information has loaded, for example when
+                // it is restored after the process was recreated.
+                if (buildInfo != null) {
+                    BuildInfoPage(
+                        buildInfo = buildInfo,
+                        snackbarHostState = snackbarHostState,
+                        modifier = pageSemantics
+                    )
+                } else {
+                    LoadingIndicator(modifier = pageSemantics)
+                }
+            } else {
+                settingsStateHolder.SaveableStateProvider(key = SETTINGS_PAGE_STATE_KEY) {
+                    when (uiState) {
+                        SettingsUiState.Loading -> LoadingIndicator(modifier = pageSemantics)
 
-            is SettingsUiState.Enabled -> Column(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .verticalScroll(rememberScrollState())
-                    .background(color = MaterialTheme.colorScheme.background)
-            ) {
-                cameraSettingsSlot()
-                recordingSettingsSlot()
-                appSettingsSlot()
+                        is SettingsUiState.Enabled -> Column(
+                            modifier = pageSemantics
+                                .fillMaxSize()
+                                .background(color = MaterialTheme.colorScheme.background)
+                                .verticalScroll(settingsScrollState)
+                        ) {
+                            cameraSettingsSlot()
+                            recordingSettingsSlot()
+                            appSettingsSlot()
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/** Full-page progress indicator shown while the content of a page loads. */
+@Composable
+private fun LoadingIndicator(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(color = MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.Center
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(LOADING_INDICATOR_SIZE))
     }
 }
 
@@ -227,7 +350,8 @@ fun DefaultCameraSettings(
         setTargetFrameRate = viewModel::setTargetFrameRate,
         setAspectRatio = viewModel::setAspectRatio,
         setGridType = viewModel::setGridType,
-        setLowLightBoostPriority = viewModel::setLowLightBoostPriority
+        setLowLightBoostPriority = viewModel::setLowLightBoostPriority,
+        setDefaultCaptureSubModeEnabled = viewModel::setDefaultCaptureSubModeEnabled
     )
 }
 
@@ -243,6 +367,8 @@ fun DefaultCameraSettings(
  * @param setAspectRatio Callback to set aspect ratio.
  * @param setGridType Callback to set the composition grid drawn over the preview.
  * @param setLowLightBoostPriority Callback to set low light boost priority.
+ * @param setDefaultCaptureSubModeEnabled Callback to set whether the default capture sub-mode is
+ * enabled.
  */
 @Composable
 fun DefaultCameraSettings(
@@ -254,7 +380,8 @@ fun DefaultCameraSettings(
     setTargetFrameRate: (Int) -> Unit,
     setAspectRatio: (AspectRatio) -> Unit,
     setGridType: (GridType) -> Unit,
-    setLowLightBoostPriority: (LowLightBoostPriority) -> Unit
+    setLowLightBoostPriority: (LowLightBoostPriority) -> Unit,
+    setDefaultCaptureSubModeEnabled: (Boolean) -> Unit = {}
 ) {
     SectionHeader(title = stringResource(id = R.string.section_title_camera_settings))
 
@@ -267,6 +394,13 @@ fun DefaultCameraSettings(
         mirrorModeUiState = enabledState.mirrorModeUiState,
         setMirrorMode = setMirrorMode
     )
+
+    if (enabledState.defaultCaptureSubModeUiState !is DefaultCaptureSubModeUiState.Hidden) {
+        DefaultCaptureSubModeSetting(
+            defaultCaptureSubModeUiState = enabledState.defaultCaptureSubModeUiState,
+            setDefaultCaptureSubModeEnabled = setDefaultCaptureSubModeEnabled
+        )
+    }
 
     FlashModeSetting(
         flashUiState = enabledState.flashUiState,
@@ -358,16 +492,18 @@ fun DefaultRecordingSettings(
 /**
  * Stateful wrapper for the default app settings section.
  *
- * @param versionInfo The [VersionInfoHolder] containing app version information.
+ * @param buildInfo The [BuildInfo] shown in the About section, or `null` while it is loading.
  * @param viewModel The [SettingsViewModel] providing the settings state.
  * @param rememberLocationPermissionsState Creates the [MultiplePermissionsState] for the location
  * permissions. Its argument must be called with the result of each location permission request.
  * @param onOpenAppSettings Optional callback when user chooses to open system app settings.
+ * @param onOpenBuildInfo Callback when the user opens the build information page, or `null` to
+ * show the Version row without opening the page.
  */
 @OptIn(ExperimentalPermissionsApi::class)
 @Composable
 fun DefaultAppSettings(
-    versionInfo: VersionInfoHolder,
+    buildInfo: BuildInfo?,
     viewModel: SettingsViewModel = hiltViewModel(),
     rememberLocationPermissionsState: @Composable (
         onPermissionsResult: (Map<String, Boolean>) -> Unit
@@ -380,7 +516,8 @@ fun DefaultAppSettings(
             onPermissionsResult = onPermissionsResult
         )
     },
-    onOpenAppSettings: (() -> Unit)? = null
+    onOpenAppSettings: (() -> Unit)? = null,
+    onOpenBuildInfo: (() -> Unit)? = null
 ) {
     val uiState by viewModel.settingsUiState.collectAsState()
     val enabledState = uiState as? SettingsUiState.Enabled ?: return
@@ -438,7 +575,7 @@ fun DefaultAppSettings(
     }
 
     DefaultAppSettings(
-        versionInfo = versionInfo,
+        buildInfo = buildInfo,
         enabledState = enabledState,
         setDarkMode = viewModel::setDarkMode,
         setLocationEnabled = { enabled ->
@@ -461,7 +598,8 @@ fun DefaultAppSettings(
                 pendingLocationEnable = false
                 viewModel.setLocationEnabled(false)
             }
-        }
+        },
+        onOpenBuildInfo = onOpenBuildInfo
     )
 
     if (showLocationRationaleDialog) {
@@ -482,17 +620,20 @@ fun DefaultAppSettings(
 /**
  * Stateless default app settings section.
  *
- * @param versionInfo The [VersionInfoHolder] containing app version information.
+ * @param buildInfo The [BuildInfo] shown in the About section, or `null` while it is loading.
  * @param enabledState The current [SettingsUiState.Enabled] state.
  * @param setDarkMode Callback to set the dark mode.
  * @param setLocationEnabled Callback to set whether location is enabled.
+ * @param onOpenBuildInfo Callback when the user opens the build information page, or `null` to
+ * show the Version row without opening the page.
  */
 @Composable
 fun DefaultAppSettings(
-    versionInfo: VersionInfoHolder,
+    buildInfo: BuildInfo?,
     enabledState: SettingsUiState.Enabled,
     setDarkMode: (DarkMode) -> Unit,
-    setLocationEnabled: (Boolean) -> Unit = {}
+    setLocationEnabled: (Boolean) -> Unit = {},
+    onOpenBuildInfo: (() -> Unit)? = null
 ) {
     SectionHeader(title = stringResource(id = R.string.section_title_app_settings))
 
@@ -508,11 +649,12 @@ fun DefaultAppSettings(
         setDarkMode = setDarkMode
     )
 
-    SectionHeader(title = stringResource(id = R.string.section_title_software_info))
+    SectionHeader(title = stringResource(id = R.string.section_title_about))
 
-    VersionInfo(
-        versionName = versionInfo.versionName,
-        buildType = versionInfo.buildType
+    VersionSetting(
+        buildInfo = buildInfo,
+        // The build information page can only be opened once the build information has loaded.
+        onClick = onOpenBuildInfo?.takeIf { buildInfo != null }
     )
 }
 
@@ -557,5 +699,3 @@ fun LocationPermissionRationaleDialog(
         }
     )
 }
-
-data class VersionInfoHolder(val versionName: String, val buildType: String)

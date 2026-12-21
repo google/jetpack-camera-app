@@ -17,6 +17,8 @@ package com.google.jetpackcamera.settings
 
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraEffectId
+import com.google.jetpackcamera.model.CaptureMode
+import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.DarkMode
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.FlashMode
@@ -112,5 +114,12 @@ class LocalSettingsRepository @Inject constructor(
 
     override suspend fun updateGridType(gridType: GridType) {
         settingsDataSource.updateGridType(gridType)
+    }
+
+    override suspend fun updateDefaultCaptureSubMode(
+        captureMode: CaptureMode,
+        captureSubModeId: CaptureSubModeId?
+    ) {
+        settingsDataSource.updateDefaultCaptureSubMode(captureMode, captureSubModeId)
     }
 }
