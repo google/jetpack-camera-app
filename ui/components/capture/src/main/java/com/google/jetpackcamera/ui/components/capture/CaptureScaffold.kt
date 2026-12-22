@@ -726,6 +726,8 @@ object CaptureScaffoldDefaults {
         val videoQualityState = remember { derivedStateOf { currentUiState().videoQuality } }
         val stabilizationState =
             remember { derivedStateOf { currentUiState().stabilizationUiState } }
+        val captureSubModeIndicatorState =
+            remember { derivedStateOf { currentUiState().captureSubModeIndicatorUiState } }
 
         IndicatorPill(
             modifier = if (orientation == Orientation.Vertical) {
@@ -735,6 +737,9 @@ object CaptureScaffoldDefaults {
             },
             orientation = orientation
         ) {
+            CaptureSubModeIndicatorIcon(
+                captureSubModeIndicatorUiState = captureSubModeIndicatorState.value
+            )
             FlashModeIndicator(flashModeUiState = flashModeState.value)
             HdrIndicator(hdrUiState = hdrState.value)
             VideoQualityIcon(

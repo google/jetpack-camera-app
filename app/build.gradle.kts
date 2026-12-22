@@ -73,7 +73,6 @@ android {
         jvmToolchain(17)
     }
     buildFeatures {
-        buildConfig = true
         compose = true
     }
     packaging {
@@ -117,6 +116,8 @@ androidComponents {
 dependencies {
     implementation(libs.androidx.tracing)
     implementation(project(":core:common"))
+    implementation(project(":core:buildinfo"))
+    implementation(project(":core:buildinfo:gradle"))
     implementation(project(":core:camera"))
     implementation(project(":core:camera:low-light"))
     implementation(project(":core:camera:postprocess"))
@@ -161,6 +162,7 @@ dependencies {
     androidTestImplementation(project(":ui:debug"))
     androidTestImplementation(project(":core:camera:concurrent"))
     androidTestImplementation(project(":core:camera:night"))
+    androidTestImplementation(project(":core:camera:auto"))
     androidTestUtil(libs.androidx.orchestrator)
 
     implementation(libs.androidx.core.ktx)
@@ -219,6 +221,9 @@ dependencies {
 
     // Night mode sub-mode implementation
     implementation(project(":core:camera:night:night-di"))
+
+    // Auto extension sub-mode implementation
+    implementation(project(":core:camera:auto:auto-di"))
 
     // Location implementations
     implementation(project(":core:location"))

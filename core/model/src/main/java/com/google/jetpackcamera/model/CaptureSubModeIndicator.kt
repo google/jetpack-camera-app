@@ -21,8 +21,13 @@ package com.google.jetpackcamera.model
  * @property iconResId Android drawable resource ID for the indicator icon.
  * @property contentDescriptionResId Android string resource ID describing the indicator for
  *   accessibility services (e.g. "Night mode on").
+ * @property variants Indicators for the variants that the sub-mode can switch to on its own while
+ *   it runs, by variant. While the running sub-mode reports one of these variants, the variant's
+ *   indicator is shown on the capture button in place of this indicator, even when the sub-mode is
+ *   applied as a default override.
  */
 data class CaptureSubModeIndicator(
     val iconResId: Int,
-    val contentDescriptionResId: Int
+    val contentDescriptionResId: Int,
+    val variants: Map<CaptureSubModeVariantId, CaptureSubModeIndicator> = emptyMap()
 )
