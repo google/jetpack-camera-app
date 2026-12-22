@@ -77,6 +77,7 @@ fun ZoomControlUiState.Companion.from(
         primaryZoomRatio = cameraState.zoomRatios[cameraAppSettings.cameraLensFacing],
         primarySettingZoomRatio = cameraAppSettings
             .defaultZoomRatios[cameraAppSettings.cameraLensFacing],
-        animatingToValue = animateZoomState
+        animatingToValue = animateZoomState,
+        primaryZoomRange = zoomRange
     )
 }
