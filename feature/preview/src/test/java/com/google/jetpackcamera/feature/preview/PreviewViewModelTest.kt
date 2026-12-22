@@ -349,6 +349,27 @@ class PreviewViewModelTest {
         }
 
     @Test
+    fun externalCaptureMode_isLaunchModeBeforeCameraStarts() {
+        val viewModel = PreviewViewModel(
+            cameraSystemRepository = createFakeCameraSystemRepository(
+                FakeCameraSystem(),
+                ExternalCaptureMode.VideoCapture
+            ),
+            settingsRepository = FakeSettingsRepository(),
+            mediaRepository = FakeMediaRepository(),
+            locationProvider = java.util.Optional.empty(),
+            savedStateHandle = SavedStateHandle(
+                mapOf(PreviewRoute.ARG_EXTERNAL_CAPTURE_MODE to ExternalCaptureMode.VideoCapture)
+            ),
+            defaultSaveMode = SaveMode.Immediate,
+            cameraFeaturePolicy = defaultTestPolicy
+        )
+
+        // Available synchronously, so that the screen can match its loading placeholder to it.
+        assertThat(viewModel.externalCaptureMode).isEqualTo(ExternalCaptureMode.VideoCapture)
+    }
+
+    @Test
     fun defaultSettingsChangedBeforeCreation_propagatesToCameraSystem() =
         runTest(StandardTestDispatcher()) {
             previewViewModel = PreviewViewModel(

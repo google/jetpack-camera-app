@@ -18,6 +18,7 @@ package com.google.jetpackcamera.ui.components.capture
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.annotation.DrawableRes
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -26,10 +27,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
@@ -51,8 +54,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -71,11 +72,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -84,7 +85,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -95,6 +98,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -126,8 +130,8 @@ private const val IDLE_VIDEO_CAPTURE_SCALE = 0.64f
 private const val PRESSED_IMAGE_CAPTURE_SCALE = 0.93f
 private const val LOCKED_RECORDING_NUCLEUS_SCALE = 0.51f
 private const val ALPHA_DISABLED_NUCLEUS = 0.6f
+private const val ALPHA_DISABLED_RING = 0.2f
 private const val ALPHA_PRESSED_STANDARD = 0.9f
-private const val ALPHA_WHITE_20 = 0.2f
 private const val ALPHA_BLACK_60 = 0.6f
 
 // minimum time the pressed state stays visible after a fast tap is released
@@ -566,6 +570,155 @@ internal fun rememberDebouncedVisuallyDisabled(
     return isVisuallyDisabled
 }
 
+/**
+ * Returns the animation spec for the fade between the enabled and visually disabled appearance of
+ * the capture button: [CaptureTokens.SlowEffectsFloatSpec], so that the change is visible, or
+ * [snap] when [disableAnimations] is `true`.
+ *
+ * @param disableAnimations Whether animations are disabled, as with [LocalDisableAnimations].
+ */
+@VisibleForTesting
+internal fun visualDisableFadeSpec(disableAnimations: Boolean): FiniteAnimationSpec<Float> =
+    if (disableAnimations) snap() else CaptureTokens.SlowEffectsFloatSpec
+
+/**
+ * Animates how far the capture button has faded to its visually disabled appearance, from `0f`
+ * (enabled) to `1f` (disabled), with [visualDisableFadeSpec].
+ *
+ * The capture button animates one fraction and shares it with its ring, nucleus and icon, so that
+ * they fade together.
+ *
+ * @param isVisuallyDisabled Whether the capture button is shown as disabled.
+ * @param label The label of the animation, for tooling.
+ * @return A [State] holding the current fraction.
+ */
+@VisibleForTesting
+@Composable
+internal fun animateVisualDisableFraction(
+    isVisuallyDisabled: Boolean,
+    label: String = "Capture Button Visual Disable"
+): State<Float> = animateFloatAsState(
+    targetValue = if (isVisuallyDisabled) 1f else 0f,
+    animationSpec = visualDisableFadeSpec(LocalDisableAnimations.current),
+    label = label
+)
+
+/**
+ * A visual disable fraction for a capture button part that is never visually disabled.
+ */
+private object NotVisuallyDisabled : State<Float> {
+    override val value: Float = 0f
+}
+
+/**
+ * Animates a capture button color that fades between an enabled and a visually disabled color.
+ *
+ * Changes of [enabledColor] and [disabledColor], such as a press or a change of capture mode,
+ * animate with [colorSpec]. [visualDisableFraction] weights the two colors, and they are combined
+ * with [crossfadeVisualDisable]. The fraction animates with [visualDisableFadeSpec], which is
+ * slower, so that the fade is visible while presses keep their faster feedback.
+ *
+ * A color that changes while its weight is zero takes its new value at once, so that the fade
+ * alone carries the transition. For example, when a visually disabled button starts a capture,
+ * the nucleus goes straight to the capturing color, which matches the disabled color, instead of
+ * fading from the idle color while the disabled color fades out. A color that is partly shown,
+ * such as during a fade, animates with [colorSpec].
+ *
+ * @param enabledColor The color while the button is enabled.
+ * @param disabledColor The color while the button is visually disabled.
+ * @param visualDisableFraction How far the button has faded to its visually disabled appearance;
+ *   see [animateVisualDisableFraction].
+ * @param colorSpec The animation spec for changes of [enabledColor] and [disabledColor].
+ * @param label The label of the animations, for tooling.
+ * @return A function that returns the current color. Read it in the draw phase where possible, so
+ *   that the fade doesn't recompose on every frame.
+ */
+@Composable
+private fun animateVisualDisableColor(
+    enabledColor: Color,
+    disabledColor: Color,
+    visualDisableFraction: State<Float>,
+    colorSpec: AnimationSpec<Color>,
+    label: String
+): () -> Color {
+    // Only selects the specs, so reading it must not recompose on every frame of the fade.
+    val fraction = Snapshot.withoutReadObservation { visualDisableFraction.value }
+    val animatedEnabledColor = animateColorAsState(
+        targetValue = enabledColor,
+        animationSpec = if (fraction >= 1f) snap() else colorSpec,
+        label = label
+    )
+    val animatedDisabledColor = animateColorAsState(
+        targetValue = disabledColor,
+        animationSpec = if (fraction <= 0f) snap() else colorSpec,
+        label = "$label Disabled"
+    )
+    return remember(animatedEnabledColor, animatedDisabledColor, visualDisableFraction) {
+        {
+            crossfadeVisualDisable(
+                enabledColor = animatedEnabledColor.value,
+                disabledColor = animatedDisabledColor.value,
+                visualDisableFraction = visualDisableFraction.value
+            )
+        }
+    }
+}
+
+/**
+ * Returns the color between [enabledColor] and [disabledColor] at [visualDisableFraction],
+ * interpolated with premultiplied alpha in the sRGB color space.
+ *
+ * Drawn over any background, the result is the linear interpolation between [enabledColor] and
+ * [disabledColor] drawn over that background, so the fade never gets lighter, darker or more
+ * transparent than both ends:
+ * - A transparent color fades in or out without taking on the color at the other end. For
+ *   example, transparent white fades to translucent black without passing through gray.
+ * - Opacity changes linearly, so fading opaque white to translucent black doesn't dip below the
+ *   opacity of either end, and two equal colors stay unchanged throughout.
+ *
+ * @param enabledColor The color while the capture button is enabled.
+ * @param disabledColor The color while the capture button is visually disabled.
+ * @param visualDisableFraction How far the button has faded to its visually disabled appearance,
+ *   from `0f` (enabled) to `1f` (disabled).
+ */
+@VisibleForTesting
+internal fun crossfadeVisualDisable(
+    enabledColor: Color,
+    disabledColor: Color,
+    visualDisableFraction: Float
+): Color {
+    val start = enabledColor.convert(ColorSpaces.Srgb)
+    val stop = disabledColor.convert(ColorSpaces.Srgb)
+    val fraction = visualDisableFraction.coerceIn(0f, 1f)
+    fun interpolate(startValue: Float, stopValue: Float): Float =
+        startValue + (stopValue - startValue) * fraction
+    val alpha = interpolate(start.alpha, stop.alpha)
+    if (alpha <= 0f) return Color.Transparent
+    fun channel(startValue: Float, stopValue: Float): Float =
+        (interpolate(startValue * start.alpha, stopValue * stop.alpha) / alpha).coerceIn(0f, 1f)
+    return Color(
+        red = channel(start.red, stop.red),
+        green = channel(start.green, stop.green),
+        blue = channel(start.blue, stop.blue),
+        alpha = alpha,
+        colorSpace = ColorSpaces.Srgb
+    )
+}
+
+/**
+ * Returns the color of the capture button nucleus while the button is visually disabled.
+ *
+ * The nucleus of a standard-mode or unavailable button stays hidden, so that the disabled button
+ * doesn't show a disc inside its ring. Otherwise the nucleus turns translucent black. Both colors
+ * are black, so that a change between them only fades.
+ *
+ * @param isEnabledNucleusHidden Whether the nucleus stays hidden while the button is disabled:
+ *   `true` for a standard-mode nucleus, idle or pressed, and for an unavailable button.
+ */
+@VisibleForTesting
+internal fun disabledNucleusColor(isEnabledNucleusHidden: Boolean): Color =
+    Color.Black.copy(alpha = if (isEnabledNucleusHidden) 0f else ALPHA_DISABLED_NUCLEUS)
+
 @Composable
 private fun CaptureButton(
     modifier: Modifier = Modifier,
@@ -617,6 +770,8 @@ private fun CaptureButton(
     val isVisuallyDisabled by rememberDebouncedVisuallyDisabled(
         captureButtonUiState = captureButtonUiState
     )
+    // Shared by the ring, nucleus and icon, so that they fade together.
+    val visualDisableFraction = animateVisualDisableFraction(isVisuallyDisabled)
 
     val scope = rememberCoroutineScope()
     val disableAnimations = LocalDisableAnimations.current
@@ -634,13 +789,17 @@ private fun CaptureButton(
         label = "Capture Button Ring Border Width"
     )
 
-    val animatedColor = animateColorAsState(
-        targetValue = when {
-            !isStandardIdle -> Color.Transparent
-            isVisuallyDisabled -> LocalContentColor.current.copy(alpha = 0.2f)
-            else -> LocalContentColor.current
+    val contentColor = LocalContentColor.current
+    // The ring shows only in idle standard mode, where the disabled look dims it.
+    val ringColor = animateVisualDisableColor(
+        enabledColor = if (isStandardIdle) contentColor else Color.Transparent,
+        disabledColor = if (isStandardIdle) {
+            contentColor.copy(alpha = ALPHA_DISABLED_RING)
+        } else {
+            Color.Transparent
         },
-        animationSpec = when {
+        visualDisableFraction = visualDisableFraction,
+        colorSpec = when {
             disableAnimations -> snap()
             isStandardIdle -> CaptureTokens.FastEffectsSpec
             else -> CaptureTokens.DefaultEffectsSpec
@@ -851,7 +1010,7 @@ private fun CaptureButton(
             .focusable()
             .then(gestureModifier),
         captureButtonSize = captureButtonSize,
-        color = { animatedColor.value },
+        color = ringColor,
         borderWidth = { animatedBorderWidth.value }
     ) {
         if (useLockSwitch) {
@@ -862,7 +1021,7 @@ private fun CaptureButton(
                 switchPositionProvider = { switchPosition },
                 onToggleSwitchPosition = { toggleSwitchPosition() },
                 shouldBeLocked = { shouldBeLocked() },
-                isVisuallyDisabled = isVisuallyDisabled,
+                visualDisableFraction = visualDisableFraction,
                 isTapping = isCaptureButtonPressed || isPressedInteraction
             )
         } else {
@@ -870,7 +1029,7 @@ private fun CaptureButton(
                 captureButtonUiState = captureButtonUiState,
                 isTapping = isCaptureButtonPressed || isPressedInteraction,
                 captureButtonSize = captureButtonSize,
-                isVisuallyDisabled = isVisuallyDisabled
+                visualDisableFraction = visualDisableFraction
             )
         }
         CaptureProgressRing(
@@ -896,7 +1055,7 @@ private fun CaptureButton(
                 CaptureButtonIcon(
                     iconResId = it,
                     captureButtonSize = captureButtonSize,
-                    isVisuallyDisabled = isVisuallyDisabled,
+                    visualDisableFraction = visualDisableFraction,
                     isCapturing = isCapturing,
                     isNucleusLight = isCaptureButtonNucleusLight(
                         captureButtonUiState = captureButtonUiState,
@@ -956,18 +1115,27 @@ internal fun captureButtonIconTint(
 }
 
 /**
+ * Semantics property that exposes the current tint of the capture button icon to tests.
+ */
+@VisibleForTesting
+internal val CaptureButtonIconTintProviderKey =
+    SemanticsPropertyKey<() -> Color>("CaptureButtonIconTintProvider")
+
+/**
  * The icon drawn at the center of the capture button while it is idle or capturing.
  *
  * While a capture is in progress, the icon lights up: it fades to white on the dark nucleus, and
- * fades back when the capture ends. See [captureButtonIconTint] for the other colors. The color changes
- * instantly when [LocalDisableAnimations] is set.
+ * fades back when the capture ends. Between the enabled and visually disabled tints it fades with
+ * [visualDisableFraction], together with the nucleus. See [captureButtonIconTint] for the colors.
+ * The color changes instantly when [LocalDisableAnimations] is set.
  *
  * The icon is decorative; its description is announced through the capture button's state
  * description.
  *
  * @param iconResId Drawable resource ID of the icon.
  * @param captureButtonSize Diameter of the capture button in dp.
- * @param isVisuallyDisabled Whether the capture button is shown as disabled.
+ * @param visualDisableFraction How far the capture button has faded to its visually disabled
+ *   appearance; see [animateVisualDisableFraction].
  * @param isCapturing Whether a capture is in progress.
  * @param isNucleusLight Whether the enabled capture button draws a white nucleus behind the icon.
  */
@@ -975,30 +1143,39 @@ internal fun captureButtonIconTint(
 private fun CaptureButtonIcon(
     @DrawableRes iconResId: Int,
     captureButtonSize: Float,
-    isVisuallyDisabled: Boolean,
+    visualDisableFraction: State<Float>,
     isCapturing: Boolean,
     isNucleusLight: Boolean
 ) {
-    val tint by animateColorAsState(
-        targetValue = captureButtonIconTint(
+    val tint = animateVisualDisableColor(
+        enabledColor = captureButtonIconTint(
             isCapturing = isCapturing,
-            isVisuallyDisabled = isVisuallyDisabled,
+            isVisuallyDisabled = false,
             isNucleusLight = isNucleusLight
         ),
-        animationSpec = if (LocalDisableAnimations.current) {
+        disabledColor = captureButtonIconTint(
+            isCapturing = isCapturing,
+            isVisuallyDisabled = true,
+            isNucleusLight = isNucleusLight
+        ),
+        visualDisableFraction = visualDisableFraction,
+        colorSpec = if (LocalDisableAnimations.current) {
             snap()
         } else {
             CaptureTokens.FastEffectsSpec
         },
         label = "Capture Button Icon Color"
     )
-    Icon(
+    val painter = painterResource(iconResId)
+    Box(
         modifier = Modifier
             .testTag(CAPTURE_BUTTON_ICON)
-            .size((captureButtonSize * CAPTURE_BUTTON_ICON_SCALE).dp),
-        painter = painterResource(iconResId),
-        contentDescription = null,
-        tint = tint
+            .size((captureButtonSize * CAPTURE_BUTTON_ICON_SCALE).dp)
+            .semantics { this[CaptureButtonIconTintProviderKey] = tint }
+            // Draws the tint in the draw phase, so that the fade doesn't recompose on every frame.
+            .drawBehind {
+                with(painter) { draw(size = size, colorFilter = ColorFilter.tint(tint())) }
+            }
     )
 }
 
@@ -1029,17 +1206,9 @@ internal fun CaptureButtonRing(
 ) {
     val disableAnimations = LocalDisableAnimations.current
     val backgroundStyle = LocalCameraControlBackgroundStyle.current
-    val targetBackgroundColor = when (backgroundStyle) {
-        CameraControlBackgroundStyle.WHITE_20 -> Color.White.copy(alpha = ALPHA_WHITE_20)
-        CameraControlBackgroundStyle.BLACK_60 -> Color.Black.copy(alpha = ALPHA_BLACK_60)
-    }
-    val backgroundColor by animateColorAsState(
-        targetValue = targetBackgroundColor,
-        animationSpec = if (disableAnimations) {
-            snap()
-        } else {
-            CaptureTokens.FastEffectsSpec
-        },
+    val backgroundColor = animateCameraControlColorAsState(
+        targetValue = backgroundStyle.containerColor,
+        animationSpec = if (disableAnimations) snap() else CaptureTokens.FastEffectsSpec,
         label = "backgroundColor"
     )
     val currentBorderWidth by rememberUpdatedState(borderWidth)
@@ -1049,7 +1218,8 @@ internal fun CaptureButtonRing(
         Box(
             modifier = Modifier
                 .size(captureButtonSize.dp)
-                .background(backgroundColor, CircleShape)
+                // Read in the draw phase, so that a style change doesn't recompose every frame.
+                .drawBehind { drawCircle(backgroundColor.value) }
         )
         contents?.invoke()
         if (showBorder) {
@@ -1395,7 +1565,7 @@ private fun LockSwitchCaptureButtonNucleus(
     switchPositionProvider: () -> Float,
     onToggleSwitchPosition: () -> Unit,
     shouldBeLocked: () -> Boolean,
-    isVisuallyDisabled: Boolean = false,
+    visualDisableFraction: State<Float> = NotVisuallyDisabled,
     isTapping: Boolean
 ) {
     val captureButtonDiameter = captureButtonSize.dp
@@ -1459,7 +1629,7 @@ private fun LockSwitchCaptureButtonNucleus(
             captureButtonUiState = captureButtonUiState,
             pressedVideoCaptureScale = LOCK_SWITCH_PRESSED_NUCLEUS_SCALE,
             isTapping = isTapping,
-            isVisuallyDisabled = isVisuallyDisabled
+            visualDisableFraction = visualDisableFraction
         )
 
         // lock icon, aligned with the fully-dragged nucleus center
@@ -1523,6 +1693,8 @@ private enum class NucleusSizeState {
  * @param idleImageCaptureScale the scale factor for the idle size of the image-only nucleus, also used for the pressed size of the standard-mode nucleus. Must be between 0 and 1.
  * @param idleVideoCaptureScale the scale factor for the idle size of the video-only nucleus. Must be between 0 and 1.
  * @param pressedVideoCaptureScale the scale factor for the pressed size of the video-only nucleus. Must be between 0 and 1.
+ * @param visualDisableFraction how far the capture button has faded to its visually disabled
+ *   appearance; see [animateVisualDisableFraction].
  */
 @Composable
 internal fun CaptureButtonNucleus(
@@ -1535,7 +1707,7 @@ internal fun CaptureButtonNucleus(
     idleImageCaptureScale: Float = IDLE_IMAGE_CAPTURE_SCALE,
     idleVideoCaptureScale: Float = IDLE_VIDEO_CAPTURE_SCALE,
     pressedVideoCaptureScale: Float = IDLE_IMAGE_CAPTURE_SCALE,
-    isVisuallyDisabled: Boolean = false
+    visualDisableFraction: State<Float> = NotVisuallyDisabled
 ) {
     require(idleImageCaptureScale in 0f..1f) {
         "value must be between 0 and 1 to remain within the bounds of the capture button"
@@ -1626,30 +1798,29 @@ internal fun CaptureButtonNucleus(
     )
     val cornerRadius = rawCornerRadius.coerceIn(0.dp, (centerShapeSize / 2).coerceAtLeast(0.dp))
 
-    // The nucleus keeps its capturing color during a capture, although the button is disabled.
-    val targetNucleusColor = if (
-        isVisuallyDisabled && nucleusSizeState != NucleusSizeState.Capturing
-    ) {
-        Color.Black.copy(alpha = ALPHA_DISABLED_NUCLEUS)
-    } else {
-        when (nucleusSizeState) {
-            NucleusSizeState.IdleStandard,
-            NucleusSizeState.Unavailable -> imageCaptureModeColor.copy(alpha = 0f)
-            NucleusSizeState.PressedStandard ->
-                imageCaptureModeColor.copy(alpha = ALPHA_PRESSED_STANDARD)
-            NucleusSizeState.IdleImageOnly,
-            NucleusSizeState.PressedImage -> imageCaptureModeColor
-            NucleusSizeState.IdleVideoOnly ->
-                if (isTapping) recordingColor else imageCaptureModeColor
-            NucleusSizeState.RecordingPressed,
-            NucleusSizeState.RecordingLocked -> recordingColor
-            NucleusSizeState.Capturing -> Color.Black.copy(alpha = ALPHA_BLACK_60)
-        }
+    val targetEnabledNucleusColor = when (nucleusSizeState) {
+        NucleusSizeState.IdleStandard,
+        NucleusSizeState.Unavailable -> imageCaptureModeColor.copy(alpha = 0f)
+        NucleusSizeState.PressedStandard ->
+            imageCaptureModeColor.copy(alpha = ALPHA_PRESSED_STANDARD)
+        NucleusSizeState.IdleImageOnly,
+        NucleusSizeState.PressedImage -> imageCaptureModeColor
+        NucleusSizeState.IdleVideoOnly ->
+            if (isTapping) recordingColor else imageCaptureModeColor
+        NucleusSizeState.RecordingPressed,
+        NucleusSizeState.RecordingLocked -> recordingColor
+        NucleusSizeState.Capturing -> Color.Black.copy(alpha = ALPHA_BLACK_60)
     }
-
-    val animatedColor by animateColorAsState(
-        targetValue = targetNucleusColor,
-        animationSpec = if (
+    val nucleusColor = animateVisualDisableColor(
+        enabledColor = targetEnabledNucleusColor,
+        // A capture keeps its color, because the capturing and disabled colors are the same.
+        disabledColor = disabledNucleusColor(
+            isEnabledNucleusHidden = nucleusSizeState == NucleusSizeState.IdleStandard ||
+                nucleusSizeState == NucleusSizeState.PressedStandard ||
+                nucleusSizeState == NucleusSizeState.Unavailable
+        ),
+        visualDisableFraction = visualDisableFraction,
+        colorSpec = if (
             disableAnimations || nucleusSizeState == NucleusSizeState.PressedStandard
         ) {
             snap()
@@ -1665,8 +1836,12 @@ internal fun CaptureButtonNucleus(
         Box(
             modifier = Modifier
                 .size(centerShapeSize)
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(animatedColor)
+                .drawBehind {
+                    drawRoundRect(
+                        color = nucleusColor(),
+                        cornerRadius = CornerRadius(cornerRadius.toPx())
+                    )
+                }
         )
     }
 }

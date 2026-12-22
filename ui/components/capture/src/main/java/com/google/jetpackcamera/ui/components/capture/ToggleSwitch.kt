@@ -388,8 +388,10 @@ fun ToggleSwitch(
         }
     }
 
-    val trackColorState: State<Color> = animateColorAsState(
+    val trackColorState: State<Color> = animateCameraControlColorAsState(
         targetValue = trackColor,
+        // Inside an OverlapAwareStyleProvider, the track takes its first resolved container color
+        // on that same frame instead of fading in from transparent.
         animationSpec = if (disableAnimations) {
             snap()
         } else {

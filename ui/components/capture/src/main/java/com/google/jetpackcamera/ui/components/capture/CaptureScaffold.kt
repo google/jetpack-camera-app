@@ -73,10 +73,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.google.jetpackcamera.core.camera.AudioStreamState
 import com.google.jetpackcamera.core.camera.InitialRecordingSettings
 import com.google.jetpackcamera.core.camera.VideoRecordingState
+import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CameraZoomRatio
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.ExternalCaptureMode
+import com.google.jetpackcamera.model.ExternalCaptureMode.Companion.toCaptureMode
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LensToZoom
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
@@ -93,6 +95,7 @@ import com.google.jetpackcamera.ui.controller.ZoomController
 import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
 import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.SnackBarUiState
+import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
 import com.google.jetpackcamera.ui.uistate.capture.CaptureButtonUiState
@@ -105,6 +108,7 @@ import com.google.jetpackcamera.ui.uistate.capture.ImageWellUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomControlUiState
 import com.google.jetpackcamera.ui.uistate.capture.ZoomUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.CaptureUiState
+import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.QuickSettingsUiState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -1778,20 +1782,55 @@ private fun CaptureScaffold_Locked_Recording() {
  * Placeholder [CaptureUiState.Ready] with disabled controls used by host screens while the camera
  * UI state is still [CaptureUiState.NotReady], allowing [CaptureScaffold] to render its layout
  * immediately without waiting for the camera session to finish initializing.
+ *
+ * This is the placeholder for a [ExternalCaptureMode.Standard] launch. Use
+ * [loadingCaptureUiStateSkeleton] for a launch in another [ExternalCaptureMode].
  */
-val LOADING_CAPTURE_UI_STATE_SKELETON = CaptureUiState.Ready(
-    videoRecordingState = VideoRecordingState.Inactive(),
-    externalCaptureMode = ExternalCaptureMode.Standard,
-    captureModeToggleUiState = CaptureModeToggleUiState.Unavailable,
-    captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
-        captureMode = CaptureMode.STANDARD,
-        isEnabled = false
-    ),
-    flipLensUiState = FlipLensUiState.Available(
-        selectedLensFacing = LensFacing.BACK,
-        availableLensFacings = listOf(SingleSelectableUiState.SelectableUi(LensFacing.BACK))
+val LOADING_CAPTURE_UI_STATE_SKELETON: CaptureUiState.Ready =
+    loadingCaptureUiStateSkeleton(ExternalCaptureMode.Standard)
+
+/**
+ * Returns a placeholder [CaptureUiState.Ready] with disabled controls used by host screens while
+ * the camera UI state is still [CaptureUiState.NotReady], allowing [CaptureScaffold] to render its
+ * layout immediately without waiting for the camera session to finish initializing.
+ *
+ * The placeholder matches the launch where it can, so that the controls don't change when the
+ * camera UI state arrives:
+ * - The capture button is in the capture mode that [externalCaptureMode] requires, or
+ *   [CaptureMode.STANDARD] if it requires none.
+ * - The viewfinder is sized for the aspect ratio that the camera uses for that capture mode:
+ *   [AspectRatio.THREE_FOUR] for [CaptureMode.IMAGE_ONLY], and otherwise the default
+ *   [AspectRatio.NINE_SIXTEEN]. Controls drawn over the viewfinder then take their
+ *   over-viewfinder style from the first frame.
+ *
+ * @param externalCaptureMode The [ExternalCaptureMode] that the camera was launched in.
+ */
+fun loadingCaptureUiStateSkeleton(externalCaptureMode: ExternalCaptureMode): CaptureUiState.Ready {
+    val captureMode = externalCaptureMode.toCaptureMode() ?: CaptureMode.STANDARD
+    val aspectRatio = when (captureMode) {
+        CaptureMode.IMAGE_ONLY -> AspectRatio.THREE_FOUR
+        CaptureMode.STANDARD, CaptureMode.VIDEO_ONLY -> AspectRatio.NINE_SIXTEEN
+    }
+    return CaptureUiState.Ready(
+        videoRecordingState = VideoRecordingState.Inactive(),
+        externalCaptureMode = externalCaptureMode,
+        captureModeToggleUiState = CaptureModeToggleUiState.Unavailable,
+        captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
+            captureMode = captureMode,
+            isEnabled = false
+        ),
+        flipLensUiState = FlipLensUiState.Available(
+            selectedLensFacing = LensFacing.BACK,
+            availableLensFacings = listOf(SingleSelectableUiState.SelectableUi(LensFacing.BACK))
+        ),
+        previewDisplayUiState = PreviewDisplayUiState(
+            aspectRatioUiState = AspectRatioUiState.Available(
+                selectedAspectRatio = aspectRatio,
+                availableAspectRatios = listOf(SingleSelectableUiState.SelectableUi(aspectRatio))
+            )
+        )
     )
-)
+}
 
 private val FAKE_PREVIEW_UI_STATE_READY = CaptureUiState.Ready(
     videoRecordingState = VideoRecordingState.Inactive(),

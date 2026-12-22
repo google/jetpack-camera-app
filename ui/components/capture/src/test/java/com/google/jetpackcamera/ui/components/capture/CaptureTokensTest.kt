@@ -32,6 +32,12 @@ class CaptureTokensTest {
     }
 
     @Test
+    fun slowEffectsFloatSpec_isCriticallyDampedSlowEffectsSpring() {
+        assertThat(CaptureTokens.SlowEffectsFloatSpec)
+            .isEqualTo(spring<Float>(dampingRatio = 1f, stiffness = 800f))
+    }
+
+    @Test
     fun snappyStandardTapSpatialSpec_hasExpectedSpringParameters() {
         assertThat(CaptureTokens.SnappyStandardTapSpatialSpec)
             .isEqualTo(spring<Dp>(dampingRatio = 0.65f, stiffness = 1800f))

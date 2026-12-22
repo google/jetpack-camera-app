@@ -38,8 +38,8 @@ import com.google.jetpackcamera.ui.components.capture.CameraSessionEffect
 import com.google.jetpackcamera.ui.components.capture.CaptureScaffold
 import com.google.jetpackcamera.ui.components.capture.CaptureScaffoldDefaults
 import com.google.jetpackcamera.ui.components.capture.CaptureScaffoldLayout
-import com.google.jetpackcamera.ui.components.capture.LOADING_CAPTURE_UI_STATE_SKELETON
 import com.google.jetpackcamera.ui.components.capture.PauseResumeToggleButton
+import com.google.jetpackcamera.ui.components.capture.loadingCaptureUiStateSkeleton
 import com.google.jetpackcamera.ui.debug.DebugOverlay
 import com.google.jetpackcamera.ui.debug.DebugUiState
 import com.google.jetpackcamera.ui.uistate.SnackBarUiState
@@ -113,9 +113,14 @@ fun PreviewScreen(
         }
     }
 
-    val readyStateProvider: () -> CaptureUiState.Ready = remember {
+    // Matches the launch while the camera UI state loads, so that the controls don't change when it
+    // arrives.
+    val loadingUiState = remember(viewModel.externalCaptureMode) {
+        loadingCaptureUiStateSkeleton(viewModel.externalCaptureMode)
+    }
+    val readyStateProvider: () -> CaptureUiState.Ready = remember(rawUiState, loadingUiState) {
         {
-            (rawUiState.value as? CaptureUiState.Ready) ?: LOADING_CAPTURE_UI_STATE_SKELETON
+            (rawUiState.value as? CaptureUiState.Ready) ?: loadingUiState
         }
     }
 
