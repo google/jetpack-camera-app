@@ -15,9 +15,13 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.app.Activity
 import android.content.res.Configuration
 import android.view.Display
 import android.view.Surface
+import android.view.Window
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -47,9 +51,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.DeviceRotation
+import java.lang.reflect.Proxy
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -382,21 +388,6 @@ class RotationModifiersTest {
     }
 
     @Test
-    fun resolveNaturalLandscape_distinguishesPortraitAndLandscapeNaturalDisplays() {
-        // Portrait-natural phone (1080x2400 at ROTATION_0)
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_0, 1080, 2400)).isFalse()
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_90, 2400, 1080)).isFalse()
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_180, 1080, 2400)).isFalse()
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_270, 2400, 1080)).isFalse()
-
-        // Landscape-natural tablet (2560x1600 at ROTATION_0)
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_0, 2560, 1600)).isTrue()
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_90, 1600, 2560)).isTrue()
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_180, 2560, 1600)).isTrue()
-        assertThat(resolveNaturalLandscape(Surface.ROTATION_270, 1600, 2560)).isTrue()
-    }
-
-    @Test
     fun resolveHorizontalCounterRotationFallback_flipsAcross180OnLandscapeNaturalDisplay() {
         assertThat(
             resolveHorizontalCounterRotationFallback(
@@ -437,5 +428,91 @@ class RotationModifiersTest {
         assertThat(naturalPortrait.getRight(density, LayoutDirection.Ltr)).isEqualTo(0)
         assertThat(naturalPortrait.getLeft(density, LayoutDirection.Rtl)).isEqualTo(0)
         assertThat(naturalPortrait.getRight(density, LayoutDirection.Rtl)).isEqualTo(34)
+    }
+
+    @Config(sdk = [26])
+    @Test
+    fun seamlessRotationAnimationEffect_refCountsAndRestoresPreviousAnimation() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val window = activity.window
+        window.attributes = window.attributes.apply {
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE
+        }
+        var attributesWriteCount = 0
+        installAttributesWriteCounter(window) { attributesWriteCount++ }
+
+        var firstEnabled by mutableStateOf(true)
+        var secondEnabled by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivity provides activity) {
+                SeamlessRotationAnimationEffect(enabled = firstEnabled)
+                SeamlessRotationAnimationEffect(enabled = secondEnabled)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS)
+        assertThat(attributesWriteCount).isEqualTo(1)
+
+        // Adding a second active owner and disposing the first keeps seamless active without extra
+        // window attribute writes.
+        secondEnabled = true
+        composeTestRule.waitForIdle()
+        firstEnabled = false
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS)
+        assertThat(attributesWriteCount).isEqualTo(1)
+
+        // Disposing the last active owner restores the previous animation.
+        secondEnabled = false
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE)
+        assertThat(attributesWriteCount).isEqualTo(2)
+    }
+
+    @Config(sdk = [26])
+    @Test
+    fun seamlessRotationAnimationEffect_alreadySeamless_skipsWindowAttributeWrites() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val window = activity.window
+        window.attributes = window.attributes.apply {
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+        }
+        var attributesWriteCount = 0
+        installAttributesWriteCounter(window) { attributesWriteCount++ }
+
+        var enabled by mutableStateOf(true)
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivity provides activity) {
+                SeamlessRotationAnimationEffect(enabled = enabled)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        enabled = false
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS)
+        assertThat(attributesWriteCount).isEqualTo(0)
+    }
+
+    private fun installAttributesWriteCounter(window: Window, onWrite: () -> Unit) {
+        val originalCallback = checkNotNull(window.callback)
+        window.callback = Proxy.newProxyInstance(
+            Window.Callback::class.java.classLoader,
+            arrayOf(Window.Callback::class.java)
+        ) { _, method, args ->
+            if (method.name == "onWindowAttributesChanged") {
+                onWrite()
+            }
+            method.invoke(originalCallback, *(args ?: emptyArray()))
+        } as Window.Callback
     }
 }

@@ -1287,7 +1287,14 @@ fun CaptureScaffold(
             if (!blocksPreview) {
                 val previewAlignment = when (LocalCameraLayoutMode.current) {
                     CameraLayoutMode.COMPACT,
-                    CameraLayoutMode.COMPACT_SLIM -> Alignment.TopCenter
+                    CameraLayoutMode.COMPACT_SLIM -> {
+                        if (LocalCompactCounterRotation.current.isLandscape) {
+                            Alignment.Center
+                        } else {
+                            Alignment.TopCenter
+                        }
+                    }
+
                     else -> Alignment.Center
                 }
                 PreviewDisplay(

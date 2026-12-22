@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.google.jetpackcamera.core.common.findActivity
+import com.google.jetpackcamera.core.common.isNaturalLandscapeDisplay
 import com.google.jetpackcamera.model.DeviceRotation
 import java.util.WeakHashMap
 
@@ -184,43 +185,11 @@ internal fun rememberIsNaturalLandscapeDisplay(): Boolean {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     return remember(view, context, configuration) {
-        val surfaceRotation = runCatching {
-            (view.display ?: ContextCompat.getDisplayOrDefault(context)).rotation
-        }.getOrDefault(Surface.ROTATION_0)
-        val (displayWidth, displayHeight) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val bounds = runCatching {
-                context.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.bounds
-            }.getOrNull()
-            if (bounds != null && bounds.width() > 0 && bounds.height() > 0) {
-                bounds.width() to bounds.height()
-            } else {
-                val dm = context.resources.displayMetrics
-                dm.widthPixels to dm.heightPixels
-            }
-        } else {
-            val dm = context.resources.displayMetrics
-            dm.widthPixels to dm.heightPixels
-        }
-        resolveNaturalLandscape(
-            surfaceRotation = surfaceRotation,
-            displayWidth = displayWidth,
-            displayHeight = displayHeight
+        context.isNaturalLandscapeDisplay(
+            display = view.display,
+            configuration = configuration
         )
     }
-}
-
-/**
- * Determines whether a physical display is naturally landscape at [Surface.ROTATION_0] from its
- * current [surfaceRotation] and active pixel dimensions ([displayWidth], [displayHeight]).
- */
-internal fun resolveNaturalLandscape(
-    surfaceRotation: Int,
-    displayWidth: Int,
-    displayHeight: Int
-): Boolean = if (surfaceRotation == Surface.ROTATION_0 || surfaceRotation == Surface.ROTATION_180) {
-    displayWidth > displayHeight
-} else {
-    displayHeight > displayWidth
 }
 
 /**
@@ -363,7 +332,7 @@ fun Modifier.rotateLayoutToGravity(rotationDegrees: Int): Modifier =
  *
  * @param windowRotation Active OS window [DeviceRotation] to counter-rotate from.
  */
-fun Modifier.counterRotateToPortrait(windowRotation: DeviceRotation): Modifier =
+internal fun Modifier.counterRotateToPortrait(windowRotation: DeviceRotation): Modifier =
     layout { measurable, constraints ->
         if (!windowRotation.isLandscape) {
             val placeable = measurable.measure(constraints)
@@ -485,8 +454,9 @@ private val seamlessRotationWindows = WeakHashMap<Window, SeamlessRotationWindow
 /**
  * Requests [WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS] on the host [Activity] window
  * on API 26+ while [enabled] is `true`, restoring the previous window rotation animation once the
- * last active owner for that [Window] disposes so counter-rotated compact camera chrome transitions
- * across OS window rotations without a crossfade jump.
+ * last active owner for that [Window] disposes so camera layouts transition across OS window
+ * rotations without a crossfade jump. Skips writing [Window.attributes] on both enter and dispose
+ * when the host window is already configured for seamless rotation.
  */
 @Composable
 internal fun SeamlessRotationAnimationEffect(enabled: Boolean = true) {
@@ -512,8 +482,12 @@ internal fun SeamlessRotationAnimationEffect(enabled: Boolean = true) {
                     activeEntry.activeCount--
                     if (activeEntry.activeCount <= 0) {
                         seamlessRotationWindows.remove(window)
-                        window.attributes = window.attributes.apply {
-                            rotationAnimation = activeEntry.previousAnimation
+                        if (activeEntry.previousAnimation !=
+                            WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+                        ) {
+                            window.attributes = window.attributes.apply {
+                                rotationAnimation = activeEntry.previousAnimation
+                            }
                         }
                     }
                 }

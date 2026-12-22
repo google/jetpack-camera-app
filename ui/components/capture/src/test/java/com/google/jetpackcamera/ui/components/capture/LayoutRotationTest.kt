@@ -15,7 +15,18 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.Configuration
+import android.graphics.Insets as AndroidInsets
 import android.graphics.Rect as AndroidRect
+import android.view.DisplayCutout
+import android.view.View
+import android.view.WindowInsets as AndroidWindowInsets
+import android.view.WindowManager
+import android.view.WindowMetrics
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -23,12 +34,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -41,10 +56,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.core.graphics.Insets as CompatInsets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import com.google.jetpackcamera.model.AspectRatio
 import com.google.jetpackcamera.model.DeviceRotation
+import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutDefaults
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutSolution
 import com.google.jetpackcamera.ui.components.capture.layout.CameraRowIds
@@ -54,15 +73,19 @@ import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.capture.AspectRatioUiState
 import com.google.jetpackcamera.ui.uistate.capture.FocusMeteringUiState
 import com.google.jetpackcamera.ui.uistate.capture.compound.PreviewDisplayUiState
+import java.lang.reflect.Proxy
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private object LayoutRotationTestTokens {
     const val INDICATOR_TAG = "RotationTestIndicatorRow"
     const val VIEWFINDER_TOP_MARKER_TAG = "RotationTestViewfinderTopMarker"
+    const val TOP_START_TAG = "RotationTestTopStart"
+    const val VIEWFINDER_TOP_END_TAG = "RotationTestViewfinderTopEnd"
 
     val CaptureButtonSize = 80.dp
     val ControlSize = 48.dp
@@ -93,15 +116,18 @@ class LayoutRotationTest {
         onViewfinderObserved: (
             mode: CameraLayoutMode,
             vfWindowRotation: DeviceRotation,
+            vfCounterRotation: DeviceRotation,
             vfGravityDegrees: Float,
             solution: CameraLayoutSolution?,
             viewfinderSize: IntSize
-        ) -> Unit = { _, _, _, _, _ -> },
+        ) -> Unit = { _, _, _, _, _, _ -> },
         onChromeObserved: (
             chromeWindowRotation: DeviceRotation,
+            chromeCounterRotation: DeviceRotation,
             chromeGravityDegrees: Float,
             solution: CameraLayoutSolution?
-        ) -> Unit = { _, _, _ -> }
+        ) -> Unit = { _, _, _, _ -> },
+        onRequiresImmersiveChange: (Boolean) -> Unit = {}
     ) {
         MaterialTheme {
             CompositionLocalProvider(
@@ -112,10 +138,12 @@ class LayoutRotationTest {
                     modifier = modifier,
                     deviceRotation = deviceRotation,
                     windowRotation = windowRotation,
+                    onRequiresImmersiveChange = onRequiresImmersiveChange,
                     slots = slots,
                     viewfinder = { vfModifier ->
                         val mode = LocalCameraLayoutMode.current
                         val vfWinRot = LocalWindowRotation.current
+                        val vfCounterRot = LocalCompactCounterRotation.current
                         val vfGravityDeg = LocalGravityRotationState.current.value
                         val solution = LocalCameraLayoutSolution.current
                         Box(
@@ -125,6 +153,7 @@ class LayoutRotationTest {
                                     onViewfinderObserved(
                                         mode,
                                         vfWinRot,
+                                        vfCounterRot,
                                         vfGravityDeg,
                                         solution,
                                         vfSize
@@ -143,6 +172,7 @@ class LayoutRotationTest {
                     captureButton = { mod ->
                         onChromeObserved(
                             LocalWindowRotation.current,
+                            LocalCompactCounterRotation.current,
                             LocalGravityRotationState.current.value,
                             LocalCameraLayoutSolution.current
                         )
@@ -216,6 +246,7 @@ class LayoutRotationTest {
         var observedMode: CameraLayoutMode? = null
         var observedVfWinRot: DeviceRotation? = null
         var observedChromeWinRot: DeviceRotation? = null
+        var observedChromeCounterRot: DeviceRotation? = null
         var observedChromeGravityDeg: Float? = null
         var observedSolution: CameraLayoutSolution? = null
         var observedViewfinderSize = IntSize.Zero
@@ -224,14 +255,15 @@ class LayoutRotationTest {
             RotationLayoutUnderTest(
                 deviceRotation = windowRotation,
                 windowRotation = windowRotation,
-                onViewfinderObserved = { mode, vfWinRot, _, solution, vfSize ->
+                onViewfinderObserved = { mode, vfWinRot, _, _, solution, vfSize ->
                     observedMode = mode
                     observedVfWinRot = vfWinRot
                     observedSolution = solution
                     observedViewfinderSize = vfSize
                 },
-                onChromeObserved = { chromeWinRot, chromeGravDeg, _ ->
+                onChromeObserved = { chromeWinRot, chromeCounterRot, chromeGravDeg, _ ->
                     observedChromeWinRot = chromeWinRot
+                    observedChromeCounterRot = chromeCounterRot
                     observedChromeGravityDeg = chromeGravDeg
                 }
             )
@@ -241,6 +273,7 @@ class LayoutRotationTest {
         assertThat(observedMode).isEqualTo(CameraLayoutMode.COMPACT)
         assertThat(observedVfWinRot).isEqualTo(DeviceRotation.Rotated90)
         assertThat(observedChromeWinRot).isEqualTo(DeviceRotation.Rotated90)
+        assertThat(observedChromeCounterRot).isEqualTo(DeviceRotation.Rotated90)
         assertThat(observedSolution).isNotNull()
         assertThat(observedViewfinderSize).isEqualTo(IntSize(740, 360))
         assertThat(((observedChromeGravityDeg!! % 360f) + 360f) % 360f).isEqualTo(270f)
@@ -272,6 +305,7 @@ class LayoutRotationTest {
         assertThat(observedMode).isEqualTo(CameraLayoutMode.COMPACT)
         assertThat(observedVfWinRot).isEqualTo(DeviceRotation.Rotated270)
         assertThat(observedChromeWinRot).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(observedChromeCounterRot).isEqualTo(DeviceRotation.Rotated270)
         assertThat(observedSolution).isNotNull()
         assertThat(observedViewfinderSize).isEqualTo(IntSize(740, 360))
         assertThat(((observedChromeGravityDeg!! % 360f) + 360f) % 360f).isEqualTo(90f)
@@ -296,7 +330,9 @@ class LayoutRotationTest {
     @Test
     fun compactPortraitLayout_portraitSplitScreenOnRotatedPhone_doesNotCounterRotate() {
         var observedMode: CameraLayoutMode? = null
-        var observedEffectiveWinRot: DeviceRotation? = null
+        var observedVfWinRot: DeviceRotation? = null
+        var observedCounterRot: DeviceRotation? = null
+        var observedChromeWinRot: DeviceRotation? = null
         var observedGravityDeg: Float? = null
         var observedSolution: CameraLayoutSolution? = null
         var observedViewfinderSize = IntSize.Zero
@@ -306,19 +342,25 @@ class LayoutRotationTest {
                 modifier = Modifier.size(width = 380.dp, height = 760.dp),
                 deviceRotation = DeviceRotation.Rotated90,
                 windowRotation = DeviceRotation.Rotated90,
-                onViewfinderObserved = { mode, effWinRot, gravDeg, solution, vfSize ->
+                onViewfinderObserved = { mode, winRot, counterRot, gravDeg, solution, vfSize ->
                     observedMode = mode
-                    observedEffectiveWinRot = effWinRot
+                    observedVfWinRot = winRot
+                    observedCounterRot = counterRot
                     observedGravityDeg = gravDeg
                     observedSolution = solution
                     observedViewfinderSize = vfSize
+                },
+                onChromeObserved = { chromeWinRot, _, _, _ ->
+                    observedChromeWinRot = chromeWinRot
                 }
             )
         }
         composeTestRule.waitForIdle()
 
         assertThat(observedMode).isEqualTo(CameraLayoutMode.COMPACT)
-        assertThat(observedEffectiveWinRot).isEqualTo(DeviceRotation.Natural)
+        assertThat(observedVfWinRot).isEqualTo(DeviceRotation.Rotated90)
+        assertThat(observedChromeWinRot).isEqualTo(DeviceRotation.Rotated90)
+        assertThat(observedCounterRot).isEqualTo(DeviceRotation.Natural)
         assertThat(observedGravityDeg).isEqualTo(0f)
         assertThat(observedSolution).isNotNull()
         assertThat(observedViewfinderSize).isEqualTo(IntSize(380, 760))
@@ -333,6 +375,7 @@ class LayoutRotationTest {
         var observedVfWinRot: DeviceRotation? = null
         var observedVfGravityDeg: Float? = null
         var observedChromeWinRot: DeviceRotation? = null
+        var observedChromeCounterRot: DeviceRotation? = null
         var observedChromeGravityDeg: Float? = null
         var observedViewfinderSize = IntSize.Zero
 
@@ -341,14 +384,15 @@ class LayoutRotationTest {
                 modifier = Modifier.size(paneSize),
                 deviceRotation = hostWindowRotation,
                 windowRotation = hostWindowRotation,
-                onViewfinderObserved = { mode, vfWinRot, vfGravDeg, _, vfSize ->
+                onViewfinderObserved = { mode, vfWinRot, _, vfGravDeg, _, vfSize ->
                     observedMode = mode
                     observedVfWinRot = vfWinRot
                     observedVfGravityDeg = vfGravDeg
                     observedViewfinderSize = vfSize
                 },
-                onChromeObserved = { chromeWinRot, chromeGravDeg, _ ->
+                onChromeObserved = { chromeWinRot, chromeCounterRot, chromeGravDeg, _ ->
                     observedChromeWinRot = chromeWinRot
+                    observedChromeCounterRot = chromeCounterRot
                     observedChromeGravityDeg = chromeGravDeg
                 }
             )
@@ -376,9 +420,10 @@ class LayoutRotationTest {
                 // Viewfinder stays in un-rotated host window frame (0° upright, LocalWindowRotation
                 // == windowRotation), while UI chrome counter-rotates into portrait bands.
                 assertWithMessage(label).that(observedVfWinRot).isEqualTo(winRot)
+                assertWithMessage(label).that(observedChromeWinRot).isEqualTo(winRot)
                 assertWithMessage(label).that(observedVfGravityDeg).isEqualTo(0f)
                 assertWithMessage(label).that(observedViewfinderSize).isEqualTo(expectedVfSize)
-                assertWithMessage(label).that(observedChromeWinRot?.isLandscape).isTrue()
+                assertWithMessage(label).that(observedChromeCounterRot?.isLandscape).isTrue()
                 assertWithMessage(label)
                     .that(((observedChromeGravityDeg!! % 360f) + 360f) % 360f)
                     .isIn(listOf(90f, 270f))
@@ -476,6 +521,8 @@ class LayoutRotationTest {
         var containerSize by mutableStateOf(DpSize(1280.dp, 800.dp))
         var windowRotation by mutableStateOf(DeviceRotation.Rotated90)
         var observedMode: CameraLayoutMode? = null
+        var observedVfWinRot: DeviceRotation? = null
+        var observedVfCounterRot: DeviceRotation? = null
         var observedViewfinderSize = IntSize.Zero
 
         composeTestRule.setContent {
@@ -484,8 +531,10 @@ class LayoutRotationTest {
                 deviceRotation = windowRotation,
                 windowRotation = windowRotation,
                 slots = previewSideRailSlots(includeElapsedTime = true),
-                onViewfinderObserved = { mode, _, _, _, vfSize ->
+                onViewfinderObserved = { mode, vfWinRot, vfCounterRot, _, _, vfSize ->
                     observedMode = mode
+                    observedVfWinRot = vfWinRot
+                    observedVfCounterRot = vfCounterRot
                     observedViewfinderSize = vfSize
                 }
             )
@@ -505,6 +554,8 @@ class LayoutRotationTest {
                 composeTestRule.waitForIdle()
 
                 assertThat(observedMode).isEqualTo(expectedMode)
+                assertThat(observedVfWinRot).isEqualTo(rotation)
+                assertThat(observedVfCounterRot).isEqualTo(DeviceRotation.Natural)
                 assertThat(observedViewfinderSize).isEqualTo(expectedVfSize)
 
                 composeTestRule.onNodeWithTag(START_SIDE_RAIL_TAG).assertIsDisplayed()
@@ -582,7 +633,8 @@ class LayoutRotationTest {
         composeTestRule.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(1f),
-                LocalWindowRotation provides DeviceRotation.Rotated90
+                LocalWindowRotation provides DeviceRotation.Natural,
+                LocalCompactCounterRotation provides DeviceRotation.Rotated90
             ) {
                 CutoutAwareRow(
                     pillHorizontalPadding = 8.dp,
@@ -604,14 +656,16 @@ class LayoutRotationTest {
     fun compactPortraitLayout_rotatedLandscapeWindow_preservesNaturalGravityAndCutoutEdge() {
         var deviceRotation by mutableStateOf(DeviceRotation.Natural)
         var observedChromeWinRot: DeviceRotation? = null
+        var observedChromeCounterRot: DeviceRotation? = null
         var observedChromeGravityDeg: Float? = null
 
         composeTestRule.setContent {
             RotationLayoutUnderTest(
                 deviceRotation = deviceRotation,
                 windowRotation = DeviceRotation.Rotated270,
-                onChromeObserved = { chromeWinRot, chromeGravDeg, _ ->
+                onChromeObserved = { chromeWinRot, chromeCounterRot, chromeGravDeg, _ ->
                     observedChromeWinRot = chromeWinRot
+                    observedChromeCounterRot = chromeCounterRot
                     observedChromeGravityDeg = chromeGravDeg
                 }
             )
@@ -622,6 +676,7 @@ class LayoutRotationTest {
         // chrome gravity at 0° relative to the counter-rotated portrait frame (upright!) rather
         // than overriding Natural with Rotated270.
         assertThat(observedChromeWinRot).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(observedChromeCounterRot).isEqualTo(DeviceRotation.Rotated270)
         assertThat(((observedChromeGravityDeg!! % 360f) + 360f) % 360f).isEqualTo(0f)
 
         // Tilting upside-down (Rotated180) inside Rotated270 must keep effectiveWindowRotation
@@ -631,6 +686,7 @@ class LayoutRotationTest {
         composeTestRule.waitForIdle()
 
         assertThat(observedChromeWinRot).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(observedChromeCounterRot).isEqualTo(DeviceRotation.Rotated270)
         val indicatorBounds = composeTestRule
             .onNodeWithTag(LayoutRotationTestTokens.INDICATOR_TAG)
             .fetchSemanticsNode()
@@ -656,5 +712,429 @@ class LayoutRotationTest {
 
         assertThat(observed.size).isAtLeast(2)
         assertThat(observed.first()).isSameInstanceAs(observed.last())
+    }
+
+    @Config(sdk = [30], qualifiers = "sw360dp-w360dp-h740dp-mdpi")
+    @Test
+    fun rememberCurrentWindowInsets_api30_readsMetricsAndFallsBackWhenAllZeroOrUnsupported() {
+        val cutoutRect = AndroidRect(160, 0, 200, 24)
+        val nonEmptyInsets = AndroidWindowInsets.Builder()
+            .setInsets(AndroidWindowInsets.Type.statusBars(), AndroidInsets.of(0, 24, 0, 0))
+            .setInsetsIgnoringVisibility(
+                AndroidWindowInsets.Type.navigationBars(),
+                AndroidInsets.of(0, 0, 0, 48)
+            )
+            .setInsets(
+                AndroidWindowInsets.Type.displayCutout(),
+                AndroidInsets.of(0, 24, 0, 0)
+            )
+            .setDisplayCutout(
+                DisplayCutout(AndroidInsets.of(0, 24, 0, 0), null, cutoutRect, null, null)
+            )
+            .build()
+        val emptyInsets = AndroidWindowInsets.Builder().build()
+        val bounds = AndroidRect(0, 0, 360, 740)
+
+        var metricsInsets = nonEmptyInsets
+        var throwUnsupported = false
+        var rootInsets: AndroidWindowInsets? = null
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        var latest: CurrentWindowInsets? = null
+        val density = Density(1f)
+
+        composeTestRule.setContent {
+            val baseContext = LocalContext.current
+            val fakeContext = contextWithWindowMetrics(baseContext) {
+                if (throwUnsupported) throw UnsupportedOperationException("no window")
+                WindowMetrics(bounds, metricsInsets)
+            }
+            val fakeView = object : View(baseContext) {
+                override fun getRootWindowInsets(): AndroidWindowInsets? = rootInsets
+            }
+            CompositionLocalProvider(
+                LocalContext provides fakeContext,
+                LocalView provides fakeView,
+                LocalDensity provides density
+            ) {
+                latest = rememberCurrentWindowInsets(windowRotation)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val initial = checkNotNull(latest)
+        assertThat(initial.statusBars.getTop(density)).isEqualTo(24)
+        assertThat(initial.navigationBarsIgnoringVisibility.getBottom(density)).isEqualTo(48)
+        assertThat(initial.displayCutoutBoundingRects).containsExactly(cutoutRect)
+
+        // All-zero currentWindowMetrics with a non-empty view cutout falls back to reported insets.
+        metricsInsets = emptyInsets
+        rootInsets = nonEmptyInsets
+        windowRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+
+        assertThat(checkNotNull(latest).displayCutoutBoundingRects).isNull()
+
+        // UnsupportedOperationException from currentWindowMetrics also falls back cleanly.
+        throwUnsupported = true
+        rootInsets = null
+        windowRotation = DeviceRotation.Rotated270
+        composeTestRule.waitForIdle()
+
+        assertThat(checkNotNull(latest).displayCutoutBoundingRects).isNull()
+    }
+
+    @Config(sdk = [30], qualifiers = "sw360dp-w360dp-h740dp-mdpi")
+    @Test
+    fun rememberCurrentWindowInsets_api30_invalidatesCacheOnConfigRotationViewAndDensity() {
+        val bounds = AndroidRect(0, 0, 360, 740)
+        var readCount = 0
+        var trigger by mutableIntStateOf(0)
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        var density by mutableStateOf(Density(1f))
+        var viewGeneration by mutableIntStateOf(0)
+        var config by mutableStateOf(
+            Configuration().apply {
+                orientation = Configuration.ORIENTATION_PORTRAIT
+                screenWidthDp = 360
+                screenHeightDp = 740
+            }
+        )
+        val observed = mutableListOf<CurrentWindowInsets>()
+        var fakeContext: Context? = null
+        var firstView: View? = null
+        var secondView: View? = null
+
+        composeTestRule.setContent {
+            val baseContext = LocalContext.current
+            val ctx = fakeContext ?: contextWithWindowMetrics(baseContext) {
+                readCount++
+                WindowMetrics(bounds, AndroidWindowInsets.Builder().build())
+            }.also { fakeContext = it }
+            val view = if (viewGeneration == 0) {
+                firstView ?: View(baseContext).also { firstView = it }
+            } else {
+                secondView ?: View(baseContext).also { secondView = it }
+            }
+            CompositionLocalProvider(
+                LocalContext provides ctx,
+                LocalView provides view,
+                LocalConfiguration provides config,
+                LocalDensity provides density
+            ) {
+                if (trigger >= 0) {
+                    observed += rememberCurrentWindowInsets(windowRotation)
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(readCount).isEqualTo(1)
+        val firstInstance = observed.last()
+
+        // Unchanged inputs hit the cache without re-reading currentWindowMetrics.
+        trigger = 1
+        composeTestRule.waitForIdle()
+        assertThat(readCount).isEqualTo(1)
+        assertThat(observed.last()).isSameInstanceAs(firstInstance)
+
+        // Configuration change invalidates the cache.
+        config = Configuration(config).apply {
+            orientation = Configuration.ORIENTATION_LANDSCAPE
+            screenWidthDp = 740
+            screenHeightDp = 360
+        }
+        composeTestRule.waitForIdle()
+        assertThat(readCount).isEqualTo(2)
+
+        // Window rotation change invalidates the cache.
+        windowRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+        assertThat(readCount).isEqualTo(3)
+
+        // Density change without a Configuration update invalidates the cache.
+        density = Density(2f)
+        composeTestRule.waitForIdle()
+        assertThat(readCount).isEqualTo(4)
+
+        // View change without a Configuration update invalidates the cache.
+        viewGeneration = 1
+        composeTestRule.waitForIdle()
+        assertThat(readCount).isEqualTo(5)
+    }
+
+    @Config(qualifiers = "sw800dp-w1400dp-h1000dp-mdpi")
+    @Test
+    fun captureScaffold_nonHandheldHorizontalCompact_centersFourThreePreviewVertically() {
+        var hostRotation by mutableStateOf(DeviceRotation.Rotated270)
+        val uiState = LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+            previewDisplayUiState = LOADING_CAPTURE_UI_STATE_SKELETON.previewDisplayUiState.copy(
+                aspectRatioUiState = AspectRatioUiState.Available(
+                    selectedAspectRatio = AspectRatio.THREE_FOUR,
+                    availableAspectRatios = listOf(
+                        SingleSelectableUiState.SelectableUi(AspectRatio.THREE_FOUR)
+                    )
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true
+                ) {
+                    CaptureScaffold(
+                        modifier = Modifier.size(width = 550.dp, height = 500.dp),
+                        captureUiState = { uiState },
+                        surfaceRequest = null,
+                        windowRotation = hostRotation
+                    )
+                }
+            }
+        }
+
+        for (rotation in listOf(DeviceRotation.Rotated270, DeviceRotation.Rotated90)) {
+            hostRotation = rotation
+            composeTestRule.waitForIdle()
+
+            val bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getBoundsInRoot()
+            assertWithMessage("rotation=$rotation frame height")
+                .that(bounds.height.value)
+                .isLessThan(500f)
+            assertWithMessage("rotation=$rotation frame top")
+                .that(bounds.top.value)
+                .isGreaterThan(0f)
+            assertWithMessage("rotation=$rotation frame vertical center")
+                .that((bounds.top.value + bounds.bottom.value) / 2f)
+                .isWithin(1f)
+                .of(250f)
+        }
+    }
+
+    @Config(qualifiers = "sw360dp-w640dp-h360dp-normal-notlong-land-mdpi")
+    @Test
+    fun compactPortraitLayout_landscapeSixteenByNine_keepsImmersiveAndClearsGestureNavToolbar() {
+        var hostRotation by mutableStateOf(DeviceRotation.Rotated270)
+        var requiresImmersive: Boolean? = null
+        var hostView: View? = null
+
+        composeTestRule.setContent {
+            hostView = LocalView.current
+            RotationLayoutUnderTest(
+                modifier = Modifier.size(width = 640.dp, height = 360.dp),
+                deviceRotation = hostRotation,
+                windowRotation = hostRotation,
+                onRequiresImmersiveChange = { requiresImmersive = it }
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        // 24dp gesture nav bar at OS bottom (portrait.left in Rotated270, portrait.right in
+        // Rotated90) on a 16:9 (640x360dp) landscape phone.
+        composeTestRule.runOnIdle {
+            val nav = CompatInsets.of(0, 0, 0, 24)
+            ViewCompat.dispatchApplyWindowInsets(
+                checkNotNull(hostView),
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), nav)
+                    .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars(), nav)
+                    .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars(), nav)
+                    .build()
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(requiresImmersive).isTrue()
+        val qs270 = composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).getBoundsInRoot()
+        val toggle270 = composeTestRule
+            .onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
+            .getBoundsInRoot()
+        // In Rotated270, portrait.left maps to OS bottom (y = 360).
+        assertThat(360f - qs270.bottom.value).isWithin(1f).of(24f)
+        assertThat((toggle270.top.value + toggle270.bottom.value) / 2f).isWithin(1f).of(180f)
+
+        // In Rotated90, portrait.left maps to OS top (y = 0); symmetric padding stays 24dp.
+        hostRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+
+        assertThat(requiresImmersive).isTrue()
+        val qs90 = composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).getBoundsInRoot()
+        val toggle90 = composeTestRule
+            .onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON)
+            .getBoundsInRoot()
+        assertThat(qs90.top.value).isWithin(1f).of(24f)
+        assertThat((toggle90.top.value + toggle90.bottom.value) / 2f).isWithin(1f).of(180f)
+
+        // 3-button nav bar on OS right (portrait.bottom in Rotated270) leaves horizontal toolbar
+        // padding at the default 16dp.
+        hostRotation = DeviceRotation.Rotated270
+        composeTestRule.runOnIdle {
+            val nav = CompatInsets.of(0, 0, 48, 0)
+            ViewCompat.dispatchApplyWindowInsets(
+                checkNotNull(hostView),
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), nav)
+                    .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars(), nav)
+                    .setInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars(), nav)
+                    .build()
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(requiresImmersive).isTrue()
+        val qsThreeButton =
+            composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).getBoundsInRoot()
+        assertThat(360f - qsThreeButton.bottom.value).isWithin(1f).of(16f)
+    }
+
+    @Config(qualifiers = "sw360dp-w360dp-h740dp-normal-long-port-mdpi")
+    @Test
+    fun compactPortraitLayout_aspectRatioChange_keepsTopStartAndTopEndAlignedWithViewfinder() {
+        var aspectRatio by mutableStateOf(AspectRatio.THREE_FOUR)
+        var observedSolution: CameraLayoutSolution? = null
+        val spec = CameraLayoutDefaults.spec()
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true
+                ) {
+                    CaptureScaffoldLayout(
+                        modifier = Modifier.size(width = 360.dp, height = 740.dp),
+                        deviceRotation = DeviceRotation.Natural,
+                        windowRotation = DeviceRotation.Natural,
+                        viewfinder = { vfModifier ->
+                            observedSolution = LocalCameraLayoutSolution.current
+                            PreviewDisplay(
+                                modifier = vfModifier,
+                                previewDisplayUiState = PreviewDisplayUiState(
+                                    lastBlinkTimeStamp = 0L,
+                                    aspectRatioUiState = AspectRatioUiState.Available(
+                                        selectedAspectRatio = aspectRatio,
+                                        availableAspectRatios = listOf(
+                                            SingleSelectableUiState.SelectableUi(
+                                                AspectRatio.THREE_FOUR
+                                            ),
+                                            SingleSelectableUiState.SelectableUi(
+                                                AspectRatio.NINE_SIXTEEN
+                                            )
+                                        )
+                                    )
+                                ),
+                                onTapToFocus = { _, _ -> },
+                                onFlipCamera = {},
+                                onScaleZoom = {},
+                                onRequestWindowColorMode = {},
+                                surfaceRequest = null,
+                                focusMeteringUiState = FocusMeteringUiState.Unspecified,
+                                useLandscapeAspectRatio = true
+                            )
+                        },
+                        topStartContent = { mod ->
+                            Box(mod.size(40.dp).testTag(LayoutRotationTestTokens.TOP_START_TAG))
+                        },
+                        viewfinderTopEndContent = { mod ->
+                            Box(
+                                mod
+                                    .size(40.dp)
+                                    .testTag(LayoutRotationTestTokens.VIEWFINDER_TOP_END_TAG)
+                            )
+                        },
+                        indicatorRow = { mod ->
+                            Box(
+                                mod
+                                    .size(120.dp, 36.dp)
+                                    .testTag(LayoutRotationTestTokens.INDICATOR_TAG)
+                            )
+                        },
+                        captureButton = { mod ->
+                            Box(mod.size(80.dp).testTag(CAPTURE_BUTTON))
+                        }
+                    )
+                }
+            }
+        }
+
+        val topBarHeight = CompactPortraitTokens.DefaultMinTouchTarget.value
+        val expectedTopEndY: (Float) -> Float = { bandTop ->
+            if (bandTop <= topBarHeight + spec.topStartHeight.value) topBarHeight else bandTop
+        }
+
+        composeTestRule.waitForIdle()
+        val solution = checkNotNull(observedSolution)
+        val band34 = checkNotNull(solution.viewfinderBandFor(3f / 4f))
+        val band916 = checkNotNull(solution.viewfinderBandFor(9f / 16f))
+        assertThat(band34.top.value).isGreaterThan(band916.top.value)
+
+        val topStart34 = composeTestRule
+            .onNodeWithTag(LayoutRotationTestTokens.TOP_START_TAG)
+            .getBoundsInRoot()
+        val topEnd34 = composeTestRule
+            .onNodeWithTag(LayoutRotationTestTokens.VIEWFINDER_TOP_END_TAG)
+            .getBoundsInRoot()
+        assertThat(topStart34.top.value).isWithin(1f).of(topBarHeight)
+        assertThat(topEnd34.top.value).isWithin(1f).of(expectedTopEndY(band34.top.value))
+
+        aspectRatio = AspectRatio.NINE_SIXTEEN
+        composeTestRule.waitForIdle()
+
+        val topStart916 = composeTestRule
+            .onNodeWithTag(LayoutRotationTestTokens.TOP_START_TAG)
+            .getBoundsInRoot()
+        val topEnd916 = composeTestRule
+            .onNodeWithTag(LayoutRotationTestTokens.VIEWFINDER_TOP_END_TAG)
+            .getBoundsInRoot()
+        assertThat(topStart916.top.value).isWithin(1f).of(topBarHeight)
+        assertThat(topEnd916.top.value).isWithin(1f).of(expectedTopEndY(band916.top.value))
+    }
+
+    @Config(sdk = [26], qualifiers = "sw800dp-w1400dp-h1400dp-mdpi")
+    @Test
+    fun captureScaffoldLayout_sideRailPosture_enablesSeamlessRotationAnimation() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.window.attributes = activity.window.attributes.apply {
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivity provides activity) {
+                RotationLayoutUnderTest(
+                    modifier = Modifier.size(width = 1280.dp, height = 800.dp),
+                    deviceRotation = DeviceRotation.Natural,
+                    windowRotation = DeviceRotation.Natural,
+                    slots = previewSideRailSlots(includeElapsedTime = true)
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(activity.window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS)
+    }
+
+    private fun contextWithWindowMetrics(
+        baseContext: Context,
+        provider: () -> WindowMetrics
+    ): Context {
+        val realWindowManager = checkNotNull(
+            baseContext.getSystemService(WindowManager::class.java)
+        )
+        val proxyWindowManager = Proxy.newProxyInstance(
+            WindowManager::class.java.classLoader,
+            arrayOf(WindowManager::class.java)
+        ) { _, method, args ->
+            if (method.name == "getCurrentWindowMetrics") {
+                provider()
+            } else {
+                method.invoke(realWindowManager, *(args ?: emptyArray()))
+            }
+        }
+        return object : ContextWrapper(baseContext) {
+            override fun getSystemService(name: String): Any? = if (name == WINDOW_SERVICE) {
+                proxyWindowManager
+            } else {
+                super.getSystemService(name)
+            }
+        }
     }
 }

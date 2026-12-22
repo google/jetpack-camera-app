@@ -99,7 +99,7 @@ fun CutoutAwareLinearLayout(
 ) {
     val view = LocalView.current
     val isHorizontal = orientation == Orientation.Horizontal
-    val windowRotation = LocalWindowRotation.current
+    val windowRotation = LocalCompactCounterRotation.current
     val effectiveWindowRotation = if (isHorizontal) windowRotation else DeviceRotation.Natural
     val currentEffectiveRotation by rememberUpdatedState(effectiveWindowRotation)
     val currentWindowInsets = LocalCurrentWindowInsets.current

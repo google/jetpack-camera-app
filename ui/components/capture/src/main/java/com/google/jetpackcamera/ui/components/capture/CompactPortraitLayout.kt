@@ -261,8 +261,6 @@ internal fun CompactPortraitLayout(
         onDismissQuickSettings()
     }
 
-    SeamlessRotationAnimationEffect()
-
     val currentWindowInsets = rememberCurrentWindowInsets(windowRotation)
     val isNaturalLandscape = rememberIsNaturalLandscapeDisplay()
     val externalVfMetrics = remember { ExternalViewfinderMetrics() }
@@ -332,7 +330,7 @@ internal fun CompactPortraitLayout(
         val density = LocalDensity.current
         val navInset = with(density) {
             currentWindowInsets.navigationBarsIgnoringVisibility
-                .portraitBottomPx(effectiveWindowRotation, density)
+                .maxEdgePx(density)
                 .toDp()
         }
         val rawGestureInset = with(density) {
@@ -374,11 +372,7 @@ internal fun CompactPortraitLayout(
             LocalOverlapTargetBounds provides overlapTargetBounds,
             LocalActiveCaptureLayout provides "CompactPortraitLayout",
             LocalDeviceRotation provides deviceRotation,
-            LocalWindowRotation provides if (shouldCounterRotate) {
-                windowRotation
-            } else {
-                effectiveWindowRotation
-            },
+            LocalWindowRotation provides windowRotation,
             LocalCompactCounterRotation provides effectiveWindowRotation,
             LocalGravityRotationState provides unrotatedGravityRotationState,
             LocalCameraLayoutSolution provides portraitSolution,
@@ -402,7 +396,7 @@ internal fun CompactPortraitLayout(
             LocalOverlapTargetBounds provides overlapTargetBounds,
             LocalActiveCaptureLayout provides "CompactPortraitLayout",
             LocalDeviceRotation provides deviceRotation,
-            LocalWindowRotation provides effectiveWindowRotation,
+            LocalWindowRotation provides windowRotation,
             LocalCompactCounterRotation provides effectiveWindowRotation,
             LocalGravityRotationState provides gravityRotationState,
             LocalCurrentWindowInsets provides currentWindowInsets
@@ -543,6 +537,10 @@ internal fun CompactPortraitLayout(
                             }
                         }
 
+                        // Kept inside QuickSettingsBottomSheetScaffold (and thus
+                        // counterRotateToPortrait) so overlays sit above controls with modal
+                        // suppression yet below Quick Settings, errorDialog, and
+                        // screenFlashOverlay, matching SideRailCaptureScaffold.
                         CompositionLocalProvider(LocalLayoutDirection provides localeDirection) {
                             OverlapAwareStyleProvider(
                                 modifier = Modifier.suppressBackgroundForModal(isModalOpen)
@@ -574,6 +572,16 @@ internal fun CompactPortraitLayout(
     }
 }
 
+/**
+ * Bridges viewfinder dimensions and [ViewfinderTopLine] across the `BottomSheetScaffold`
+ * `SubcomposeLayout` boundary between [OuterViewfinderHost] and [ExternalViewfinderProxy].
+ *
+ * [OuterViewfinderHost] writes these [mutableIntStateOf] properties directly inside
+ * `MeasurePolicy.measure`, relying on sibling order measuring it before
+ * `QuickSettingsBottomSheetScaffold` (and therefore [ExternalViewfinderProxy]). If
+ * `SubcomposeLayout` measures the proxy first (for example, on an aspect-ratio change), the
+ * snapshot state writes schedule a follow-up re-measure with the updated metrics.
+ */
 private class ExternalViewfinderMetrics {
     var portraitWidthPx by mutableIntStateOf(0)
     var portraitHeightPx by mutableIntStateOf(0)
@@ -719,6 +727,10 @@ private fun ExternalViewfinderProxy(
     }
 }
 
+/**
+ * Computed height and top status-bar padding for [CompactTopBarBox]. Kept `internal` because
+ * [AdaptivePortraitCaptureLayout] accepts it as an optional precomputed parameter.
+ */
 @Immutable
 internal data class TopBarMetrics(
     val height: Dp,
@@ -741,11 +753,18 @@ private fun WindowInsets.portraitBottomPx(windowRotation: DeviceRotation, densit
         DeviceRotation.Rotated180 -> getTop(density)
     }
 
+private fun WindowInsets.maxEdgePx(density: Density): Int = maxOf(
+    getLeft(density, LayoutDirection.Ltr),
+    getTop(density),
+    getRight(density, LayoutDirection.Ltr),
+    getBottom(density)
+)
+
 @Composable
 private fun computeTopBarMetrics(
     includeStatusBarsInTopBar: Boolean,
     minTouchTarget: Dp,
-    windowRotation: DeviceRotation = LocalWindowRotation.current,
+    windowRotation: DeviceRotation = LocalCompactCounterRotation.current,
     currentWindowInsets: CurrentWindowInsets? = LocalCurrentWindowInsets.current
 ): TopBarMetrics {
     val density = LocalDensity.current
@@ -776,7 +795,7 @@ private fun CompactTopBarBox(
     indicatorRow: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit,
     topBarLeadingContent: (@Composable PreviewOverlaySlotScope.(Modifier) -> Unit)?,
     modifier: Modifier = Modifier,
-    windowRotation: DeviceRotation = LocalWindowRotation.current
+    windowRotation: DeviceRotation = LocalCompactCounterRotation.current
 ) {
     val localeDirection = LocalLayoutDirection.current
     val displayCutout =
@@ -922,13 +941,14 @@ private fun CompactBottomToolbar(
     controlSize: ControlSize,
     quickSettingsToggleButton: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit,
     captureModeToggleSwitch: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = CompactPortraitTokens.LowerSectionHorizontalPadding
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides bottomBarDirection) {
         Layout(
             modifier = modifier
                 .fillMaxWidth()
-                .padding(horizontal = CompactPortraitTokens.LowerSectionHorizontalPadding),
+                .padding(horizontal = horizontalPadding),
             content = {
                 Box(contentAlignment = Alignment.CenterStart) {
                     CompositionLocalProvider(LocalLayoutDirection provides localeDirection) {
@@ -1010,7 +1030,7 @@ internal fun AdaptivePortraitCaptureLayout(
     captureModeToggleSwitch: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit,
     controlsVisible: Boolean,
     modifier: Modifier = Modifier,
-    windowRotation: DeviceRotation = LocalWindowRotation.current,
+    windowRotation: DeviceRotation = LocalCompactCounterRotation.current,
     includeStatusBarsInTopBar: Boolean = true,
     precomputedSolution: CameraLayoutSolution? = null,
     precomputedTopBarMetrics: TopBarMetrics? = null,
@@ -1042,14 +1062,24 @@ internal fun AdaptivePortraitCaptureLayout(
     val spec = precomputedSpec ?: remember(minTouchTarget) {
         CameraLayoutDefaults.spec(minInteractiveTouchTarget = minTouchTarget)
     }
+    val density = LocalDensity.current
+    val currentWindowInsets = LocalCurrentWindowInsets.current
+    val navInsets = currentWindowInsets?.navigationBarsIgnoringVisibility
+        ?: WindowInsets.navigationBarsIgnoringVisibility
+    val portraitNavInsets = navInsets.toPortraitWindowInsets(windowRotation)
+    val bottomToolbarHorizontalPadding = with(density) {
+        max(
+            CompactPortraitTokens.LowerSectionHorizontalPadding,
+            maxOf(
+                portraitNavInsets.getLeft(density, LayoutDirection.Ltr),
+                portraitNavInsets.getRight(density, LayoutDirection.Ltr)
+            ).toDp()
+        )
+    }
     val solution = precomputedSolution ?: run {
-        val density = LocalDensity.current
-        val currentWindowInsets = LocalCurrentWindowInsets.current
-        val navInsets = currentWindowInsets?.navigationBarsIgnoringVisibility
-            ?: WindowInsets.navigationBarsIgnoringVisibility
         val gestureInsets = currentWindowInsets?.systemGestures ?: WindowInsets.systemGestures
         val navInset = with(density) {
-            navInsets.portraitBottomPx(windowRotation, density).toDp()
+            navInsets.maxEdgePx(density).toDp()
         }
         val rawGestureInset = with(density) {
             gestureInsets.portraitBottomPx(windowRotation, density).toDp()
@@ -1161,7 +1191,8 @@ internal fun AdaptivePortraitCaptureLayout(
                         controlSize = if (isSlim) ControlSize.Mini else ControlSize.Standard,
                         quickSettingsToggleButton = quickSettingsToggleButton,
                         captureModeToggleSwitch = captureModeToggleSwitch,
-                        modifier = Modifier.layoutId(CaptureSlotId.BottomToolbar)
+                        modifier = Modifier.layoutId(CaptureSlotId.BottomToolbar),
+                        horizontalPadding = bottomToolbarHorizontalPadding
                     )
                 }
             }
@@ -1298,7 +1329,7 @@ internal fun AdaptivePortraitCaptureLayout(
 @Composable
 internal fun VerticalMaterialControls(
     modifier: Modifier = Modifier,
-    windowRotation: DeviceRotation = LocalWindowRotation.current,
+    windowRotation: DeviceRotation = LocalCompactCounterRotation.current,
     isSlim: Boolean = false,
     captureButton: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit,
     zoomControls: @Composable PreviewOverlaySlotScope.(Modifier) -> Unit,
@@ -1397,6 +1428,8 @@ internal fun VerticalMaterialControls(
                     }
                 }
 
+                // Parent Box already applies windowInsetsPadding for systemBarsIgnoringVisibility,
+                // so keep the default 16.dp horizontal padding to avoid double-padding.
                 CompactBottomToolbar(
                     bottomBarDirection = bottomBarDirection,
                     localeDirection = localeDirection,
