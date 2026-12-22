@@ -153,7 +153,6 @@ fun ToggleQuickSettingsButton(
     IconButton(
         modifier = modifier
             .size(buttonSize)
-            .animateToUpright()
             .testTag(QUICK_SETTINGS_DROP_DOWN)
             .semantics {
                 testTag = QUICK_SETTINGS_DROP_DOWN
@@ -175,7 +174,9 @@ fun ToggleQuickSettingsButton(
         )
     ) {
         Icon(
-            modifier = Modifier.size(IconButtonDefaults.mediumIconSize * toolbarScale),
+            modifier = Modifier
+                .size(IconButtonDefaults.mediumIconSize * toolbarScale)
+                .animateToUpright(),
             painter = painterResource(R.drawable.settings_photo_camera_icon),
             contentDescription = null
         )

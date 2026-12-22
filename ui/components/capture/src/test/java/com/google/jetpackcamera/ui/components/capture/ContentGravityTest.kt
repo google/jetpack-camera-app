@@ -288,12 +288,10 @@ class ContentGravityTest {
         composeTestRule.waitForIdle()
 
         val baselineMeasuredSizes = measuredSlotSizes.toMap()
-        val baselineQuickSettingsSize =
-            composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).fetchSemanticsNode().size
-        val baselineQuickSettingsBounds = clippedBoundsOf(QUICK_SETTINGS_DROP_DOWN)
         val squareTags = listOf(
             FLIP_CAMERA_BUTTON,
             IMAGE_WELL_TAG,
+            QUICK_SETTINGS_DROP_DOWN,
             pauseSlotTag,
             AUDIO_INPUT_TOGGLE,
             controlIconTag
@@ -309,15 +307,29 @@ class ContentGravityTest {
                 .of(bounds.height.value)
         }
 
+        // Toggle buttons rotate only their inner icon, so at a mid-turn angle the container
+        // (and its ripple/focus bounds) stays axis-aligned instead of expanding by sqrt(2).
+        gravityState.floatValue = 45f
+        composeTestRule.waitForIdle()
+        listOf(QUICK_SETTINGS_DROP_DOWN, pauseSlotTag, AUDIO_INPUT_TOGGLE).forEach { tag ->
+            val midTurnBounds = clippedBoundsOf(tag)
+            val initialBounds = baselineSquareBounds.getValue(tag)
+            assertWithMessage("$tag width at 45f")
+                .that(midTurnBounds.width.value)
+                .isWithin(TOLERANCE)
+                .of(initialBounds.width.value)
+            assertWithMessage("$tag height at 45f")
+                .that(midTurnBounds.height.value)
+                .isWithin(TOLERANCE)
+                .of(initialBounds.height.value)
+        }
+
         for (angle in listOf(90f, -90f)) {
             gravityState.floatValue = angle
             composeTestRule.waitForIdle()
 
             // Layout pass sizes of every slot remain 100% invariant (zero sibling shift).
             assertThat(measuredSlotSizes).isEqualTo(baselineMeasuredSizes)
-            assertThat(
-                composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).fetchSemanticsNode().size
-            ).isEqualTo(baselineQuickSettingsSize)
 
             // 1:1 square controls preserve identical square bounds in root across ±90f.
             squareTags.forEach { tag ->
@@ -332,16 +344,6 @@ class ContentGravityTest {
                     .isWithin(TOLERANCE)
                     .of(initialBounds.height.value)
             }
-
-            // ToggleQuickSettingsButton (48x56dp narrow container) keeps its 48x56dp layout slot
-            // while its layer rotates in-place to 56x48dp in root at ±90f.
-            val rotatedQsBounds = clippedBoundsOf(QUICK_SETTINGS_DROP_DOWN)
-            assertThat(rotatedQsBounds.width.value)
-                .isWithin(TOLERANCE)
-                .of(baselineQuickSettingsBounds.height.value)
-            assertThat(rotatedQsBounds.height.value)
-                .isWithin(TOLERANCE)
-                .of(baselineQuickSettingsBounds.width.value)
 
             // IndicatorPill segment bounds remain completely unchanged while inner glyphs rotate.
             val rotatedVqBounds = clippedBoundsOf(VIDEO_QUALITY_TAG)
@@ -896,7 +898,7 @@ class ContentGravityTest {
                                 )
                             },
                             captureModeToggle = { mod ->
-                                CaptureModeToggleButton(
+                                CaptureScaffoldDefaults.CaptureModeToggle(
                                     uiState = CaptureModeToggleUiState.Available(
                                         selectedCaptureMode = CaptureMode.IMAGE_ONLY,
                                         imageOnlyUiState = SingleSelectableUiState.SelectableUi(
@@ -906,8 +908,9 @@ class ContentGravityTest {
                                             CaptureMode.VIDEO_ONLY
                                         )
                                     ),
-                                    onChangeCaptureMode = {},
-                                    onToggleWhenDisabled = {},
+                                    isRecording = false,
+                                    quickSettingsController = null,
+                                    snackBarController = null,
                                     modifier = mod
                                 )
                             },
@@ -968,6 +971,53 @@ class ContentGravityTest {
         val elapsedAt180 = clippedBoundsOf(ELAPSED_TIME_TAG)
         assertThat(elapsedAt180.left.value).isWithin(TOLERANCE).of(elapsedAt90.left.value)
         composeTestRule.onNodeWithTag(CAPTURE_MODE_TOGGLE_BUTTON).assertIsDisplayed()
+    }
+
+    @Test
+    fun rotatedContainers_inCompactPortraitLandscape_resetGravityForDescendants() {
+        var observedSheetGravity: Float? = null
+        var observedSheetTarget: Int? = null
+        var observedBannerGravity: Float? = null
+        var observedBannerTarget: Int? = null
+
+        composeTestRule.setContent {
+            val state = remember { CaptureScaffoldState(isInitiallyExpanded = true) }
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true
+                ) {
+                    Box(modifier = Modifier.size(width = 412.dp, height = 915.dp)) {
+                        CompactPortraitLayout(
+                            slots = previewSideRailSlots(includeElapsedTime = true).copy(
+                                elapsedTimeDisplay = { mod ->
+                                    observedBannerGravity = LocalGravityRotationState.current.value
+                                    observedBannerTarget = LocalTargetGravityDegrees.current
+                                    Box(mod.size(width = 80.dp, height = 24.dp))
+                                },
+                                quickSettingsOverlay = { mod ->
+                                    observedSheetGravity = LocalGravityRotationState.current.value
+                                    observedSheetTarget = LocalTargetGravityDegrees.current
+                                    Box(mod.size(width = 200.dp, height = 120.dp))
+                                }
+                            ),
+                            viewfinder = { mod -> Box(mod) },
+                            state = state,
+                            deviceRotation = DeviceRotation.Rotated270,
+                            windowRotation = DeviceRotation.Natural
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // The sheet and LandscapeTopEdgeBanner containers already rotate +90°, so their content
+        // must observe 0° gravity; otherwise gravity-aware children would rotate to 180°.
+        assertThat(observedSheetGravity).isEqualTo(0f)
+        assertThat(observedSheetTarget).isEqualTo(0)
+        assertThat(observedBannerGravity).isEqualTo(0f)
+        assertThat(observedBannerTarget).isEqualTo(0)
     }
 
     @Test

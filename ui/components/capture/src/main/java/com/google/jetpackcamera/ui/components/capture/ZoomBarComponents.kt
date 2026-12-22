@@ -663,10 +663,10 @@ private fun ZoomBarItem(
                 modifier = Modifier
                     .wrapContentSize(unbounded = true)
                     .padding(horizontal = ZoomBarTokens.LabelHorizontalPadding)
+                    .uprightScaledZoomLabel(labelRotationProvider)
                     .semantics {
                         contentDescription = stopContentDescription
-                    }
-                    .uprightScaledZoomLabel(labelRotationProvider),
+                    },
                 softWrap = false
             )
         }

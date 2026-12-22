@@ -554,13 +554,12 @@ fun PauseResumeToggleButton(
                     currentRecordingState !is VideoRecordingState.Active.Paused
                 )
             },
-            modifier = modifier
-                .size(size)
-                .animateToUpright()
+            modifier = modifier.size(size)
         ) {
             Icon(
                 modifier = Modifier
-                    .size(ButtonDefaults.MediumIconSize),
+                    .size(ButtonDefaults.MediumIconSize)
+                    .animateToUpright(),
                 painter = when (currentRecordingState) {
                     is VideoRecordingState.Active.Recording -> painterResource(R.drawable.ic_pause)
                     is VideoRecordingState.Active.Paused -> painterResource(
@@ -612,7 +611,6 @@ fun AmplitudeToggleButton(
         FilledIconToggleButton(
             modifier = modifier
                 .size(buttonSize)
-                .animateToUpright()
                 .testTag(AUDIO_INPUT_TOGGLE)
                 .semantics {
                     stateDescription = if (audioUiState is AudioUiState.Enabled.On) {
@@ -647,7 +645,9 @@ fun AmplitudeToggleButton(
             enabled = audioUiState is AudioUiState.Enabled
         ) {
             Icon(
-                modifier = Modifier.size(ButtonDefaults.MediumIconSize),
+                modifier = Modifier
+                    .size(ButtonDefaults.MediumIconSize)
+                    .animateToUpright(),
                 painter = if (currentUiState.value is AudioUiState.Enabled.On) {
                     painterResource(R.drawable.ic_mic)
                 } else {

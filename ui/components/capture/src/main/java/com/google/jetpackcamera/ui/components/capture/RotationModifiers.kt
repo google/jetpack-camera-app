@@ -32,6 +32,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
@@ -121,6 +122,20 @@ val LocalGravityRotationState: ProvidableCompositionLocal<State<Float>> =
  */
 internal val LocalTargetGravityDegrees: ProvidableCompositionLocal<Int?> =
     compositionLocalOf { null }
+
+/**
+ * Resets [LocalGravityRotationState] and [LocalTargetGravityDegrees] to `0°` for [content] placed
+ * inside a container that already rotates to gravity (via [Modifier.rotateLayoutToGravity]), so
+ * gravity-aware descendants are not rotated a second time.
+ */
+@Composable
+internal fun UprightGravityScope(content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalGravityRotationState provides DefaultGravityRotationState,
+        LocalTargetGravityDegrees provides 0,
+        content = content
+    )
+}
 
 /**
  * Tracks the current OS display rotation synchronously on configuration changes and via
@@ -330,13 +345,22 @@ internal fun rememberGravityRotationStateForTarget(
     } else {
         rawDelta
     }
-    val snapCurrentTransition = windowRotationChanged || isHalfTurnFlip
     val nextTarget = holder.continuousTarget + delta
+    // Latch the snap decision per transition: a same-frame recomposition after SideEffect commits
+    // sees rawDelta == 0f and no window change, and must not overwrite snap() with a tween before
+    // animateFloatAsState consumes the new target.
+    val isNewTransition = nextTarget != holder.continuousTarget || windowRotationChanged
+    val snapCurrentTransition = if (isNewTransition) {
+        windowRotationChanged || isHalfTurnFlip
+    } else {
+        holder.lastTransitionShouldSnap
+    }
     SideEffect {
         if (windowRotationChanged) {
             holder.previousWindowRotation = windowRotation
         }
         holder.continuousTarget = nextTarget
+        holder.lastTransitionShouldSnap = snapCurrentTransition
     }
 
     val disableAnimations = LocalDisableAnimations.current
@@ -359,7 +383,8 @@ internal fun rememberGravityRotationStateForTarget(
 
 private class GravityRotationStateHolder(
     var continuousTarget: Float,
-    var previousWindowRotation: DeviceRotation
+    var previousWindowRotation: DeviceRotation,
+    var lastTransitionShouldSnap: Boolean = false
 )
 
 /**
@@ -475,6 +500,9 @@ private class RotateLayoutToGravityNode(
         val swapAxes =
             normalized == QUADRANT_DEGREES || normalized == QUADRANT_DEGREES * 3
         val childConstraints = if (swapAxes) {
+            // Unlike full-window counterRotateToPortrait, this wraps overlays that may sit inside
+            // (or host) a scrollable container, so an unbounded axis falls back to the bounded
+            // opposite axis rather than Constraints.Infinity to keep scrollable content measurable.
             val swappedMaxWidth = if (constraints.hasBoundedHeight) {
                 constraints.maxHeight
             } else {

@@ -219,12 +219,27 @@ private val EmptyOverlaySlot: @Composable PreviewOverlaySlotScope.(Modifier) -> 
 
 private val EmptyBoxSlot: @Composable (Modifier) -> Unit = {}
 
+/**
+ * Quick Settings sheet orientation state produced by [rememberQuickSettingsSheetGravityState].
+ *
+ * @property displayedGravityDegrees Gravity angle (`0`, `90`, or `270`) the sheet is currently laid
+ *   out in; lags the target while the sheet content is faded out mid-rotation.
+ * @property contentAlpha Sheet content alpha, faded to `0f` while the sheet swaps orientation.
+ */
 @Immutable
 internal data class QuickSettingsSheetGravityState(
     val displayedGravityDegrees: Int,
     val contentAlpha: State<Float>
 )
 
+/**
+ * Remembers the orientation of the Quick Settings sheet as gravity changes.
+ *
+ * While [isSheetVisible] and animations are enabled, a gravity change fades the content out, swaps
+ * [QuickSettingsSheetGravityState.displayedGravityDegrees] to [targetGravityDegrees], waits for the
+ * resize, then fades back in; interrupted transitions recover to full alpha. When the sheet is
+ * hidden or [disableAnimations] is `true`, the displayed gravity follows the target immediately.
+ */
 @Composable
 internal fun rememberQuickSettingsSheetGravityState(
     targetGravityDegrees: Int,
@@ -441,12 +456,11 @@ internal fun CompactPortraitLayout(
 
         val sheetGravityState = rememberQuickSettingsSheetGravityState(
             targetGravityDegrees = targetGravityDegrees,
-            isSheetVisible = state.isQuickSettingsOpen,
+            isSheetVisible = state.isQuickSettingsOpen || isSheetVisibleFromScaffold,
             disableAnimations = disableAnimations
         )
         val displayedSheetGravityDegrees = sheetGravityState.displayedGravityDegrees
         val sheetContentAlpha = sheetGravityState.contentAlpha
-        val sheetGravityRotationState = rememberUpdatedState(displayedSheetGravityDegrees.toFloat())
 
         val portraitWidth = if (shouldCounterRotate) windowHeight else windowWidth
         val portraitHeight = if (shouldCounterRotate) windowWidth else windowHeight
@@ -554,10 +568,12 @@ internal fun CompactPortraitLayout(
                                 CompactPortraitTokens.LANDSCAPE_CCW_GRAVITY_DEGREES ||
                                 displayedSheetGravityDegrees ==
                                 CompactPortraitTokens.LANDSCAPE_CW_GRAVITY_DEGREES
+                        // The sheet container itself rotates via rotateLayoutToGravity, so content
+                        // inside it must see 0° gravity to avoid rotating twice.
                         CompositionLocalProvider(
                             LocalLayoutDirection provides localeDirection,
-                            LocalGravityRotationState provides sheetGravityRotationState,
-                            LocalTargetGravityDegrees provides displayedSheetGravityDegrees
+                            LocalGravityRotationState provides DefaultGravityRotationState,
+                            LocalTargetGravityDegrees provides 0
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1000,9 +1016,11 @@ private fun BoxScope.LandscapeTopEdgeBanner(
                 .rotateLayoutToGravity(targetGravityDegrees),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            PillSnackbarHost(snackbarHostState = snackbarHostState)
-            OverlapAwareStyleProvider(orientation = Orientation.Horizontal) {
-                elapsedTimeDisplay(Modifier)
+            UprightGravityScope {
+                PillSnackbarHost(snackbarHostState = snackbarHostState)
+                OverlapAwareStyleProvider(orientation = Orientation.Horizontal) {
+                    elapsedTimeDisplay(Modifier)
+                }
             }
         }
     }
