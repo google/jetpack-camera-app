@@ -15,18 +15,13 @@
  */
 package com.google.jetpackcamera.ui.components.capture.layout
 
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -34,9 +29,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
-import androidx.core.app.MultiWindowModeChangedInfo
-import androidx.core.util.Consumer
 import com.google.jetpackcamera.core.common.findActivity
+import com.google.jetpackcamera.ui.components.capture.rememberIsInMultiWindowMode
 import kotlin.math.abs
 
 private object CameraLayoutModeTokens {
@@ -380,21 +374,7 @@ internal fun rememberIsFullScreenCompactPhone(widthDp: Dp, heightDp: Dp): Boolea
     }
     val context = LocalContext.current
     val activity = LocalActivity.current ?: remember(context) { context.findActivity() }
-
-    var isInMultiWindowMode by remember(activity) {
-        mutableStateOf(activity?.isInMultiWindowMode ?: false)
-    }
-    DisposableEffect(activity) {
-        isInMultiWindowMode = activity?.isInMultiWindowMode ?: false
-        val componentActivity = activity as? ComponentActivity
-        val listener = Consumer<MultiWindowModeChangedInfo> { info ->
-            isInMultiWindowMode = info.isInMultiWindowMode
-        }
-        componentActivity?.addOnMultiWindowModeChangedListener(listener)
-        onDispose {
-            componentActivity?.removeOnMultiWindowModeChangedListener(listener)
-        }
-    }
+    val isInMultiWindowMode = rememberIsInMultiWindowMode(activity)
 
     return isFullScreenCompactPhoneWindow(
         widthDp = widthDp,

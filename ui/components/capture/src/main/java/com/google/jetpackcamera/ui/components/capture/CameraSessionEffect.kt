@@ -143,8 +143,10 @@ internal fun CameraSessionEffect(
         val lifecycleOwner = LocalLifecycleOwner.current
         val currentIsRecording by rememberUpdatedState(isRecording)
         val currentOnDeviceRotationChanged by rememberUpdatedState(onDeviceRotationChanged)
-        var pendingRotation by remember(cameraController) { mutableStateOf<DeviceRotation?>(null) }
-        var lastDeliveredRotation by remember(cameraController) {
+        var pendingRotation by remember(cameraController, orientationFlow) {
+            mutableStateOf<DeviceRotation?>(null)
+        }
+        var lastDeliveredRotation by remember(cameraController, orientationFlow) {
             mutableStateOf<DeviceRotation?>(null)
         }
 
@@ -161,8 +163,11 @@ internal fun CameraSessionEffect(
             }
         }
 
-        LaunchedEffect(isRecording, cameraController) {
-            if (!isRecording) {
+        LaunchedEffect(isRecording, cameraController, orientationFlow, lifecycleOwner) {
+            if (
+                !isRecording &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
                 val rotation = pendingRotation
                 if (rotation != null && rotation != lastDeliveredRotation) {
                     lastDeliveredRotation = rotation
