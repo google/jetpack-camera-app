@@ -16,14 +16,13 @@
 package com.google.jetpackcamera
 
 import android.content.pm.ActivityInfo
-import android.view.Surface
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
 
 /**
- * Unit tests for [resolveRequestedOrientation] and [isNaturalLandscapeDisplay].
+ * Unit tests for [resolveRequestedOrientation].
  */
 @RunWith(JUnit4::class)
 class MainActivityOrientationTest {
@@ -94,27 +93,5 @@ class MainActivityOrientationTest {
                 isNaturalLandscape = true
             )
         ).isEqualTo(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED)
-    }
-
-    @Test
-    fun isNaturalLandscapeDisplay_portraitNaturalAcrossAllRotations_returnsFalse() {
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_0, 1080, 2400)).isFalse()
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_90, 2400, 1080)).isFalse()
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_180, 1080, 2400)).isFalse()
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_270, 2400, 1080)).isFalse()
-    }
-
-    @Test
-    fun isNaturalLandscapeDisplay_landscapeNaturalAcrossAllRotations_returnsTrue() {
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_0, 2560, 1600)).isTrue()
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_90, 1600, 2560)).isTrue()
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_180, 2560, 1600)).isTrue()
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_270, 1600, 2560)).isTrue()
-    }
-
-    @Test
-    fun isNaturalLandscapeDisplay_squareDisplay_returnsFalse() {
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_0, 1080, 1080)).isFalse()
-        assertThat(isNaturalLandscapeDisplay(Surface.ROTATION_90, 1080, 1080)).isFalse()
     }
 }

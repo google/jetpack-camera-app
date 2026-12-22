@@ -338,7 +338,7 @@ internal fun SideRailCaptureScaffold(
     CompositionLocalProvider(
         LocalOverlapTargetBounds provides overlapTargetBounds,
         LocalActiveCaptureLayout provides config.activeLayoutName,
-        LocalWindowRotation provides DeviceRotation.Natural,
+        LocalCompactCounterRotation provides DeviceRotation.Natural,
         LocalGravityRotationState provides DefaultGravityRotationState
     ) {
         Box(

@@ -203,7 +203,7 @@ internal fun QuickSettingsBottomSheetScaffold(
                         navInsets
                             .union(tappableInsets)
                             // Map the system bars into the counter-rotated portrait frame.
-                            .toPortraitWindowInsets(LocalWindowRotation.current)
+                            .toPortraitWindowInsets(LocalCompactCounterRotation.current)
                             .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
                     )
                     .padding(bottom = QuickSettingsSheetDefaults.BottomSheetContentBottomPadding)

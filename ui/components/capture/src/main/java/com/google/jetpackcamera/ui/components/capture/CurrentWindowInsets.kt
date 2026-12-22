@@ -139,7 +139,7 @@ internal fun rememberCurrentWindowInsets(windowRotation: DeviceRotation): Curren
                 tappableEdges or gesturesEdges or cutoutEdges
             ) != 0L
 
-    val cache = remember(context) { CurrentWindowInsetsCache() }
+    val cache = remember(context, view, density) { CurrentWindowInsetsCache() }
     val cached = cache.result
     val matchesCache = cached != null &&
         cache.configuration == configuration &&

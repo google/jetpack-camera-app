@@ -206,6 +206,7 @@ internal fun CaptureScaffoldLayout(
     isErrorDialogShowing: Boolean = false,
     slots: CaptureSlots? = null
 ) {
+    SeamlessRotationAnimationEffect()
     val movableViewfinder = remember(viewfinder) {
         movableContentOf<Modifier> { vfModifier ->
             viewfinder(vfModifier)
