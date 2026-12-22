@@ -568,6 +568,7 @@ internal fun rememberIsInMultiWindowMode(activity: Activity? = LocalActivity.cur
     DisposableEffect(activity) {
         val componentActivity = activity as? ComponentActivity
         if (componentActivity != null) {
+            listenerState = componentActivity.isInMultiWindowMode
             val listener = Consumer<MultiWindowModeChangedInfo> { info ->
                 listenerState = info.isInMultiWindowMode
             }

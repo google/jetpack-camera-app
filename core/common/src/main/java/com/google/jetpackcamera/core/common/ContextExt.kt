@@ -24,8 +24,11 @@ import android.content.ContextWrapper
  * as `ContextThemeWrapper` or Hilt's component wrappers), or `null` if it isn't backed by an
  * [Activity].
  */
-tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
+fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }

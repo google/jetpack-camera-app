@@ -42,5 +42,6 @@ class ContextExtTest {
 
         assertThat(application.findActivity()).isNull()
         assertThat(ContextWrapper(application).findActivity()).isNull()
+        assertThat(ContextWrapper(null).findActivity()).isNull()
     }
 }

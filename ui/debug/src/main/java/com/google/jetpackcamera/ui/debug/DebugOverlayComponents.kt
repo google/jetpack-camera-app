@@ -465,6 +465,16 @@ fun DebugOverlay(
     }
 }
 
+/**
+ * A row of components visible at the top of the debug screen.
+ * The first button will always be the [DebugDialogContainerToggle], followed by any components passed
+ * into [extraControls].
+ *
+ * @param debugUiState the current [DebugUiState.Enabled]
+ * @param onToggleDebugOverlay a callback to open and hide the [DebugDialogContainer]
+ * @param extraControls additional composable functions to be displayed in the debug top row.
+ * These should NOT include components intended to be exclusive to the debug screen.
+ */
 @Composable
 private fun DebugConsole(
     debugUiState: DebugUiState.Enabled,

@@ -1041,6 +1041,56 @@ class CaptureScaffoldTest {
     }
 
     @Test
+    fun cameraSessionEffect_whenRecordingStopsWhileStopped_doesNotFlushUntilRestarted() {
+        var isRecording by mutableStateOf(false)
+        val orientationFlow = MutableStateFlow(DeviceRotation.Natural)
+        val forwardedRotations = mutableListOf<DeviceRotation>()
+        val cameraController = FakeCameraController(
+            setDisplayRotationAction = { forwardedRotations += it }
+        )
+        val lifecycleOwner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this)
+            override val lifecycle: Lifecycle = registry
+        }
+        lifecycleOwner.registry.currentState = Lifecycle.State.STARTED
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
+                CameraSessionEffect(
+                    cameraController = cameraController,
+                    enabled = true,
+                    orientationFlow = orientationFlow,
+                    isRecording = isRecording
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(forwardedRotations).containsExactly(DeviceRotation.Natural)
+
+        composeTestRule.runOnIdle { isRecording = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle { orientationFlow.value = DeviceRotation.Rotated270 }
+        composeTestRule.waitForIdle()
+
+        // Ending recording after the lifecycle stops must not forward a rotation to a stopped camera.
+        composeTestRule.runOnIdle {
+            lifecycleOwner.registry.currentState = Lifecycle.State.CREATED
+            isRecording = false
+        }
+        composeTestRule.waitForIdle()
+        assertThat(forwardedRotations).containsExactly(DeviceRotation.Natural)
+
+        // Resuming the lifecycle resumes collection and forwards the current orientation.
+        composeTestRule.runOnIdle {
+            lifecycleOwner.registry.currentState = Lifecycle.State.STARTED
+        }
+        composeTestRule.waitForIdle()
+        assertThat(forwardedRotations)
+            .containsExactly(DeviceRotation.Natural, DeviceRotation.Rotated270)
+            .inOrder()
+    }
+
+    @Test
     @Config(qualifiers = "sw800dp-w800dp-h1280dp")
     fun cameraSessionEffect_whileRecording_invokesHostUnlockCallbackWhenProvided() {
         var isRecording by mutableStateOf(false)
