@@ -37,6 +37,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -60,7 +61,7 @@ import org.junit.runners.Parameterized
  */
 @LargeTest
 @RunWith(Parameterized::class)
-class CameraSystemApplyDiffsDeviceTest(private val lensFacing: LensFacing) {
+internal class CameraSystemApplyDiffsDeviceTest(private val lensFacing: LensFacing) {
 
     companion object {
         private const val CAMERA_START_TIMEOUT_MS = 10_000L
@@ -129,6 +130,7 @@ class CameraSystemApplyDiffsDeviceTest(private val lensFacing: LensFacing) {
         val dynamicRangeCheck = cameraSystem.getCurrentSettings()
             .filterNotNull()
             .map { it.dynamicRange }
+            .distinctUntilChanged()
             .produceIn(this)
 
         try {
@@ -190,6 +192,7 @@ class CameraSystemApplyDiffsDeviceTest(private val lensFacing: LensFacing) {
         val imageFormatCheck = cameraSystem.getCurrentSettings()
             .filterNotNull()
             .map { it.imageFormat }
+            .distinctUntilChanged()
             .produceIn(this)
 
         try {
