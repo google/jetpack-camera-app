@@ -15,35 +15,55 @@
  */
 package com.google.jetpackcamera.ui.components.capture
 
+import android.app.Activity
 import android.content.res.Configuration
 import android.view.Display
 import android.view.Surface
+import android.view.Window
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import com.google.jetpackcamera.model.DeviceRotation
+import java.lang.reflect.Proxy
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDisplay
 import org.robolectric.shadows.ShadowDisplayManager
 
 @RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w1000dp-h1000dp-mdpi")
 class RotationModifiersTest {
 
     @get:Rule
@@ -173,6 +193,139 @@ class RotationModifiersTest {
     }
 
     @Test
+    fun counterRotateToPortrait_swapsConstraintsAndRotatesForLandscape_andIsNoOpForPortrait() {
+        val topStripTag = "CounterRotateTopStrip"
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        var outerSize = IntSize.Zero
+        var innerMeasuredSize = IntSize.Zero
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 740.dp, height = 360.dp)
+                        .onSizeChanged { outerSize = it }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .counterRotateToPortrait(windowRotation)
+                            .onSizeChanged { innerMeasuredSize = it }
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag(topStripTag)
+                        )
+                        // Also exercise unbounded width constraint swapping without crashing.
+                        Box(
+                            modifier = Modifier
+                                .wrapContentWidth(unbounded = true)
+                                .counterRotateToPortrait(windowRotation)
+                                .size(width = 24.dp, height = 12.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Natural: no constraint swap, placed at (0, 0) with 0° rotation.
+        composeTestRule.waitForIdle()
+        assertThat(outerSize).isEqualTo(IntSize(740, 360))
+        assertThat(innerMeasuredSize).isEqualTo(IntSize(740, 360))
+        assertThat(composeTestRule.onNodeWithTag(topStripTag).fetchSemanticsNode().boundsInRoot)
+            .isEqualTo(Rect(0f, 0f, 740f, 48f))
+
+        // Rotated180: still portrait (!isLandscape), complete no-op with 0° rotation.
+        windowRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(innerMeasuredSize).isEqualTo(IntSize(740, 360))
+        assertThat(composeTestRule.onNodeWithTag(topStripTag).fetchSemanticsNode().boundsInRoot)
+            .isEqualTo(Rect(0f, 0f, 740f, 48f))
+
+        // Rotated90: swaps constraints to 360x740 and counter-rotates +90° CW -> top strip on right
+        windowRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+        assertThat(outerSize).isEqualTo(IntSize(740, 360))
+        assertThat(innerMeasuredSize).isEqualTo(IntSize(360, 740))
+        assertThat(composeTestRule.onNodeWithTag(topStripTag).fetchSemanticsNode().boundsInRoot)
+            .isEqualTo(Rect(692f, 0f, 740f, 360f))
+
+        // Rotated270: swaps constraints to 360x740 and counter-rotates -90° CCW -> top on left.
+        windowRotation = DeviceRotation.Rotated270
+        composeTestRule.waitForIdle()
+        assertThat(outerSize).isEqualTo(IntSize(740, 360))
+        assertThat(innerMeasuredSize).isEqualTo(IntSize(360, 740))
+        assertThat(composeTestRule.onNodeWithTag(topStripTag).fetchSemanticsNode().boundsInRoot)
+            .isEqualTo(Rect(0f, 0f, 48f, 360f))
+    }
+
+    @Test
+    fun toPortraitWindowInsets_remapsAllEdges_acrossAllRotationsInLtrAndRtl() {
+        val density = Density(1f)
+        val observedDirections = mutableListOf<LayoutDirection>()
+        val baseInsets = object : WindowInsets {
+            override fun getLeft(density: Density, layoutDirection: LayoutDirection): Int {
+                observedDirections.add(layoutDirection)
+                return 10
+            }
+
+            override fun getTop(density: Density): Int = 20
+
+            override fun getRight(density: Density, layoutDirection: LayoutDirection): Int {
+                observedDirections.add(layoutDirection)
+                return 30
+            }
+
+            override fun getBottom(density: Density): Int = 40
+        }
+
+        for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            observedDirections.clear()
+            val natural = baseInsets.toPortraitWindowInsets(DeviceRotation.Natural)
+            assertThat(natural.getLeft(density, direction)).isEqualTo(10)
+            assertThat(natural.getTop(density)).isEqualTo(20)
+            assertThat(natural.getRight(density, direction)).isEqualTo(30)
+            assertThat(natural.getBottom(density)).isEqualTo(40)
+            // Natural orientation preserves the caller's LayoutDirection.
+            assertThat(observedDirections).containsExactly(direction, direction)
+
+            observedDirections.clear()
+            val rotated270 = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated270)
+            assertThat(rotated270.getLeft(density, direction)).isEqualTo(40)
+            assertThat(rotated270.getTop(density)).isEqualTo(10)
+            assertThat(rotated270.getRight(density, direction)).isEqualTo(20)
+            assertThat(rotated270.getBottom(density)).isEqualTo(30)
+
+            val rotated90 = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated90)
+            assertThat(rotated90.getLeft(density, direction)).isEqualTo(20)
+            assertThat(rotated90.getTop(density)).isEqualTo(30)
+            assertThat(rotated90.getRight(density, direction)).isEqualTo(40)
+            assertThat(rotated90.getBottom(density)).isEqualTo(10)
+
+            val rotated180 = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated180)
+            assertThat(rotated180.getLeft(density, direction)).isEqualTo(30)
+            assertThat(rotated180.getTop(density)).isEqualTo(40)
+            assertThat(rotated180.getRight(density, direction)).isEqualTo(10)
+            assertThat(rotated180.getBottom(density)).isEqualTo(20)
+
+            // Rotated physical window edges must always query baseInsets with LayoutDirection.Ltr.
+            assertThat(observedDirections).isNotEmpty()
+            assertThat(observedDirections.all { it == LayoutDirection.Ltr }).isTrue()
+        }
+
+        // Verify value equality and hashCode contract on PortraitWindowInsets.
+        val first = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated90)
+        val second = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated90)
+        val different = baseInsets.toPortraitWindowInsets(DeviceRotation.Rotated270)
+        assertThat(first).isEqualTo(second)
+        assertThat(first.hashCode()).isEqualTo(second.hashCode())
+        assertThat(first).isNotEqualTo(different)
+    }
+
+    @Test
     fun rememberWindowRotation_updatesSynchronouslyOnConfigChangeAndRetainsDisplayListenerAfter() {
         var config by mutableStateOf(
             Configuration().apply { orientation = Configuration.ORIENTATION_PORTRAIT }
@@ -232,5 +385,134 @@ class RotationModifiersTest {
         } finally {
             shadowDisplay.setRotation(Surface.ROTATION_0)
         }
+    }
+
+    @Test
+    fun resolveHorizontalCounterRotationFallback_flipsAcross180OnLandscapeNaturalDisplay() {
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Natural,
+                isNaturalLandscape = false
+            )
+        ).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Rotated180,
+                isNaturalLandscape = false
+            )
+        ).isEqualTo(DeviceRotation.Rotated270)
+
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Natural,
+                isNaturalLandscape = true
+            )
+        ).isEqualTo(DeviceRotation.Rotated270)
+        assertThat(
+            resolveHorizontalCounterRotationFallback(
+                windowRotation = DeviceRotation.Rotated180,
+                isNaturalLandscape = true
+            )
+        ).isEqualTo(DeviceRotation.Rotated90)
+    }
+
+    @Test
+    fun toPortraitWindowInsets_natural_preservesDirectionalLayoutDirectionInRtl() {
+        val density = Density(1f)
+        val startOnlyInsets = WindowInsets(left = 12, top = 0, right = 34, bottom = 0)
+            .only(WindowInsetsSides.Start)
+        val naturalPortrait = startOnlyInsets.toPortraitWindowInsets(DeviceRotation.Natural)
+
+        // In LTR, Start selects left (12); in RTL, Start selects right (34).
+        assertThat(naturalPortrait.getLeft(density, LayoutDirection.Ltr)).isEqualTo(12)
+        assertThat(naturalPortrait.getRight(density, LayoutDirection.Ltr)).isEqualTo(0)
+        assertThat(naturalPortrait.getLeft(density, LayoutDirection.Rtl)).isEqualTo(0)
+        assertThat(naturalPortrait.getRight(density, LayoutDirection.Rtl)).isEqualTo(34)
+    }
+
+    @Config(sdk = [26])
+    @Test
+    fun seamlessRotationAnimationEffect_refCountsAndRestoresPreviousAnimation() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val window = activity.window
+        window.attributes = window.attributes.apply {
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE
+        }
+        var attributesWriteCount = 0
+        installAttributesWriteCounter(window) { attributesWriteCount++ }
+
+        var firstEnabled by mutableStateOf(true)
+        var secondEnabled by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivity provides activity) {
+                SeamlessRotationAnimationEffect(enabled = firstEnabled)
+                SeamlessRotationAnimationEffect(enabled = secondEnabled)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS)
+        assertThat(attributesWriteCount).isEqualTo(1)
+
+        // Adding a second active owner and disposing the first keeps seamless active without extra
+        // window attribute writes.
+        secondEnabled = true
+        composeTestRule.waitForIdle()
+        firstEnabled = false
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS)
+        assertThat(attributesWriteCount).isEqualTo(1)
+
+        // Disposing the last active owner restores the previous animation.
+        secondEnabled = false
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_ROTATE)
+        assertThat(attributesWriteCount).isEqualTo(2)
+    }
+
+    @Config(sdk = [26])
+    @Test
+    fun seamlessRotationAnimationEffect_alreadySeamless_skipsWindowAttributeWrites() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val window = activity.window
+        window.attributes = window.attributes.apply {
+            rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS
+        }
+        var attributesWriteCount = 0
+        installAttributesWriteCounter(window) { attributesWriteCount++ }
+
+        var enabled by mutableStateOf(true)
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivity provides activity) {
+                SeamlessRotationAnimationEffect(enabled = enabled)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        enabled = false
+        composeTestRule.waitForIdle()
+
+        assertThat(window.attributes.rotationAnimation)
+            .isEqualTo(WindowManager.LayoutParams.ROTATION_ANIMATION_SEAMLESS)
+        assertThat(attributesWriteCount).isEqualTo(0)
+    }
+
+    private fun installAttributesWriteCounter(window: Window, onWrite: () -> Unit) {
+        val originalCallback = checkNotNull(window.callback)
+        window.callback = Proxy.newProxyInstance(
+            Window.Callback::class.java.classLoader,
+            arrayOf(Window.Callback::class.java)
+        ) { _, method, args ->
+            if (method.name == "onWindowAttributesChanged") {
+                onWrite()
+            }
+            method.invoke(originalCallback, *(args ?: emptyArray()))
+        } as Window.Callback
     }
 }

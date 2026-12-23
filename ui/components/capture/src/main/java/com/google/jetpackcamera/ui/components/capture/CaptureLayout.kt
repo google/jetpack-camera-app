@@ -34,6 +34,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -54,6 +55,7 @@ import com.google.jetpackcamera.ui.components.capture.layout.rememberIsFullScree
  * treated as starting at its own top edge.
  */
 internal val ViewfinderTopLine = HorizontalAlignmentLine { a, b -> minOf(a, b) }
+internal val ViewfinderTopZeroLines: Map<AlignmentLine, Int> = mapOf(ViewfinderTopLine to 0)
 
 /**
  * Adaptive 7-mode orchestrator layout for the camera capture screen.
@@ -204,6 +206,7 @@ internal fun CaptureScaffoldLayout(
     isErrorDialogShowing: Boolean = false,
     slots: CaptureSlots? = null
 ) {
+    SeamlessRotationAnimationEffect()
     val movableViewfinder = remember(viewfinder) {
         movableContentOf<Modifier> { vfModifier ->
             viewfinder(vfModifier)
@@ -264,6 +267,8 @@ internal fun CaptureScaffoldLayout(
                         slots = resolvedSlots,
                         viewfinder = movableViewfinder,
                         state = state,
+                        deviceRotation = deviceRotation,
+                        windowRotation = windowRotation,
                         controlsVisible = controlsVisible,
                         isErrorDialogShowing = isErrorDialogShowing,
                         includeStatusBarsInTopBar = !isFullScreenCompactPhone,
