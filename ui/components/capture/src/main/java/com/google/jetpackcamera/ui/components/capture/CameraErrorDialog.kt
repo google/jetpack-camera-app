@@ -21,12 +21,19 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -68,6 +75,16 @@ fun CameraErrorDialog(
 ) {
     BackHandler(enabled = onDismissRequest != null) { onDismissRequest?.invoke() }
 
+    // Insets are applied before rotateLayoutToGravity so they stay in the container's portrait
+    // frame; the backdrop Box stays edge-to-edge so outside taps still reach it.
+    val currentWindowInsets = LocalCurrentWindowInsets.current
+    val safeInsets = (
+        currentWindowInsets?.systemBarsIgnoringVisibility
+            ?: WindowInsets.systemBars
+        )
+        .union(currentWindowInsets?.displayCutout ?: WindowInsets.displayCutout)
+        .toPortraitWindowInsets(LocalCompactCounterRotation.current)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -85,7 +102,9 @@ fun CameraErrorDialog(
     ) {
         Surface(
             modifier = Modifier
-                .padding(horizontal = 24.dp)
+                .windowInsetsPadding(safeInsets)
+                .padding(24.dp)
+                .rotateLayoutToGravity()
                 .widthIn(min = 280.dp, max = 560.dp)
                 .pointerInput(Unit) {
                     detectTapGestures { /* Consume taps on the dialog card */ }
@@ -94,49 +113,69 @@ fun CameraErrorDialog(
             color = MaterialTheme.colorScheme.surfaceContainerHighest,
             tonalElevation = AlertDialogDefaults.TonalElevation
         ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            // The Surface already rotates to gravity, so its content must see 0° gravity.
+            UprightGravityScope {
+                CameraErrorDialogContent(
+                    title = title,
+                    body = body,
+                    confirmButtonText = confirmButtonText,
+                    onConfirm = onConfirm
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraErrorDialogContent(
+    title: String,
+    body: String?,
+    confirmButtonText: String,
+    onConfirm: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_videocam_outline),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .semantics { heading() }
+                .testTag(CAMERA_ERROR_DIALOG_TITLE_TAG)
+        )
+        body?.let {
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(CAMERA_ERROR_DIALOG_BODY_TAG)
+            )
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Button(
+                onClick = onConfirm,
+                modifier = Modifier.testTag(CAMERA_ERROR_DIALOG_CONFIRM_BUTTON_TAG)
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_videocam_outline),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .semantics { heading() }
-                        .testTag(CAMERA_ERROR_DIALOG_TITLE_TAG)
-                )
-                body?.let {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag(CAMERA_ERROR_DIALOG_BODY_TAG)
-                    )
-                }
-                Spacer(modifier = Modifier.height(24.dp))
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    Button(
-                        onClick = onConfirm,
-                        modifier = Modifier.testTag(CAMERA_ERROR_DIALOG_CONFIRM_BUTTON_TAG)
-                    ) {
-                        Text(text = confirmButtonText)
-                    }
-                }
+                Text(text = confirmButtonText)
             }
         }
     }

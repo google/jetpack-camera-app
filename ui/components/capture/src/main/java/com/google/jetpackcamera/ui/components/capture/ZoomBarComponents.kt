@@ -276,7 +276,7 @@ private fun ZoomControlUiState.Enabled.displayZoomRatio(): Float =
  * @param colors Styling configuration for track and indicator colors.
  * @param labelRotationDegrees Provider for rotation in degrees applied to each stop's label in the
  *   draw phase to keep labels upright across device orientations without recomposing `ZoomBar` or
- *   reordering stops.
+ *   reordering stops. Defaults to reading [LocalGravityRotationState].
  */
 // TODO: Confirm final vertical stop ordering with UX (e.g. telephoto at top so dragging up
 //  zooms in).
@@ -288,7 +288,7 @@ fun ZoomBar(
     modifier: Modifier = Modifier,
     orientation: Orientation = Orientation.Horizontal,
     colors: ZoomBarColors = ZoomBarDefaults.colors(),
-    labelRotationDegrees: () -> Float = { 0f }
+    labelRotationDegrees: () -> Float = rememberGravityRotationProvider()
 ) {
     if (zoomControlUiState is ZoomControlUiState.Enabled) {
         val currentZoomState by rememberUpdatedState(zoomControlUiState)
@@ -607,10 +607,13 @@ private fun ZoomBarItem(
 
     val density = LocalDensity.current
     val clampedDensity = remember(density) {
-        Density(
-            density = density.density,
-            fontScale = density.fontScale.coerceAtMost(ZoomBarDefaults.MAX_LABEL_FONT_SCALE)
-        )
+        val clampedFontScale =
+            density.fontScale.coerceAtMost(ZoomBarDefaults.MAX_LABEL_FONT_SCALE)
+        if (clampedFontScale == density.fontScale) {
+            density
+        } else {
+            Density(density = density.density, fontScale = clampedFontScale)
+        }
     }
 
     val baseLabelStyle = MaterialTheme.typography.labelLarge
@@ -660,10 +663,10 @@ private fun ZoomBarItem(
                 modifier = Modifier
                     .wrapContentSize(unbounded = true)
                     .padding(horizontal = ZoomBarTokens.LabelHorizontalPadding)
+                    .uprightScaledZoomLabel(labelRotationProvider)
                     .semantics {
                         contentDescription = stopContentDescription
-                    }
-                    .uprightScaledZoomLabel(labelRotationProvider),
+                    },
                 softWrap = false
             )
         }

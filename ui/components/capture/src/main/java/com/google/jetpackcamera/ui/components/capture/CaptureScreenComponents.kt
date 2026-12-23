@@ -236,9 +236,17 @@ fun CameraControlIconButton(
             contentColor = Color.White,
             disabledContainerColor = backgroundStyle.disabledContainerColor,
             disabledContentColor = Color.White.copy(alpha = 0.38f)
-        ),
-        content = content
-    )
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .animateToUpright(),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
+    }
 }
 
 /**
@@ -556,7 +564,8 @@ fun PauseResumeToggleButton(
         ) {
             Icon(
                 modifier = Modifier
-                    .size(ButtonDefaults.MediumIconSize),
+                    .size(ButtonDefaults.MediumIconSize)
+                    .animateToUpright(),
                 painter = when (currentRecordingState) {
                     is VideoRecordingState.Active.Recording -> painterResource(R.drawable.ic_pause)
                     is VideoRecordingState.Active.Paused -> painterResource(
@@ -642,7 +651,9 @@ fun AmplitudeToggleButton(
             enabled = audioUiState is AudioUiState.Enabled
         ) {
             Icon(
-                modifier = Modifier.size(ButtonDefaults.MediumIconSize),
+                modifier = Modifier
+                    .size(ButtonDefaults.MediumIconSize)
+                    .animateToUpright(),
                 painter = if (currentUiState.value is AudioUiState.Enabled.On) {
                     painterResource(R.drawable.ic_mic)
                 } else {
@@ -676,7 +687,7 @@ fun AmplitudeToggleButton(
  * @param controlSize the track size variant; any size other than [ControlSize.Standard] uses the
  *   mini track (`92x48.dp` or `48x92.dp`).
  * @param iconRotationDegrees provider for clockwise rotation in degrees applied around each
- *   icon's center in the draw phase.
+ *   icon's center in the draw phase. Defaults to reading [LocalGravityRotationState].
  */
 // TODO: Confirm final vertical ordering with UX.
 @Composable
@@ -687,7 +698,7 @@ fun CaptureModeToggleButton(
     modifier: Modifier = Modifier,
     orientation: Orientation = Orientation.Horizontal,
     controlSize: ControlSize = ControlSize.Standard,
-    iconRotationDegrees: () -> Float = { 0f }
+    iconRotationDegrees: () -> Float = rememberGravityRotationProvider()
 ) {
     // Captures image (start/top), else captures video (end/bottom).
     val toggleState = remember(uiState.selectedCaptureMode) {
@@ -1421,6 +1432,7 @@ fun StabilizationIcon(stabilizationUiState: StabilizationUiState, modifier: Modi
             Icon(
                 modifier = Modifier
                     .size(IconButtonDefaults.smallIconSize)
+                    .animateToUpright()
                     .testTag(STABILIZATION_TAG),
                 painter = painterResource(displayedResources.iconRes),
                 contentDescription = stringResource(displayedResources.descriptionRes)
@@ -1499,7 +1511,9 @@ fun CaptureSubModeIndicatorIcon(
     ) {
         if (displayedState != null) {
             Icon(
-                modifier = Modifier.size(IconButtonDefaults.smallIconSize),
+                modifier = Modifier
+                    .size(IconButtonDefaults.smallIconSize)
+                    .animateToUpright(),
                 painter = painterResource(displayedState.iconResId),
                 contentDescription = stringResource(displayedState.contentDescriptionResId)
             )
@@ -1527,7 +1541,9 @@ fun VideoQualityIcon(videoQuality: VideoQuality, modifier: Modifier = Modifier) 
     ) {
         if (displayedQuality != null) {
             Icon(
-                modifier = Modifier.size(IconButtonDefaults.smallIconSize),
+                modifier = Modifier
+                    .size(IconButtonDefaults.smallIconSize)
+                    .animateToUpright(),
                 painter = when (displayedQuality) {
                     VideoQuality.SD ->
                         painterResource(R.drawable.video_resolution_sd_icon)
@@ -1809,6 +1825,7 @@ fun FlipCameraButton(
                 contentDescription = contentDescription,
                 modifier = Modifier
                     .size(IconButtonDefaults.largeIconSize)
+                    .animateToUpright()
                     .rotate(animatedRotation.value)
             )
         }
