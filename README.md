@@ -12,8 +12,8 @@ OEMs looking to validate their camera feature implementations.
 
 This project uses the gradle build system, and can be imported directly into Android Studio.
 
-Currently, Jetpack Camera App is built using the Android Gradle Plugin 9.3.1, which is only
-compatible with Android Studio Quail or newer.
+Currently, Jetpack Camera App is built using the Android Gradle Plugin 9.5.3, which is only
+compatible with Android Studio Rabbit 2 or newer.
 
 ## Pre-push Hook (Recommended)
 

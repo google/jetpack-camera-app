@@ -89,7 +89,7 @@ class RefCountedTest {
 
     @Test
     fun acquireAfterInitialize_returnsValue() {
-        val value = Object()
+        val value = Any()
         val refCounted = RefCounted<Any> {}
         refCounted.initialize(value)
 
