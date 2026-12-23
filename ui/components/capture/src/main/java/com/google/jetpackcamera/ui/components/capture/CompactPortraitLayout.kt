@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -138,6 +139,9 @@ internal object CompactPortraitTokens {
 
     /** Clockwise gravity degrees corresponding to [DeviceRotation.Rotated90]. */
     const val LANDSCAPE_CW_GRAVITY_DEGREES = 270
+
+    /** Top spacing for the elapsed-time pill inside the landscape top-edge banner. */
+    val LandscapeElapsedTimeTopPadding = 8.dp
 
     /**
      * Height of the shutter row (capture button, image well and flip camera button) as specified
@@ -219,6 +223,20 @@ private val EmptyOverlaySlot: @Composable PreviewOverlaySlotScope.(Modifier) -> 
 
 private val EmptyBoxSlot: @Composable (Modifier) -> Unit = {}
 
+private val QuickSettingsFadeSpec = tween<Float>(
+    durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
+    easing = FastOutSlowInEasing
+)
+
+private val QuickSettingsResizeSpec = tween<IntSize>(
+    durationMillis = CompactPortraitTokens.QUICK_SETTINGS_RESIZE_DURATION_MS,
+    easing = FastOutSlowInEasing
+)
+
+private fun Int.isLandscapeGravityDegrees(): Boolean =
+    this == CompactPortraitTokens.LANDSCAPE_CCW_GRAVITY_DEGREES ||
+        this == CompactPortraitTokens.LANDSCAPE_CW_GRAVITY_DEGREES
+
 /**
  * Quick Settings sheet orientation state produced by [rememberQuickSettingsSheetGravityState].
  *
@@ -259,19 +277,18 @@ internal fun rememberQuickSettingsSheetGravityState(
             if (isSheetVisible && !disableAnimations) {
                 sheetContentAlpha.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(
-                        durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
-                        easing = FastOutSlowInEasing
-                    )
+                    animationSpec = QuickSettingsFadeSpec
                 )
+                val needsResizeDelay =
+                    animatedSheetGravityDegrees.isLandscapeGravityDegrees() !=
+                        targetGravityDegrees.isLandscapeGravityDegrees()
                 animatedSheetGravityDegrees = targetGravityDegrees
-                delay(CompactPortraitTokens.QUICK_SETTINGS_RESIZE_DURATION_MS.toLong())
+                if (needsResizeDelay) {
+                    delay(CompactPortraitTokens.QUICK_SETTINGS_RESIZE_DURATION_MS.toLong())
+                }
                 sheetContentAlpha.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(
-                        durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
-                        easing = FastOutSlowInEasing
-                    )
+                    animationSpec = QuickSettingsFadeSpec
                 )
             } else {
                 animatedSheetGravityDegrees = targetGravityDegrees
@@ -281,10 +298,7 @@ internal fun rememberQuickSettingsSheetGravityState(
             if (isSheetVisible && !disableAnimations) {
                 sheetContentAlpha.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(
-                        durationMillis = CompactPortraitTokens.QUICK_SETTINGS_FADE_DURATION_MS,
-                        easing = FastOutSlowInEasing
-                    )
+                    animationSpec = QuickSettingsFadeSpec
                 )
             } else {
                 sheetContentAlpha.snapTo(1f)
@@ -430,13 +444,14 @@ internal fun CompactPortraitLayout(
         val containerFrameRotation = DeviceRotation.snapFrom(
             ((windowRotation.toClockwiseRotationDegrees() - containerCounterDeg) % 360 + 360) % 360
         )
-        val targetGravityDegrees = if (containerFrameRotation == windowRotation) {
-            windowGravityDeg
-        } else {
-            rememberStickyGravityTargetDegrees(
-                deviceRotation = deviceRotation,
-                windowRotation = containerFrameRotation
-            )
+        val portraitFrameGravityDeg = rememberStickyGravityTargetDegrees(
+            deviceRotation = deviceRotation,
+            windowRotation = DeviceRotation.Natural
+        )
+        val targetGravityDegrees = when {
+            containerFrameRotation == windowRotation -> windowGravityDeg
+            windowRotation.isLandscape -> portraitFrameGravityDeg
+            else -> ((windowGravityDeg - containerCounterDeg) % 360 + 360) % 360
         }
         val gravityRotationState = rememberGravityRotationStateForTarget(
             targetClockwiseDegrees = targetGravityDegrees,
@@ -450,13 +465,12 @@ internal fun CompactPortraitLayout(
         } else {
             gravityRotationState
         }
-        val isLandscapeGravity =
-            targetGravityDegrees == CompactPortraitTokens.LANDSCAPE_CCW_GRAVITY_DEGREES ||
-                targetGravityDegrees == CompactPortraitTokens.LANDSCAPE_CW_GRAVITY_DEGREES
+        val isLandscapeGravity = targetGravityDegrees.isLandscapeGravityDegrees()
 
+        val isSheetCurrentlyVisible = state.isQuickSettingsOpen || isSheetVisibleFromScaffold
         val sheetGravityState = rememberQuickSettingsSheetGravityState(
             targetGravityDegrees = targetGravityDegrees,
-            isSheetVisible = state.isQuickSettingsOpen || isSheetVisibleFromScaffold,
+            isSheetVisible = isSheetCurrentlyVisible,
             disableAnimations = disableAnimations
         )
         val displayedSheetGravityDegrees = sheetGravityState.displayedGravityDegrees
@@ -564,10 +578,7 @@ internal fun CompactPortraitLayout(
                     onDismissQuickSettings = onDismissQuickSettings,
                     sheetContent = {
                         val isDisplayedSheetLandscape =
-                            displayedSheetGravityDegrees ==
-                                CompactPortraitTokens.LANDSCAPE_CCW_GRAVITY_DEGREES ||
-                                displayedSheetGravityDegrees ==
-                                CompactPortraitTokens.LANDSCAPE_CW_GRAVITY_DEGREES
+                            displayedSheetGravityDegrees.isLandscapeGravityDegrees()
                         // The sheet container itself rotates via rotateLayoutToGravity, so content
                         // inside it must see 0° gravity to avoid rotating twice.
                         CompositionLocalProvider(
@@ -579,16 +590,11 @@ internal fun CompactPortraitLayout(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .then(
-                                        if (disableAnimations) {
+                                        if (disableAnimations || !isSheetCurrentlyVisible) {
                                             Modifier
                                         } else {
                                             Modifier.animateContentSize(
-                                                animationSpec = tween(
-                                                    durationMillis =
-                                                    CompactPortraitTokens
-                                                        .QUICK_SETTINGS_RESIZE_DURATION_MS,
-                                                    easing = FastOutSlowInEasing
-                                                )
+                                                animationSpec = QuickSettingsResizeSpec
                                             )
                                         }
                                     )
@@ -1019,7 +1025,9 @@ private fun BoxScope.LandscapeTopEdgeBanner(
             UprightGravityScope {
                 PillSnackbarHost(snackbarHostState = snackbarHostState)
                 OverlapAwareStyleProvider(orientation = Orientation.Horizontal) {
-                    elapsedTimeDisplay(Modifier)
+                    elapsedTimeDisplay(
+                        Modifier.padding(top = CompactPortraitTokens.LandscapeElapsedTimeTopPadding)
+                    )
                 }
             }
         }

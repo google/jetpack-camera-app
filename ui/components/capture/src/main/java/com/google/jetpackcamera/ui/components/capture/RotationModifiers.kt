@@ -40,8 +40,6 @@ import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,12 +73,20 @@ private const val UI_ROTATION_DURATION_MS = 250
 private const val QUADRANT_DEGREES = 90
 private const val FULL_CIRCLE_DEGREES = 360
 
+private val GravitySnapSpec = snap<Float>()
+private val GravityRotationTweenSpec = tween<Float>(
+    durationMillis = UI_ROTATION_DURATION_MS,
+    easing = FastOutSlowInEasing
+)
+
 /**
  * Shared zero-degree (`0f`) gravity rotation [State] used as the default for
  * [LocalGravityRotationState] and bound explicitly by adaptive side-rail layouts that stay
  * naturally oriented with the OS window.
  */
-internal val DefaultGravityRotationState: State<Float> = mutableFloatStateOf(0f)
+internal val DefaultGravityRotationState: State<Float> = object : State<Float> {
+    override val value: Float = 0f
+}
 
 /**
  * Provides the current physical gravity [DeviceRotation] to descendant composables in the capture
@@ -135,6 +141,15 @@ internal fun UprightGravityScope(content: @Composable () -> Unit) {
         LocalTargetGravityDegrees provides 0,
         content = content
     )
+}
+
+/**
+ * Remembers a draw-phase provider lambda reading the current [LocalGravityRotationState].
+ */
+@Composable
+internal fun rememberGravityRotationProvider(): () -> Float {
+    val gravityRotationState = LocalGravityRotationState.current
+    return remember(gravityRotationState) { { gravityRotationState.value } }
 }
 
 /**
@@ -370,12 +385,9 @@ internal fun rememberGravityRotationStateForTarget(
     return animateFloatAsState(
         targetValue = nextTarget,
         animationSpec = if (snapCurrentTransition) {
-            snap()
+            GravitySnapSpec
         } else {
-            tween(
-                durationMillis = UI_ROTATION_DURATION_MS,
-                easing = FastOutSlowInEasing
-            )
+            GravityRotationTweenSpec
         },
         label = "GravityRotationDegrees"
     )
@@ -422,8 +434,12 @@ private class AnimateToUprightNode(
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             val effectiveState = rotationState ?: currentValueOf(LocalGravityRotationState)
-            placeable.placeWithLayer(0, 0) {
-                rotationZ = effectiveState.value
+            if (effectiveState === DefaultGravityRotationState) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    rotationZ = effectiveState.value
+                }
             }
         }
     }
@@ -441,13 +457,15 @@ internal fun snapToQuadrantDegrees(degrees: Float): Int {
 }
 
 /**
- * Measures and places a rectangular composable with swapped width and height constraints when
- * [LocalGravityRotationState] snaps to `90°` or `270°`, centering the rotated layer within the
+ * Measures and places a rectangular composable with swapped width and height constraints when the
+ * active gravity target resolves to `90°` or `270°`, centering the rotated layer within the
  * swapped layout box so rectangular overlays orient upright without clipping or misaligned hit
  * targets.
  *
- * When [LocalGravityRotationState] snaps to `0°` (such as in portrait or in adaptive side-rail
- * layouts), constraints and placement remain unrotated.
+ * Inside capture layouts, this follows the layout's discrete target gravity immediately without
+ * waiting for per-frame animation ticks; when used standalone, it falls back to snapping
+ * [LocalGravityRotationState] to the nearest quadrant. When gravity resolves to `0°` (such as in
+ * portrait or in adaptive side-rail layouts), constraints and placement remain unrotated.
  */
 fun Modifier.rotateLayoutToGravity(): Modifier =
     this then RotateLayoutToGravityElement(explicitRotationDegrees = null)

@@ -228,9 +228,7 @@ fun CameraControlIconButton(
     val backgroundStyle = LocalCameraControlBackgroundStyle.current
     FilledIconButton(
         onClick = onClick,
-        modifier = modifier
-            .size(CameraControlIconButtonSize)
-            .animateToUpright(),
+        modifier = modifier.size(CameraControlIconButtonSize),
         enabled = enabled,
         shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(
@@ -238,9 +236,17 @@ fun CameraControlIconButton(
             contentColor = Color.White,
             disabledContainerColor = backgroundStyle.disabledContainerColor,
             disabledContentColor = Color.White.copy(alpha = 0.38f)
-        ),
-        content = content
-    )
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .animateToUpright(),
+            contentAlignment = Alignment.Center
+        ) {
+            content()
+        }
+    }
 }
 
 /**
@@ -681,7 +687,7 @@ fun AmplitudeToggleButton(
  * @param controlSize the track size variant; any size other than [ControlSize.Standard] uses the
  *   mini track (`92x48.dp` or `48x92.dp`).
  * @param iconRotationDegrees provider for clockwise rotation in degrees applied around each
- *   icon's center in the draw phase.
+ *   icon's center in the draw phase. Defaults to reading [LocalGravityRotationState].
  */
 // TODO: Confirm final vertical ordering with UX.
 @Composable
@@ -692,7 +698,7 @@ fun CaptureModeToggleButton(
     modifier: Modifier = Modifier,
     orientation: Orientation = Orientation.Horizontal,
     controlSize: ControlSize = ControlSize.Standard,
-    iconRotationDegrees: () -> Float = { 0f }
+    iconRotationDegrees: () -> Float = rememberGravityRotationProvider()
 ) {
     // Captures image (start/top), else captures video (end/bottom).
     val toggleState = remember(uiState.selectedCaptureMode) {
