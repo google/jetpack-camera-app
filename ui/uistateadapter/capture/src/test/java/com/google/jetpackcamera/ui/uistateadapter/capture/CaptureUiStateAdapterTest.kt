@@ -27,6 +27,7 @@ import com.google.jetpackcamera.model.CaptureSubModeDescriptor
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.CaptureSubModeIndicator
 import com.google.jetpackcamera.model.CaptureSubModeVariantId
+import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.DynamicRange
 import com.google.jetpackcamera.model.ExternalCaptureMode
 import com.google.jetpackcamera.model.FlashMode
@@ -607,14 +608,30 @@ internal class CaptureUiStateAdapterTest {
 
         runCurrent()
         assertThat(assertIsReady(states.last()).previewDisplayUiState.isPreviewLandscape).isNull()
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.previewWindowRotation)
+            .isNull()
 
-        cameraSystem.setCurrentCameraState(CameraState(isPreviewLandscape = true))
+        cameraSystem.setCurrentCameraState(
+            CameraState(
+                isPreviewLandscape = true,
+                previewWindowRotation = DeviceRotation.Rotated270
+            )
+        )
         runCurrent()
         assertThat(assertIsReady(states.last()).previewDisplayUiState.isPreviewLandscape).isTrue()
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.previewWindowRotation)
+            .isEqualTo(DeviceRotation.Rotated270)
 
-        cameraSystem.setCurrentCameraState(CameraState(isPreviewLandscape = false))
+        cameraSystem.setCurrentCameraState(
+            CameraState(
+                isPreviewLandscape = false,
+                previewWindowRotation = DeviceRotation.Natural
+            )
+        )
         runCurrent()
         assertThat(assertIsReady(states.last()).previewDisplayUiState.isPreviewLandscape).isFalse()
+        assertThat(assertIsReady(states.last()).previewDisplayUiState.previewWindowRotation)
+            .isEqualTo(DeviceRotation.Natural)
     }
 
     private fun assertIsReady(uiState: CaptureUiState): CaptureUiState.Ready = when (uiState) {
