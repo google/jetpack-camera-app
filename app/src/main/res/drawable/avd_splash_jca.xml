@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 The Android Open Source Project
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_splash_jca">
+  <target android:name="bot_root" android:animation="@animator/splash_bot_hover"/>
+  <target android:name="bot_head" android:animation="@animator/splash_head_press"/>
+  <target android:name="ant_left" android:animation="@animator/splash_ant_left"/>
+  <target android:name="ant_right" android:animation="@animator/splash_ant_right"/>
+  <target android:name="eye_left" android:animation="@animator/splash_eye_left"/>
+  <target android:name="eye_right" android:animation="@animator/splash_eye_right"/>
+  <target android:name="flame_left" android:animation="@animator/splash_flame_left"/>
+  <target android:name="flame_right" android:animation="@animator/splash_flame_right"/>
+  <target android:name="flame_glow_left" android:animation="@animator/splash_flame_glow"/>
+  <target android:name="flame_glow_right" android:animation="@animator/splash_flame_glow"/>
+  <target android:name="shutter_flash" android:animation="@animator/splash_shutter_flash"/>
+  <target android:name="blade_0" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="seam_0" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="blade_1" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="seam_1" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="blade_2" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="seam_2" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="blade_3" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="seam_3" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="blade_4" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="seam_4" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="blade_5" android:animation="@animator/splash_iris_snap"/>
+  <target android:name="seam_5" android:animation="@animator/splash_iris_snap"/>
+</animated-vector>

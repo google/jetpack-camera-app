@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -147,9 +148,12 @@ internal fun resolveRequestedOrientation(
 class MainActivity : ComponentActivity() {
     @Inject lateinit var cameraLaunchConfigProvider: CameraLaunchConfigProvider
     private val viewModel: MainActivityViewModel by viewModels()
+    private val splashExitController = SplashScreenExitController()
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+
         // Force light content (white icons) on transparent bars instead of the default "auto"
         // styles. "auto" picks its light/dark variant from the system-wide configuration, which is
         // unrelated to this app's own theme, so on a light system the status bar icons would be
@@ -196,6 +200,14 @@ class MainActivity : ComponentActivity() {
 
         val disableAnimations = intent?.getBooleanExtra(KEY_DISABLE_ANIMATIONS, false) ?: false
         Log.d(TAG, "LocalDisableAnimations: $disableAnimations")
+
+        splashScreen.setKeepOnScreenCondition { uiState is Loading }
+        splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
+            splashExitController.onSplashScreenExit(
+                provider = splashScreenViewProvider,
+                disableAnimations = disableAnimations
+            )
+        }
 
         setContent {
             CompositionLocalProvider(
@@ -422,6 +434,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+    override fun onDestroy() {
+        splashExitController.cancel()
+        super.onDestroy()
+    }
 
     companion object {
         private const val KEY_REVIEW_AFTER_CAPTURE = "KEY_REVIEW_AFTER_CAPTURE"

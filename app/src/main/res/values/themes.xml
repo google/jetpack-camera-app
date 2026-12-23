@@ -17,4 +17,11 @@
 <resources>
 
     <style name="Theme.JetpackCamera" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.JetpackCamera.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_jca</item>
+        <item name="postSplashScreenTheme">@style/Theme.JetpackCamera</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

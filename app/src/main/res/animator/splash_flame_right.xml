@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2026 The Android Open Source Project
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="together">
+  <set android:ordering="sequentially">
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:valueFrom="0.98"
+        android:valueTo="0.91"
+        android:duration="340"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:valueFrom="0.91"
+        android:valueTo="1.11"
+        android:duration="380"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:valueFrom="1.11"
+        android:valueTo="0.93"
+        android:duration="350"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+    <objectAnimator
+        android:propertyName="scaleY"
+        android:valueFrom="0.93"
+        android:valueTo="1.01"
+        android:duration="280"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+  </set>
+  <set android:ordering="sequentially">
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:valueFrom="1.00"
+        android:valueTo="1.025"
+        android:duration="340"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:valueFrom="1.025"
+        android:valueTo="0.965"
+        android:duration="380"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:valueFrom="0.965"
+        android:valueTo="1.02"
+        android:duration="350"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+    <objectAnimator
+        android:propertyName="scaleX"
+        android:valueFrom="1.02"
+        android:valueTo="0.99"
+        android:duration="280"
+        android:valueType="floatType"
+        android:interpolator="@android:interpolator/fast_out_slow_in"/>
+  </set>
+</set>
