@@ -579,7 +579,7 @@ class RotationModifiersTest {
             Modifier.animateToUpright(stateB)
         )
 
-        var activeState by mutableStateOf<State<Float>>(stateA)
+        var activeState by mutableStateOf<State<Float>>(DefaultGravityRotationState)
         composeTestRule.setContent {
             CompositionLocalProvider(
                 LocalDensity provides Density(1f),
@@ -604,13 +604,22 @@ class RotationModifiersTest {
         assertThat(boundsAt0.width.value).isWithin(0.5f).of(120f)
         assertThat(boundsAt0.height.value).isWithin(0.5f).of(40f)
 
-        // Swapping to a new State<Float> in LocalGravityRotationState updates placement layer.
+        // Swapping from DefaultGravityRotationState (no-layer fast path) to a rotated State<Float>
+        // attaches the rotation layer and updates bounds.
         activeState = stateB
         composeTestRule.waitForIdle()
 
         val boundsAt90 = composeTestRule.onNodeWithTag("upright_node").getBoundsInRoot()
         assertThat(boundsAt90.width.value).isWithin(0.5f).of(40f)
         assertThat(boundsAt90.height.value).isWithin(0.5f).of(120f)
+
+        // Swapping back to DefaultGravityRotationState restores unrotated placement.
+        activeState = DefaultGravityRotationState
+        composeTestRule.waitForIdle()
+
+        val boundsBackAt0 = composeTestRule.onNodeWithTag("upright_node").getBoundsInRoot()
+        assertThat(boundsBackAt0.width.value).isWithin(0.5f).of(120f)
+        assertThat(boundsBackAt0.height.value).isWithin(0.5f).of(40f)
     }
 
     @Test
@@ -647,5 +656,96 @@ class RotationModifiersTest {
         targetDegrees = 90
         composeTestRule.waitForIdle()
         assertThat(measuredOuterSize).isEqualTo(IntSize(80, 200))
+    }
+
+    @Test
+    fun rememberGravityRotationState_sameFrameRecomposition_keepsSnapLatched() {
+        var deviceRotation by mutableStateOf(DeviceRotation.Rotated270)
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        var recomposeTick by mutableIntStateOf(0)
+        var currentDegrees = 0f
+
+        composeTestRule.setContent {
+            // Read recomposeTick so we can force an extra recomposition before animateFloatAsState
+            // consumes its channel.
+            val tick = recomposeTick
+            CompositionLocalProvider(LocalDisableAnimations provides false) {
+                val state = rememberGravityRotationState(
+                    deviceRotation = deviceRotation,
+                    windowRotation = windowRotation
+                )
+                currentDegrees = state.value + (tick * 0f)
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertThat(currentDegrees).isEqualTo(90f)
+
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            // 180° half-turn flip (Rotated270 -> Rotated90) followed by an immediate same-frame
+            // recomposition must keep snap() latched instead of falling back to tween(250ms).
+            deviceRotation = DeviceRotation.Rotated90
+            Snapshot.sendApplyNotifications()
+            composeTestRule.mainClock.advanceTimeByFrame()
+            recomposeTick++
+            Snapshot.sendApplyNotifications()
+            composeTestRule.mainClock.advanceTimeBy(32L)
+            assertThat(((currentDegrees % 360f) + 360f) % 360f).isEqualTo(270f)
+
+            // Window rotation change (Natural -> Rotated90) with a same-frame recomposition must
+            // likewise snap immediately to 0° instead of tweening.
+            windowRotation = DeviceRotation.Rotated90
+            Snapshot.sendApplyNotifications()
+            composeTestRule.mainClock.advanceTimeByFrame()
+            recomposeTick++
+            Snapshot.sendApplyNotifications()
+            composeTestRule.mainClock.advanceTimeBy(32L)
+            assertThat(((currentDegrees % 360f) + 360f) % 360f).isEqualTo(0f)
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun rememberStickyGravityTargetDegrees_resetsFallbackToZeroOnWindowRotationChange() {
+        var deviceRotation by mutableStateOf(DeviceRotation.Rotated90)
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        var resolvedTarget = -1
+
+        composeTestRule.setContent {
+            resolvedTarget = rememberStickyGravityTargetDegrees(
+                deviceRotation = deviceRotation,
+                windowRotation = windowRotation
+            )
+        }
+        composeTestRule.waitForIdle()
+        assertThat(resolvedTarget).isEqualTo(270)
+
+        // Entering 180° delta inside the same window holds sticky 270°.
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(resolvedTarget).isEqualTo(270)
+
+        // Changing windowRotation to Rotated180 with deviceRotation = Natural produces a 180° delta
+        // in the new window and must reset the fallback to 0° rather than carrying stale 270°.
+        deviceRotation = DeviceRotation.Natural
+        windowRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(resolvedTarget).isEqualTo(0)
+    }
+
+    @Test
+    fun snapToQuadrantDegrees_handlesNonFiniteNegativeAndWrapAroundAngles() {
+        assertThat(snapToQuadrantDegrees(Float.NaN)).isEqualTo(0)
+        assertThat(snapToQuadrantDegrees(Float.POSITIVE_INFINITY)).isEqualTo(0)
+        assertThat(snapToQuadrantDegrees(Float.NEGATIVE_INFINITY)).isEqualTo(0)
+        assertThat(snapToQuadrantDegrees(0f)).isEqualTo(0)
+        assertThat(snapToQuadrantDegrees(44f)).isEqualTo(0)
+        assertThat(snapToQuadrantDegrees(45f)).isEqualTo(90)
+        assertThat(snapToQuadrantDegrees(-90f)).isEqualTo(270)
+        assertThat(snapToQuadrantDegrees(-270f)).isEqualTo(90)
+        assertThat(snapToQuadrantDegrees(450f)).isEqualTo(90)
+        assertThat(snapToQuadrantDegrees(180f)).isEqualTo(180)
+        assertThat(snapToQuadrantDegrees(-180f)).isEqualTo(180)
     }
 }

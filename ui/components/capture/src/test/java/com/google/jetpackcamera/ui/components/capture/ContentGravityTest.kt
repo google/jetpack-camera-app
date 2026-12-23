@@ -19,6 +19,7 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -307,11 +308,16 @@ class ContentGravityTest {
                 .of(bounds.height.value)
         }
 
-        // Toggle buttons rotate only their inner icon, so at a mid-turn angle the container
-        // (and its ripple/focus bounds) stays axis-aligned instead of expanding by sqrt(2).
+        // Toggle and icon buttons rotate only their inner icon/content, so at a mid-turn angle the
+        // container (and its ripple/focus bounds) stays axis-aligned instead of expanding by sqrt(2).
         gravityState.floatValue = 45f
         composeTestRule.waitForIdle()
-        listOf(QUICK_SETTINGS_DROP_DOWN, pauseSlotTag, AUDIO_INPUT_TOGGLE).forEach { tag ->
+        listOf(
+            QUICK_SETTINGS_DROP_DOWN,
+            pauseSlotTag,
+            AUDIO_INPUT_TOGGLE,
+            controlIconTag
+        ).forEach { tag ->
             val midTurnBounds = clippedBoundsOf(tag)
             val initialBounds = baselineSquareBounds.getValue(tag)
             assertWithMessage("$tag width at 45f")
@@ -670,7 +676,7 @@ class ContentGravityTest {
             "TabletLandscapeLayout" to DpSize(1280.dp, 800.dp),
             "CompactShortLayout" to DpSize(360.dp, 360.dp)
         )
-        var activePostureIndex by mutableStateOf(0)
+        var activePostureIndex by mutableIntStateOf(0)
         var showErrorDialog by mutableStateOf(true)
         var observedRailGravity: Float? = null
         val fakeController = FakeQuickSettingsController()
@@ -1133,6 +1139,15 @@ class ContentGravityTest {
             composeTestRule.waitForIdle()
             assertThat(observedState!!.displayedGravityDegrees).isEqualTo(90)
             assertThat(observedState!!.contentAlpha.value).isEqualTo(1f)
+
+            // A 90° -> 270° landscape flip keeps identical dimensions and skips the 250ms resize
+            // delay, completing within the two 150ms fade halves (< 400ms total).
+            composeTestRule.runOnIdle { targetGravityDegrees = 270 }
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(360L)
+            composeTestRule.waitForIdle()
+            assertThat(observedState!!.displayedGravityDegrees).isEqualTo(270)
+            assertThat(observedState!!.contentAlpha.value).isEqualTo(1f)
         } finally {
             composeTestRule.mainClock.autoAdvance = true
         }
@@ -1262,6 +1277,172 @@ class ContentGravityTest {
                 .isWithin(TOLERANCE)
                 .of(baselineIconCenterY)
         }
+    }
+
+    @Config(qualifiers = "sw800dp-w1400dp-h1000dp-mdpi")
+    @Test
+    fun compactHorizontalSplitScreen_tiltingTo180_preservesGravityWithoutFlippingUpsideDown() {
+        var deviceRotation by mutableStateOf(DeviceRotation.Natural)
+        var observedCounterRotation by mutableStateOf(DeviceRotation.Natural)
+        var observedTargetGravity by mutableIntStateOf(0)
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true
+                ) {
+                    Box(modifier = Modifier.size(width = 800.dp, height = 400.dp)) {
+                        CompactPortraitLayout(
+                            slots = previewSideRailSlots(includeElapsedTime = true).copy(
+                                captureButton = { mod ->
+                                    observedCounterRotation = LocalCompactCounterRotation.current
+                                    observedTargetGravity = LocalTargetGravityDegrees.current ?: -1
+                                    Box(mod.size(80.dp).testTag(CAPTURE_BUTTON))
+                                },
+                                errorDialog = { mod ->
+                                    CameraErrorDialog(
+                                        modifier = mod,
+                                        title = "Camera error",
+                                        body = "Try again",
+                                        confirmButtonText = "OK",
+                                        onConfirm = {}
+                                    )
+                                }
+                            ),
+                            viewfinder = { mod -> Box(mod.fillMaxSize()) },
+                            deviceRotation = deviceRotation,
+                            windowRotation = DeviceRotation.Natural,
+                            isErrorDialogShowing = true
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        fun netScreenDegrees(): Int =
+            (observedCounterRotation.toWindowCounterRotationDegrees() + observedTargetGravity) % 360
+
+        // Natural (0°) -> Rotated180 holds net 0° upright instead of flipping 180° upside-down.
+        assertThat(netScreenDegrees()).isEqualTo(0)
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(netScreenDegrees()).isEqualTo(0)
+        assertThat(clippedBoundsOf(CAMERA_ERROR_DIALOG_TITLE_TAG).top.value)
+            .isLessThan(clippedBoundsOf(CAMERA_ERROR_DIALOG_CONFIRM_BUTTON_TAG).top.value)
+
+        // Rotated270 (+90° net) -> Rotated180 holds +90° net instead of flipping to 180°.
+        deviceRotation = DeviceRotation.Rotated270
+        composeTestRule.waitForIdle()
+        assertThat(netScreenDegrees()).isEqualTo(90)
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(netScreenDegrees()).isEqualTo(90)
+
+        // Rotated90 (270° net) -> Rotated180 holds 270° net instead of flipping to 180°.
+        deviceRotation = DeviceRotation.Rotated90
+        composeTestRule.waitForIdle()
+        assertThat(netScreenDegrees()).isEqualTo(270)
+        deviceRotation = DeviceRotation.Rotated180
+        composeTestRule.waitForIdle()
+        assertThat(netScreenDegrees()).isEqualTo(270)
+    }
+
+    @Test
+    fun cameraErrorDialog_inLandscapeWithSystemBarInsets_respectsRemappedSafeArea() {
+        val longBody = List(12) { idx ->
+            "Line ${idx + 1}: Camera hardware could not be initialized. Please restart."
+        }.joinToString(separator = "\n")
+        val zeroInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp)
+        // Host window in Rotated270 has left = 40dp (remaps to portrait top) and right = 24dp
+        // (remaps to portrait bottom).
+        val hostWindowInsets = CurrentWindowInsets(
+            systemBarsIgnoringVisibility = WindowInsets(
+                left = 40.dp,
+                top = 0.dp,
+                right = 24.dp,
+                bottom = 0.dp
+            ),
+            navigationBarsIgnoringVisibility = zeroInsets,
+            statusBars = zeroInsets,
+            tappableElement = zeroInsets,
+            systemGestures = zeroInsets,
+            displayCutout = zeroInsets,
+            displayCutoutBoundingRects = null
+        )
+
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true,
+                    LocalCurrentWindowInsets provides hostWindowInsets,
+                    LocalCompactCounterRotation provides DeviceRotation.Rotated270,
+                    LocalTargetGravityDegrees provides 90,
+                    LocalGravityRotationState provides remember { mutableFloatStateOf(90f) }
+                ) {
+                    Box(modifier = Modifier.size(width = 360.dp, height = 740.dp)) {
+                        CameraErrorDialog(
+                            title = "Camera unavailable",
+                            body = longBody,
+                            confirmButtonText = "OK",
+                            onConfirm = {}
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Portrait safe bounds: X in [24, 336], Y in [40 + 24 = 64, 740 - 24 - 24 = 692].
+        val titleBounds = clippedBoundsOf(CAMERA_ERROR_DIALOG_TITLE_TAG)
+        val bodyBounds = clippedBoundsOf(CAMERA_ERROR_DIALOG_BODY_TAG)
+        assertThat(titleBounds.left.value).isAtLeast(24f - TOLERANCE)
+        assertThat(titleBounds.right.value).isAtMost(336f + TOLERANCE)
+        assertThat(titleBounds.top.value).isAtLeast(64f - TOLERANCE)
+        assertThat(titleBounds.bottom.value).isAtMost(692f + TOLERANCE)
+        assertThat(bodyBounds.top.value).isAtLeast(64f - TOLERANCE)
+        assertThat(bodyBounds.bottom.value).isAtMost(692f + TOLERANCE)
+    }
+
+    @Test
+    fun landscapeTopEdgeBanner_withoutSnackbar_padsElapsedTimeFromTopEdge() {
+        composeTestRule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(
+                    LocalDensity provides Density(1f),
+                    LocalDisableAnimations provides true
+                ) {
+                    Box(modifier = Modifier.size(width = 412.dp, height = 915.dp)) {
+                        CompactPortraitLayout(
+                            slots = previewSideRailSlots().copy(
+                                elapsedTimeDisplay = { mod ->
+                                    ElapsedTimeText(
+                                        modifier = mod,
+                                        elapsedTimeUiStateProvider = {
+                                            ElapsedTimeUiState.Enabled(
+                                                elapsedTimeNanos = 5_000_000_000L
+                                            )
+                                        }
+                                    )
+                                }
+                            ),
+                            viewfinder = { mod -> Box(mod) },
+                            deviceRotation = DeviceRotation.Rotated270,
+                            windowRotation = DeviceRotation.Natural
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // In +90° gravity (Rotated270 inside a Natural 412dp-wide window), the physical top edge is
+        // portrait right (x = 412dp). ElapsedTimeText is inset by LandscapeElapsedTimeTopPadding.
+        val elapsedBounds = clippedBoundsOf(ELAPSED_TIME_TAG)
+        assertThat(elapsedBounds.right.value)
+            .isAtMost(412f - CompactPortraitTokens.LandscapeElapsedTimeTopPadding.value + TOLERANCE)
     }
 
     private companion object {
