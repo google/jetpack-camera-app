@@ -889,6 +889,29 @@ private fun DetectWindowColorModeChanges(
 }
 
 /**
+ * Synchronizes [reportedIsPreviewLandscape] with the live [currentWindowRotation] on the exact
+ * composition frame a window rotation occurs, avoiding a frame mismatch while the camera session
+ * asynchronously updates its reported orientation for the new rotation.
+ *
+ * When [reportedWindowRotation] is `null`, returns [reportedIsPreviewLandscape] unchanged.
+ */
+@VisibleForTesting
+internal fun resolveEffectiveIsPreviewLandscape(
+    reportedIsPreviewLandscape: Boolean?,
+    reportedWindowRotation: DeviceRotation?,
+    currentWindowRotation: DeviceRotation
+): Boolean? {
+    if (reportedIsPreviewLandscape == null || reportedWindowRotation == null) {
+        return reportedIsPreviewLandscape
+    }
+    return if (reportedWindowRotation.isLandscape != currentWindowRotation.isLandscape) {
+        !reportedIsPreviewLandscape
+    } else {
+        reportedIsPreviewLandscape
+    }
+}
+
+/**
  * Calculates the fitted viewfinder dimensions inside the available container bounds while
  * preserving the target [aspectRatio] without cropping.
  *
@@ -991,6 +1014,7 @@ fun PreviewDisplay(
 
     val layoutSolution = LocalCameraLayoutSolution.current
     val compactCounterRotation = LocalCompactCounterRotation.current
+    val windowRotation = LocalWindowRotation.current
     var imageVisible by remember { mutableStateOf(true) }
     val targetBoundsState = LocalOverlapTargetBounds.current
 
@@ -1042,7 +1066,11 @@ fun PreviewDisplay(
                     .layout { measurable, constraints ->
                         val maxWidth = constraints.maxWidth.toDp()
                         val maxHeight = constraints.maxHeight.toDp()
-                        val isPreviewLandscape = previewDisplayUiState.isPreviewLandscape
+                        val isPreviewLandscape = resolveEffectiveIsPreviewLandscape(
+                            reportedIsPreviewLandscape = previewDisplayUiState.isPreviewLandscape,
+                            reportedWindowRotation = previewDisplayUiState.previewWindowRotation,
+                            currentWindowRotation = windowRotation
+                        )
                         val isPortraitBounds = maxHeight >= maxWidth
                         val solvedBand = layoutSolution?.viewfinderBandFor(aspectRatio.toFloat())
                         if (solvedBand != null && isPortraitBounds && isPreviewLandscape != true) {

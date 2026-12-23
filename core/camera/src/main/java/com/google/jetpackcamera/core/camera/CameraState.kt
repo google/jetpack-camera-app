@@ -19,6 +19,7 @@ import android.net.Uri
 import com.google.jetpackcamera.model.CameraError
 import com.google.jetpackcamera.model.CaptureSubModeId
 import com.google.jetpackcamera.model.CaptureSubModeVariantId
+import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LowLightBoostState
 import com.google.jetpackcamera.model.StabilizationMode
@@ -62,6 +63,8 @@ const val DEFAULT_MAX_IN_FLIGHT_CAPTURES = 4
  * @param cameraError The current camera error, if any.
  * @param isPreviewLandscape Whether the camera preview output is landscape after applying target
  * rotation, or `null` before a camera is bound.
+ * @param previewWindowRotation The host window [DeviceRotation] that [isPreviewLandscape] was
+ * computed for, or `null` before a camera is bound.
  */
 data class CameraState(
     val videoRecordingState: VideoRecordingState = VideoRecordingState.Inactive(),
@@ -82,7 +85,8 @@ data class CameraState(
     val videoQualityInfo: VideoQualityInfo = VideoQualityInfo(VideoQuality.UNSPECIFIED, 0, 0),
     val focusState: FocusState = FocusState.Unspecified,
     val cameraError: CameraError? = null,
-    val isPreviewLandscape: Boolean? = null
+    val isPreviewLandscape: Boolean? = null,
+    val previewWindowRotation: DeviceRotation? = null
 ) {
     /**
      * Whether the active camera session has reached its maximum concurrent in-flight image

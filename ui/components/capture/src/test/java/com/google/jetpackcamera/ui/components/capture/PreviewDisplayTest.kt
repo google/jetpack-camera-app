@@ -936,6 +936,68 @@ class PreviewDisplayTest {
         assertThat(bounds.height.value).isWithin(0.5f).of(360f)
     }
 
+    @Test
+    @Config(qualifiers = "w800dp-h800dp")
+    fun previewDisplay_syncsPreviewOrientationOnFirstFrameOfWindowRotation() {
+        var windowRotation by mutableStateOf(DeviceRotation.Natural)
+        var isPreviewLandscape by mutableStateOf<Boolean?>(false)
+        var previewWindowRotation by mutableStateOf<DeviceRotation?>(DeviceRotation.Natural)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalDisableAnimations provides true,
+                LocalOverlapTargetBounds provides remember { mutableStateOf(Rect.Zero) },
+                LocalWindowRotation provides windowRotation
+            ) {
+                PreviewDisplay(
+                    previewDisplayUiState = createUiState(
+                        aspectRatio = AspectRatio.THREE_FOUR,
+                        isPreviewLandscape = isPreviewLandscape,
+                        previewWindowRotation = previewWindowRotation
+                    ),
+                    onTapToFocus = { _, _ -> },
+                    onFlipCamera = {},
+                    onScaleZoom = {},
+                    onRequestWindowColorMode = {},
+                    surfaceRequest = null,
+                    focusMeteringUiState = FocusMeteringUiState.Unspecified
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Initially portrait 3:4 (600x800 inside 800x800).
+        var bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(600f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(800f)
+
+        // Simulate Frame 0 of a 90-degree window rotation before CameraState updates:
+        // LocalWindowRotation changes immediately while isPreviewLandscape/previewWindowRotation
+        // still hold the previous portrait values. PreviewDisplay must flip to 4:3 immediately.
+        composeTestRule.runOnIdle { windowRotation = DeviceRotation.Rotated270 }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(800f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(600f)
+
+        // When CameraState catches up asynchronously, bounds remain stable at 800x600.
+        composeTestRule.runOnIdle {
+            isPreviewLandscape = true
+            previewWindowRotation = DeviceRotation.Rotated270
+        }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(800f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(600f)
+
+        // A 180-degree flip preserves landscape parity immediately.
+        composeTestRule.runOnIdle { windowRotation = DeviceRotation.Rotated90 }
+        composeTestRule.waitForIdle()
+        bounds = composeTestRule.onNodeWithTag(PREVIEW_DISPLAY).getUnclippedBoundsInRoot()
+        assertThat(bounds.width.value).isWithin(0.5f).of(800f)
+        assertThat(bounds.height.value).isWithin(0.5f).of(600f)
+    }
+
     private fun setPreviewContent(
         isPreviewLandscape: Boolean? = null,
         layoutSolution: CameraLayoutSolution? = null,
@@ -970,10 +1032,12 @@ class PreviewDisplayTest {
         aspectRatio: AspectRatio,
         lastBlinkTimeStamp: Long = 0L,
         isPreviewLandscape: Boolean? = null,
+        previewWindowRotation: DeviceRotation? = null,
         gridType: GridType = GridType.NONE
     ): PreviewDisplayUiState = PreviewDisplayUiState(
         lastBlinkTimeStamp = lastBlinkTimeStamp,
         isPreviewLandscape = isPreviewLandscape,
+        previewWindowRotation = previewWindowRotation,
         gridType = gridType,
         aspectRatioUiState = AspectRatioUiState.Available(
             selectedAspectRatio = aspectRatio,

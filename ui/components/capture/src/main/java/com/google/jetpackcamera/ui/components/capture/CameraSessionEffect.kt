@@ -22,13 +22,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -38,8 +38,6 @@ import com.google.jetpackcamera.core.common.findActivity
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.ui.controller.CameraController
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 
 /**
  * Optional host callback invoked by [CameraSessionEffect] when unlocking a recording orientation
@@ -136,20 +134,22 @@ internal fun CameraSessionEffect(
     val currentOnSessionStarted by rememberUpdatedState(onSessionStarted)
     val currentOnSessionStopped by rememberUpdatedState(onSessionStopped)
     val currentWindowRotation by rememberUpdatedState(windowRotation)
-    var lastDeliveredWindowRotation by remember(cameraController) {
-        mutableStateOf<DeviceRotation?>(null)
+    val windowRotationState = remember(cameraController) {
+        WindowRotationDeliveryState()
     }
 
     LifecycleStartEffect(enabled, cameraController) {
         if (enabled) {
-            if (currentWindowRotation != lastDeliveredWindowRotation) {
-                lastDeliveredWindowRotation = currentWindowRotation
+            if (currentWindowRotation != windowRotationState.lastDelivered) {
+                windowRotationState.lastDelivered = currentWindowRotation
                 cameraController.setWindowRotation(currentWindowRotation)
             }
+            windowRotationState.isStarted = true
             cameraController.startCamera()
             currentOnSessionStarted()
         }
         onStopOrDispose {
+            windowRotationState.isStarted = false
             if (enabled) {
                 currentOnSessionStopped()
                 cameraController.stopCamera()
@@ -158,6 +158,15 @@ internal fun CameraSessionEffect(
     }
 
     if (enabled) {
+        SideEffect {
+            if (
+                windowRotationState.isStarted &&
+                windowRotation != windowRotationState.lastDelivered
+            ) {
+                windowRotationState.lastDelivered = windowRotation
+                cameraController.setWindowRotation(windowRotation)
+            }
+        }
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
         val currentIsRecording by rememberUpdatedState(isRecording)
@@ -171,16 +180,6 @@ internal fun CameraSessionEffect(
 
         LaunchedEffect(cameraController, orientationFlow, lifecycleOwner) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    snapshotFlow { currentWindowRotation }
-                        .distinctUntilChanged()
-                        .collect { rotation ->
-                            if (rotation != lastDeliveredWindowRotation) {
-                                lastDeliveredWindowRotation = rotation
-                                cameraController.setWindowRotation(rotation)
-                            }
-                        }
-                }
                 orientationFlow.collect { rotation ->
                     pendingRotation = rotation
                     if (!currentIsRecording) {
@@ -232,3 +231,8 @@ internal fun CameraSessionEffect(
         }
     }
 }
+
+private class WindowRotationDeliveryState(
+    var isStarted: Boolean = false,
+    var lastDelivered: DeviceRotation? = null
+)

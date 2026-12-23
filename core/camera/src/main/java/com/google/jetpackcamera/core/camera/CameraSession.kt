@@ -941,8 +941,8 @@ internal fun Preview.Builder.applyWindowRotation(windowRotation: DeviceRotation)
     setTargetRotation(windowRotation.toUiSurfaceRotation())
 
 /**
- * Updates [CameraState.isPreviewLandscape] to match the [Preview] output orientation of
- * [cameraInfo] in [useCaseGroup].
+ * Updates [CameraState.isPreviewLandscape] and [CameraState.previewWindowRotation] to match the
+ * [Preview] output orientation of [cameraInfo] in [useCaseGroup].
  */
 @InternalCameraApi
 fun CameraSessionContext.updatePreviewOrientation(
@@ -954,8 +954,14 @@ fun CameraSessionContext.updatePreviewOrientation(
         sensorRect = cameraInfo.sensorRect,
         sensorRotationDegreesForTarget = cameraInfo::getSensorRotationDegrees
     )
+    val previewWindowRotation = useCaseGroup.getPreview()?.let { preview ->
+        DeviceRotation.fromUiSurfaceRotation(preview.targetRotation)
+    }
     currentCameraState.update { old ->
-        old.copy(isPreviewLandscape = isPreviewLandscape)
+        old.copy(
+            isPreviewLandscape = isPreviewLandscape,
+            previewWindowRotation = previewWindowRotation
+        )
     }
 }
 
