@@ -48,6 +48,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
@@ -57,6 +60,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -2236,6 +2240,55 @@ class CaptureScaffoldTest {
         assertThat(shortBounds.left.value)
             .isWithin(1f)
             .of((360f - shortBounds.width.value) / 2f)
+    }
+
+    @Test
+    fun loadingCaptureUiStateSkeleton_doesNotRenderFlipCameraButton() {
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { LOADING_CAPTURE_UI_STATE_SKELETON },
+                    surfaceRequest = null
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(CAPTURE_BUTTON).assertIsNotEnabled()
+        composeTestRule.onNodeWithTag(FLIP_CAMERA_BUTTON).assertDoesNotExist()
+    }
+
+    @Test
+    fun quickSettingsBottomSheet_hidesSheetContentFromAccessibilityWhenClosed() {
+        val quickSettingsController = FakeQuickSettingsController()
+        val uiState = LOADING_CAPTURE_UI_STATE_SKELETON.copy(
+            quickSettingsUiState = availableQuickSettingsUiState
+        )
+        val hiddenFromA11y = SemanticsMatcher.keyIsDefined(
+            SemanticsProperties.HideFromAccessibility
+        )
+        val hiddenByAncestor = hasAnyAncestor(hiddenFromA11y)
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalDisableAnimations provides true) {
+                CaptureScaffold(
+                    captureUiState = { uiState },
+                    surfaceRequest = null,
+                    quickSettingsController = quickSettingsController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DRAG_HANDLE).assert(hiddenFromA11y)
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_BOTTOM_SHEET).assert(hiddenByAncestor)
+
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DROP_DOWN).performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_DRAG_HANDLE)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.HideFromAccessibility))
+        composeTestRule.onNodeWithTag(QUICK_SETTINGS_BOTTOM_SHEET).assert(!hiddenByAncestor)
     }
 
     private companion object {

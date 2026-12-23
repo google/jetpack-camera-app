@@ -78,7 +78,6 @@ import com.google.jetpackcamera.model.CameraZoomRatio
 import com.google.jetpackcamera.model.CaptureMode
 import com.google.jetpackcamera.model.DeviceRotation
 import com.google.jetpackcamera.model.ExternalCaptureMode
-import com.google.jetpackcamera.model.LensFacing
 import com.google.jetpackcamera.model.LensToZoom
 import com.google.jetpackcamera.ui.components.capture.layout.CameraLayoutMode
 import com.google.jetpackcamera.ui.components.capture.layout.LocalCameraLayoutMode
@@ -92,7 +91,6 @@ import com.google.jetpackcamera.ui.controller.ScreenFlashController
 import com.google.jetpackcamera.ui.controller.SnackBarController
 import com.google.jetpackcamera.ui.controller.ZoomController
 import com.google.jetpackcamera.ui.controller.quicksettings.QuickSettingsController
-import com.google.jetpackcamera.ui.uistate.SingleSelectableUiState
 import com.google.jetpackcamera.ui.uistate.SnackBarUiState
 import com.google.jetpackcamera.ui.uistate.capture.AudioUiState
 import com.google.jetpackcamera.ui.uistate.capture.CameraErrorUiState
@@ -1795,10 +1793,6 @@ val LOADING_CAPTURE_UI_STATE_SKELETON = CaptureUiState.Ready(
     captureButtonUiState = CaptureButtonUiState.Enabled.Idle(
         captureMode = CaptureMode.STANDARD,
         isEnabled = false
-    ),
-    flipLensUiState = FlipLensUiState.Available(
-        selectedLensFacing = LensFacing.BACK,
-        availableLensFacings = listOf(SingleSelectableUiState.SelectableUi(LensFacing.BACK))
     )
 )
 
