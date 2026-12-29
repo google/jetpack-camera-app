@@ -20,7 +20,6 @@ import android.icu.text.MessageFormat
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -46,7 +45,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -1192,8 +1190,11 @@ fun SingleChoiceSelector(
     secondaryText: String? = null,
     enabled: Boolean
 ) {
-    Row(
-        modifier
+    // Apply selectable to the ListItem itself, so the option text and the radio state are one
+    // accessibility node. ListItem merges its descendants, so on a wrapping Row the text would be a
+    // separate focus stop and the radio button would have no name.
+    SettingUI(
+        modifier = modifier
             .fillMaxWidth()
             .selectable(
                 selected = selected,
@@ -1201,22 +1202,18 @@ fun SingleChoiceSelector(
                 onClick = onClick,
                 enabled = enabled
             ),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SettingUI(
-            title = text,
-            description = secondaryText,
-            enabled = enabled,
-            leadingIcon = {
-                RadioButton(
-                    selected = selected,
-                    onClick = null,
-                    enabled = enabled
-                )
-            },
-            trailingContent = null
-        )
-    }
+        title = text,
+        description = secondaryText,
+        enabled = enabled,
+        leadingIcon = {
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                enabled = enabled
+            )
+        },
+        trailingContent = null
+    )
 }
 
 @Composable
